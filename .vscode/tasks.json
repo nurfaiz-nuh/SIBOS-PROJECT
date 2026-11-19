@@ -16,16 +16,6 @@
       "problemMatcher": []
     },
     {
-      "label": "ESP-IDF: Run Menuconfig",
-      "type": "shell",
-      "command": "preset=$(ls -t build/ 2>/dev/null | grep -E '^(actual|virtual)_(first|test|last)$' | head -n 1); if [ -z \"$preset\" ]; then echo 'Error: No active preset build directory found. Build or configure a preset first.'; exit 1; fi; echo \"Launching menuconfig for preset: $preset\"; . '/home/profe_yotta/.espressif/tools/activate_idf_v6.1.sh' && idf.py -B \"/home/profe_yotta/projects/espidfs/test-lvgl/build/$preset\" -DSDKCONFIG=\"/home/profe_yotta/projects/espidfs/test-lvgl/build/$preset/sdkconfig\" -DSDKCONFIG_DEFAULTS=\"sdkconfig.defaults;sdkconfig_presets/sdkconfig.defaults.$preset\" -C '/home/profe_yotta/projects/espidfs/test-lvgl' menuconfig",
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared"
-      },
-      "problemMatcher": []
-    },
-    {
       "label": "ESP-IDF: Save & Export",
       "type": "shell",
       "command": "bash .vscode/save-config.sh",
