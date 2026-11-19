@@ -1,0 +1,100 @@
+
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "actual_first",
+      "displayName": "Actual ESP Devboard - First",
+      "description": "Initial SDK menuconfig for actual devboard",
+      "binaryDir": "./build/actual_first",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32s3",
+        "SDKCONFIG": "./build/actual_first/sdkconfig",
+        "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.actual_first",
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.actual_first"
+      }
+    },
+    {
+      "name": "actual_test",
+      "displayName": "Actual ESP Devboard - Test",
+      "description": "Testing the actual ESP devboard version for debugging",
+      "binaryDir": "./build/actual_test",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32s3",
+        "SDKCONFIG": "./build/actual_test/sdkconfig",
+        "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.actual_test",
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.actual_test"
+      },
+      "vendor": {
+        "espressif/vscode-esp-idf": {
+          "schemaVersion": 1,
+          "settings": [
+            {
+              "type": "openOCD",
+              "value": {
+                "debugLevel": 2,
+                "configs": [
+                  "board/esp32s3-builtin.cfg"
+                ],
+                "args": []
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "actual_last",
+      "displayName": "Actual ESP Devboard - Last",
+      "description": "Finalizing the actual ESP Devboard version for releasing",
+      "binaryDir": "./build/actual_last",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32s3",
+        "SDKCONFIG": "./build/actual_last/sdkconfig",
+        "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.actual_last",
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.actual_last"
+      }
+    },
+    {
+      "name": "virtual_first",
+      "displayName": "Virtual QEMU Server - First",
+      "description": "Initial SDK menuconfig for virtual QEMU server",
+      "binaryDir": "./build/virtual_first",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32s3",
+        "SDKCONFIG": "./build/virtual_first/sdkconfig",
+        "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.virtual_first",
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.virtual_first"
+      }
+    },
+    {
+      "name": "virtual_test",
+      "displayName": "Virtual QEMU Server - Test",
+      "description": "Testing the virtual QEMU Server version for debugging",
+      "binaryDir": "./build/virtual_test",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32s3",
+        "SDKCONFIG": "./build/virtual_test/sdkconfig",
+        "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.virtual_test",
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.virtual_test"
+      }
+    },
+    {
+      "name": "virtual_last",
+      "displayName": "Virtual QEMU Server - Last",
+      "description": "Finalizing the virtual QEMU server version for releasing",
+      "binaryDir": "./build/virtual_last",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32s3",
+        "SDKCONFIG": "./build/virtual_last/sdkconfig",
+        "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.virtual_last",
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.virtual_last"
+      }
+    }
+  ]
+}
