@@ -1,0 +1,18 @@
+menu "Display port"
+
+    choice DISPLAY_PORT_BACKEND
+        prompt "Display backend"
+        default DISPLAY_PORT_BACKEND_NONE
+
+        config DISPLAY_PORT_BACKEND_NONE
+            bool "None"
+
+        config DISPLAY_PORT_BACKEND_QEMU
+            bool "QEMU virtual RGB panel"
+
+        config DISPLAY_PORT_BACKEND_LGFX
+            bool "LovyanGFX (ILI9341 + XPT2046)"
+            select LV_USE_LOVYAN_GFX
+    endchoice
+
+endmenu
