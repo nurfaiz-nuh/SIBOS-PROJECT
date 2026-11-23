@@ -8,11 +8,44 @@ menu "Display port"
             bool "None"
 
         config DISPLAY_PORT_BACKEND_QEMU
-            bool "QEMU virtual RGB panel"
+            bool "QEMU — virtual RGB window panel"
+            help
+                Start the display with ESP-IDF's built-in QEMU Server. 
+                Used by virtual_* presets.
 
         config DISPLAY_PORT_BACKEND_LGFX
-            bool "LovyanGFX (ILI9341 + XPT2046)"
+            bool "LGFX — actual ILI9341 + XPT2046"
             select LV_USE_LOVYAN_GFX
+            help
+                Start the display with ILI9341 + XPT2046 by LovyanGFX.
+                Used by actual_* presets.
     endchoice
+
+    choice  DISPLAY_PORT_BUFFERING
+        prompt "Display buffering"
+
+        config DISPLAY_PORT_BUFFERING_LEGACY
+            bool "Legacy — single buffer, no DMA, full frame"
+            default n
+            help
+                Single buffer, full frame, no DMA caps. Used by *_first presets
+                to measure "before optimization" baseline and author effort.
+
+        config DISPLAY_PORT_BUFFERING_OPTIMIZED
+            bool "Optimized — double/triple, DMA, partial"
+            default n
+            help
+                Double/triple buffering with DMA, partial render mode. Used by
+                *_test and *_last presets for "after optimization" measurement.
+    endchoice
+
+    config DISPLAY_PORT_LEGACY_FPS_CAP
+        bool "Cap legacy FPS to ~13 (mimic initial baseline)"
+        depends on DISPLAY_PORT_BUFFERING_LEGACY
+        default n
+        help
+            Add ~77ms delay in legacy flush callback to artificially cap
+            framerate at ~13 FPS. Replicates unoptimized LVGL performance
+            bottleneck for accurate before/after comparison.
 
 endmenu

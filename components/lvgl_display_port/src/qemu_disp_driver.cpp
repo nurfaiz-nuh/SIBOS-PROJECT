@@ -5,14 +5,16 @@
 #include "esp_log.h"
 #include "esp_lcd_qemu_rgb.h"
 #include "esp_lcd_panel_ops.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static const char *TAG = "qemu_disp";
 
-// QEMU lcd_init() - no-op for QEMU backend (no physical hardware to init)
-void lcd_init(void)
-{
-    /* No hardware initialization needed for QEMU */
-}
+// FPS cap for legacy mode (~13 FPS = ~77ms per frame)
+#if CONFIG_DISPLAY_PORT_LEGACY_FPS_CAP
+static uint32_t s_last_flush_time = 0;
+static const uint32_t LEGACY_MIN_FLUSH_INTERVAL_MS = 77;  // ~13 FPS
+#endif
 
 static void qemu_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
@@ -20,7 +22,24 @@ static void qemu_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 
     /* The esp_lcd panel API uses exclusive end coordinates. */
     esp_lcd_panel_draw_bitmap(panel, area->x1, area->y1, area->x2 + 1, area->y2 + 1, px_map);
+
+#if CONFIG_DISPLAY_PORT_LEGACY_FPS_CAP
+    // Cap framerate to ~13 FPS to mimic old test-lvgl baseline
+    uint32_t now = xTaskGetTickCount() * portTICK_PERIOD_MS;
+    uint32_t elapsed = now - s_last_flush_time;
+    if (elapsed < LEGACY_MIN_FLUSH_INTERVAL_MS) {
+        vTaskDelay(pdMS_TO_TICKS(LEGACY_MIN_FLUSH_INTERVAL_MS - elapsed));
+    }
+    s_last_flush_time = xTaskGetTickCount() * portTICK_PERIOD_MS;
+#endif
+
     lv_display_flush_ready(disp);
+}
+
+// QEMU lcd_init() - no-op for QEMU backend (no physical hardware to init)
+void lcd_init(void)
+{
+    /* No hardware initialization needed for QEMU */
 }
 
 lv_display_t *qemu_disp_driver_init(uint16_t h_res, uint16_t v_res)

@@ -4,10 +4,48 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_attr.h"
+#include "sdkconfig.h"
 #include <stdint.h>
 #include <stddef.h>
 
 static const char *TAG = "LVGL_BUFFER_INIT";
+
+// ============================================================
+// LEGACY BUFFERING (single buffer, no DMA, full frame)
+// Used by *_first presets for "before optimization" baseline
+// ============================================================
+
+static lv_display_t *create_legacy_display(
+    uint16_t h_res, uint16_t v_res,
+    lv_display_render_mode_t mode
+) {
+    ESP_LOGI(TAG, "Initializing LEGACY buffering: single buffer, full frame, no DMA");
+
+    uint32_t stride = lv_draw_buf_width_to_stride(h_res, LV_COLOR_FORMAT_RGB565_SWAPPED);
+    size_t buffer_size = stride * v_res;  // Always full frame
+
+    // Single buffer, no DMA caps
+    void *buf1 = heap_caps_malloc(buffer_size, MALLOC_CAP_INTERNAL);
+    if (buf1 == nullptr) {
+        ESP_LOGE(TAG, "Legacy buffer allocation failed");
+        return nullptr;
+    }
+
+    lv_display_t *disp = lv_display_create(h_res, v_res);
+    if (disp == nullptr) {
+        ESP_LOGE(TAG, "Display creation failed");
+        heap_caps_free(buf1);
+        return nullptr;
+    }
+
+    lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565_SWAPPED);
+    lv_display_set_buffers(disp, buf1, NULL, (uint32_t)buffer_size, LV_DISPLAY_RENDER_MODE_FULL);
+
+    ESP_LOGI(TAG, "Legacy buffering ready: %ux%u, %u bytes, single buffer, no DMA",
+             h_res, v_res, (unsigned)buffer_size);
+
+    return disp;
+}
 
 // ============================================================
 // BUFFER DESCRIPTORS FOR TRIPLE BUFFERING
@@ -439,6 +477,11 @@ lv_display_t *lvgl_init_double_runtime(uint16_t h_res, uint16_t v_res,
                                        uint16_t buffer_lines, uint8_t buffer_count,
                                        lvgl_buffer_memory memory, lvgl_render_mode render_mode)
 {
+    // Legacy mode: ignore all params, use single buffer, full frame, no DMA
+#if CONFIG_DISPLAY_PORT_BUFFERING_LEGACY
+    return create_legacy_display(h_res, v_res, LV_DISPLAY_RENDER_MODE_FULL);
+#endif
+
     if (buffer_count != 2) {
         ESP_LOGE(TAG, "Double buffering requires buffer_count == 2, got %u", buffer_count);
         return nullptr;
@@ -493,6 +536,11 @@ lv_display_t *lvgl_init_triple_runtime(uint16_t h_res, uint16_t v_res,
                                        uint16_t buffer_lines, uint8_t buffer_count,
                                        lvgl_buffer_memory memory, lvgl_render_mode render_mode)
 {
+    // Legacy mode: ignore all params, use single buffer, full frame, no DMA
+#if CONFIG_DISPLAY_PORT_BUFFERING_LEGACY
+    return create_legacy_display(h_res, v_res, LV_DISPLAY_RENDER_MODE_FULL);
+#endif
+
     if (buffer_count != 3) {
         ESP_LOGE(TAG, "Triple buffering requires buffer_count == 3, got %u", buffer_count);
         return nullptr;
