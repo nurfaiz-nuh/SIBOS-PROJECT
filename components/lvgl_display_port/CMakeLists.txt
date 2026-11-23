@@ -1,17 +1,19 @@
 # Sources are selected according to the display backend chosen in Kconfig.
 set(sources
-    "src/display_port.c"
-    "src/lvgl_buffer.c"
+    "src/display_port.cpp"
+    "src/lvgl_buffer_init.cpp"
 )
 
 if(CONFIG_DISPLAY_PORT_BACKEND_QEMU)
-    list(APPEND sources "src/display_port_qemu.c")
+    list(APPEND sources "src/qemu_disp_driver.cpp")
 elseif(CONFIG_DISPLAY_PORT_BACKEND_LGFX)
-    list(APPEND sources "src/display_port_lgfx.cpp")
+    list(APPEND sources "src/lvgl_port.cpp")
+    # lgfx_config.cpp is compiled into the lvgl_lib target below (not here)
+    # so the LGFX constructor is resolved through REQUIRES lvgl.
 endif()
 
 idf_component_register(
-    SRCS ${sources}
+    SRCS "${sources}" "${LGFX_SOURCES}"
     INCLUDE_DIRS "include"
     REQUIRES lvgl
     PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb LovyanGFX

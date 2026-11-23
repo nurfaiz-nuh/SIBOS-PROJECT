@@ -1,0 +1,86 @@
+#include "display_port.h"
+
+#include "esp_log.h"
+#include "sdkconfig.h"
+
+#if CONFIG_DISPLAY_PORT_BACKEND_QEMU
+#include "qemu_disp_driver.hpp"
+#elif CONFIG_DISPLAY_PORT_BACKEND_LGFX
+#include "lvgl_port.hpp"
+#include "lvgl_buffer_init.hpp"
+#endif
+
+static const char *TAG = "display_port";
+
+lv_display_t *display_port_init(const display_port_config_t *config)
+{
+    if (config == NULL) {
+        ESP_LOGE(TAG, "Display configuration is NULL");
+        return NULL;
+    }
+
+#if CONFIG_DISPLAY_PORT_BACKEND_QEMU
+    ESP_LOGI(TAG, "Using QEMU display backend");
+    return qemu_disp_driver_init(config->h_res, config->v_res);
+
+#elif CONFIG_DISPLAY_PORT_BACKEND_LGFX
+    ESP_LOGI(TAG, "Using LovyanGFX display backend");
+
+    /* Initialize the LovyanGFX panel hardware before LVGL starts drawing. */
+    lcd_init();
+
+    lv_display_t *disp = NULL;
+
+    if (config->buffer_count == 2) {
+        disp = lvgl_init_double_runtime(
+            config->h_res,
+            config->v_res,
+            config->buffer_lines,
+            config->buffer_count,
+            static_cast<lvgl_buffer_memory>(config->buffer_memory),
+            static_cast<lvgl_render_mode>(config->render_mode)
+        );
+    } else if (config->buffer_count == 3) {
+        disp = lvgl_init_triple_runtime(
+            config->h_res,
+            config->v_res,
+            config->buffer_lines,
+            config->buffer_count,
+            static_cast<lvgl_buffer_memory>(config->buffer_memory),
+            static_cast<lvgl_render_mode>(config->render_mode)
+        );
+    } else {
+        ESP_LOGE(TAG, "Unsupported buffer count: %u (expected 2 or 3)",
+                 config->buffer_count);
+        return NULL;
+    }
+
+    if (disp == NULL) {
+        ESP_LOGE(TAG, "Failed to create LVGL display");
+        return NULL;
+    }
+
+    /* Register the my_configs-style custom flush callback. */
+    lvgl_port_register_disp_flush(disp);
+
+    /* Register touch input device if enabled. */
+    if (config->enable_touch) {
+        lvgl_port_register_touchpad();
+    }
+
+    if (config->rotation > 3) {
+        ESP_LOGW(TAG, "Invalid rotation %u, using rotation 0", config->rotation);
+    }
+
+    lv_display_set_rotation(disp, (lv_display_rotation_t)(config->rotation & 0x03));
+
+    ESP_LOGI(TAG, "LovyanGFX display ready (rotation %u, touch %s)",
+             config->rotation & 0x03, config->enable_touch ? "enabled" : "disabled");
+
+    return disp;
+
+#else
+    ESP_LOGE(TAG, "No display backend selected in Kconfig");
+    return NULL;
+#endif
+}

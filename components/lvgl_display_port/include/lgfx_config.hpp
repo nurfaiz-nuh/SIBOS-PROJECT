@@ -58,4 +58,7 @@ public:
     LGFX();
 };
 
+// Global LCD instance (defined in lgfx_config.cpp)
+extern LGFX lcd;
+
 #endif /* LGFX_CONFIG_HPP_ */
