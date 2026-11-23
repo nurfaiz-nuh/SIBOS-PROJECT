@@ -4,7 +4,7 @@
   "idf.openOcdConfigs": [
     "board/esp32s3-builtin.cfg"
   ],
-  "idf.port": "detect",
+  "idf.port": "/dev/ttyACM0",
   "idf.flashType": "UART",
   "idf.currentSetup": "/home/profe_yotta/.espressif/v6.1/esp-idf",
   "idf.customExtraVars": {
@@ -32,7 +32,7 @@
   "clangd.arguments": [
     "--background-index",
     "--query-driver=**",
-    "--compile-commands-dir=/home/profe_yotta/projects/OpenCode/ESP-IDF/lvgl_wifi/build/actual_test"
+    "--compile-commands-dir=/home/profe_yotta/projects/OpenCode/ESP-IDF/lvgl_wifi/build/actual_first"
   ],
     "statusbarCommands.commands": [
     {
@@ -47,6 +47,13 @@
       "command": "workbench.action.tasks.runTask",
       "args": ["ESP-IDF: Save & Export"],
       "tooltipText": "Save corresponding sdkconfig presets",
+      "color": "#888888"
+    },
+    {
+      "statusBarText": "$(multiple-windows)",
+      "command": "workbench.action.tasks.runTask",
+      "args": ["ESP-IDF: Display QEMU"],
+      "tooltipText": "Launch ESP-IDF QEMU Graphics",
       "color": "#888888"
     }
   ],

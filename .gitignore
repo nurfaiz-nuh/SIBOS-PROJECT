@@ -78,5 +78,5 @@ Desktop.ini
 *.sln.docstates # Visual Studio
 
 # Custom-made ignores
-c_cpp_properties.json
-settings.json
+.vscode/c_cpp_properties.json
+.vscode/settings.json

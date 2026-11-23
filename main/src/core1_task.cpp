@@ -9,6 +9,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "lvgl_ui/screens/ui_hello.h"
+#include "demos/lv_demos.h"
 
 static const char *TAG = "core1_task";
 
@@ -61,7 +62,8 @@ void core1_task(void *arg)
         return;
     }
 
-    ui_hello_create();
+    // ui_hello_create();
+    lv_demo_benchmark();
 
     ESP_LOGI(TAG, "LVGL loop started");
 

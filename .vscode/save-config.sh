@@ -3,15 +3,29 @@
 set -euo pipefail
 
 # --------------------------------------------------
-# 1. Detect active preset
+# 1. Detect active preset from c_cpp_properties.json
 # --------------------------------------------------
 
-preset=$(ls -t build/ 2>/dev/null |
-    grep -E '^(actual|virtual)_(first|test|last)$' |
-    head -n 1 || true)
+cpp_properties=".vscode/c_cpp_properties.json"
 
-if [ -z "$preset" ]; then
-    echo "Error: No active preset found."
+if [ ! -f "$cpp_properties" ]; then
+    echo "Error: $cpp_properties not found."
+    exit 1
+fi
+
+compile_commands=$(jq -r \
+    '.configurations[] | select(.name == "ESP-IDF") | .compileCommands' \
+    "$cpp_properties" | head -n 1)
+
+if [ -z "$compile_commands" ] || [ "$compile_commands" = "null" ]; then
+    echo "Error: ESP-IDF compileCommands not found."
+    exit 1
+fi
+
+preset=$(basename "$(dirname "$compile_commands")")
+
+if [[ ! "$preset" =~ ^(actual|virtual)_(first|test|last)$ ]]; then
+    echo "Error: Invalid active preset: $preset"
     exit 1
 fi
 

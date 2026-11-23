@@ -23,6 +23,23 @@
         "cwd": "${workspaceFolder}"
       },
       "problemMatcher": []
+    },
+    {
+      "label": "ESP-IDF: Display QEMU",
+      "type": "shell",
+      "command": "bash",
+      "args": [
+        ".vscode/run-qemu.sh"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}",
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true
+      },
+      "problemMatcher": []
     }
   ]
 }
