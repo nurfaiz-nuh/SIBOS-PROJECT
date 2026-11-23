@@ -32,7 +32,7 @@
   "clangd.arguments": [
     "--background-index",
     "--query-driver=**",
-    "--compile-commands-dir=/home/profe_yotta/projects/OpenCode/ESP-IDF/lvgl_wifi/build/virtual_test"
+    "--compile-commands-dir=/home/profe_yotta/projects/OpenCode/ESP-IDF/lvgl_wifi/build/actual_first"
   ],
     "statusbarCommands.commands": [
     {

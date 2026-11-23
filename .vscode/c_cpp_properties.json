@@ -3,7 +3,7 @@
     {
       "name": "ESP-IDF",
       "compilerPath": "",
-      "compileCommands": "/home/profe_yotta/projects/OpenCode/ESP-IDF/lvgl_wifi/build/virtual_test/compile_commands.json",
+      "compileCommands": "/home/profe_yotta/projects/OpenCode/ESP-IDF/lvgl_wifi/build/actual_first/compile_commands.json",
       "intelliSenseMode": "gcc-x86",
       "includePath": [
         "${workspaceFolder}/**"

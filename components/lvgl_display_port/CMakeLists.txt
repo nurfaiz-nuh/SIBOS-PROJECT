@@ -13,7 +13,7 @@ elseif(CONFIG_DISPLAY_PORT_BACKEND_LGFX)
 endif()
 
 idf_component_register(
-    SRCS "${sources}" "${LGFX_SOURCES}"
+    SRCS ${sources}
     INCLUDE_DIRS "include"
     REQUIRES lvgl
     PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb LovyanGFX

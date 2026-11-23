@@ -8,6 +8,12 @@
 
 static const char *TAG = "qemu_disp";
 
+// QEMU lcd_init() - no-op for QEMU backend (no physical hardware to init)
+void lcd_init(void)
+{
+    /* No hardware initialization needed for QEMU */
+}
+
 static void qemu_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
     esp_lcd_panel_handle_t panel = (esp_lcd_panel_handle_t)lv_display_get_driver_data(disp);

@@ -5,6 +5,7 @@
 
 #if CONFIG_DISPLAY_PORT_BACKEND_QEMU
 #include "qemu_disp_driver.hpp"
+#include "lvgl_buffer_init.hpp"
 #elif CONFIG_DISPLAY_PORT_BACKEND_LGFX
 #include "lvgl_port.hpp"
 #include "lvgl_buffer_init.hpp"
@@ -21,10 +22,17 @@ lv_display_t *display_port_init(const display_port_config_t *config)
 
 #if CONFIG_DISPLAY_PORT_BACKEND_QEMU
     ESP_LOGI(TAG, "Using QEMU display backend");
+
+    /* QEMU lcd_init() is a no-op (hardware not needed) */
+    lcd_init();
+
     return qemu_disp_driver_init(config->h_res, config->v_res);
 
 #elif CONFIG_DISPLAY_PORT_BACKEND_LGFX
     ESP_LOGI(TAG, "Using LovyanGFX display backend");
+
+    /* Initialize LovyanGFX panel hardware before lv_init() */
+    lcd_init();
 
     lv_display_t *disp = NULL;
 

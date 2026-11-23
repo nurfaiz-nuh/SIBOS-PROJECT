@@ -8,6 +8,13 @@ extern "C" {
 #endif
 
 /**
+ * @brief Initialize the LovyanGFX display hardware (panel + backlight).
+ *
+ * For QEMU backend this is a no-op since there's no physical hardware.
+ */
+void lcd_init(void);
+
+/**
  * @brief Initializes the QEMU virtual RGB panel and registers it with LVGL.
  *
  * Creates the QEMU panel, an LVGL display, allocates double-buffered draw
