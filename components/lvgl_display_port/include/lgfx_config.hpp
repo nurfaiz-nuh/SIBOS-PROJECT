@@ -8,12 +8,13 @@
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 
+#include "main.h"
+
 // ============================================================
 // Display & touch hardware configuration
 //
-// 80 MHz SPI wiring (Goouuu Tech ESP32-S3):
-//   SCLK 12, MOSI 11, MISO 13, CS 10, DC 46, RST 9, BL 3
-//   Touch CS 8
+// Pin assignments come from main/include/main.h (board pin map).
+// The ILI9341 panel and XPT2046 touch controller share the 80 MHz SPI2 bus.
 // ============================================================
 
 namespace LGFX_Config
@@ -26,17 +27,17 @@ namespace LGFX_Config
     constexpr uint_fast16_t LCD_V_RES = 240;
 
     // ILI9341
-    constexpr gpio_num_t TFT_SCLK = GPIO_NUM_12;
-    constexpr gpio_num_t TFT_MOSI = GPIO_NUM_11;
-    constexpr gpio_num_t TFT_MISO = GPIO_NUM_13;
-    constexpr gpio_num_t TFT_CS   = GPIO_NUM_10;
-    constexpr gpio_num_t TFT_DC   = GPIO_NUM_46;
-    constexpr gpio_num_t TFT_RST  = GPIO_NUM_9;
-    constexpr gpio_num_t TFT_BL   = GPIO_NUM_3;
+    constexpr gpio_num_t TFT_SCLK = BOARD_SPI2_SCLK;
+    constexpr gpio_num_t TFT_MOSI = BOARD_SPI2_MOSI;
+    constexpr gpio_num_t TFT_MISO = BOARD_SPI2_MISO;
+    constexpr gpio_num_t TFT_CS   = BOARD_LCD_CS;
+    constexpr gpio_num_t TFT_DC   = BOARD_LCD_DC;
+    constexpr gpio_num_t TFT_RST  = BOARD_LCD_RST;
+    constexpr gpio_num_t TFT_BL   = BOARD_LCD_BL;
 
     // XPT2046
-    constexpr gpio_num_t TOUCH_CS  = GPIO_NUM_8;
-    constexpr gpio_num_t TOUCH_IRQ = GPIO_NUM_18;
+    constexpr gpio_num_t TOUCH_CS  = BOARD_TOUCH_CS;
+    constexpr gpio_num_t TOUCH_IRQ = BOARD_TOUCH_IRQ;
 }
 
 /**

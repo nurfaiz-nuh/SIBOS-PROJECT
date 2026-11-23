@@ -21,7 +21,7 @@ LGFX::LGFX()
         // cfg.freq_read = 16000000;
         cfg.pin_sclk = LGFX_Config::TFT_SCLK;
         cfg.pin_mosi = LGFX_Config::TFT_MOSI;
-        cfg.pin_miso = LGFX_Config::TFT_MISO;
+        cfg.pin_miso = -1;
         cfg.pin_dc   = LGFX_Config::TFT_DC;
         _bus_instance.config(cfg);
         _panel_instance.setBus(&_bus_instance);
