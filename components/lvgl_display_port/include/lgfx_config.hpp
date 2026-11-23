@@ -3,6 +3,31 @@
 
 #pragma once
 
+// ============================================================
+// Display & touch hardware configuration
+//
+// Panel/touch rotation can be overridden from the build (-DLAGFX_PANEL_ROT=6
+// etc.). If not defined, the default below matches "Landscape top-near-power".
+//
+// The old project (espidfs/test-lvgl/components/my_configs/include/lgfx_config.hpp)
+// documented four board orientations:
+//   Landscape top-near-power   : PANEL_ROT=6, TOUCH_ROT=1  (default)
+//   Portrait  top-near-cable   : PANEL_ROT=5, TOUCH_ROT=3
+//   Landscape top-far-power    : PANEL_ROT=4, TOUCH_ROT=1
+//   Portrait  top-far-cable    : PANEL_ROT=7, TOUCH_ROT=3
+//
+// Rotation values are LGFX rotation codes (0-7). Values 4-7 are upside-down
+// variants of 0-3.
+// ============================================================
+
+#ifndef LGFX_PANEL_ROT
+#define LGFX_PANEL_ROT 6  // Landscape, top-near-power
+#endif
+
+#ifndef LGFX_TOUCH_ROT
+#define LGFX_TOUCH_ROT 1
+#endif
+
 #include <stdint.h>
 
 #define LGFX_USE_V1
@@ -19,9 +44,9 @@
 
 namespace LGFX_Config
 {
-    // Landscape, top-near-power
-    constexpr uint_fast8_t PANEL_ROT = 6;
-    constexpr uint_fast8_t TOUCH_ROT = 1;
+    // Rotation (overridable via -DLGFX_PANEL_ROT / -DLGFX_TOUCH_ROT)
+    constexpr uint_fast8_t PANEL_ROT = LGFX_PANEL_ROT;
+    constexpr uint_fast8_t TOUCH_ROT = LGFX_TOUCH_ROT;
 
     constexpr uint_fast16_t LCD_H_RES = 320;
     constexpr uint_fast16_t LCD_V_RES = 240;

@@ -2,6 +2,10 @@
 #include "lvgl_port.hpp"
 #include "lgfx_config.hpp"
 
+#include "esp_log.h"
+
+static const char *TAG = "lvgl_port";
+
 LGFX lcd;
 
 // Flush callback: Transfer internal buffer LVGL to LovyanGFX
@@ -22,16 +26,24 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 // Touchpad callback: Read coordinates of XPT2046 from LovyanGFX
 static void my_touchpad_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
+    (void)indev;
     uint_fast16_t touchX, touchY;
     bool touched = lcd.getTouch(&touchX, &touchY);
 
     if (!touched) {
         data->state = LV_INDEV_STATE_RELEASED;
-    } else {
-        data->state = LV_INDEV_STATE_PRESSED;
-        data->point.x = touchX;
-        data->point.y = touchY;
+        return;
     }
+
+    // Pass coordinates straight through to LVGL.
+    // LGFX's getTouch() already applies TOUCH_ROT internally (via
+    // convertRawXY), so coordinates arrive aligned with the panel's
+    // display orientation. LVGL then applies its own display rotation
+    // (lv_display_set_rotation) in indev_pointer_proc.
+    data->state = LV_INDEV_STATE_PRESSED;
+    data->point.x = touchX;
+    data->point.y = touchY;
+    ESP_LOGD(TAG, "Touch: (%u, %u)", touchX, touchY);
 }
 
 void lvgl_port_register_disp_flush(lv_display_t *disp)

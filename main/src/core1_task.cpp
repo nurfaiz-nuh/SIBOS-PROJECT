@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "display_port.h"
+#include "lvgl_port.hpp"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -45,6 +46,11 @@ void core1_task(void *arg)
     (void)arg;
 
     ESP_LOGI(TAG, "Core 1 task started");
+
+    /* Initialize LovyanGFX panel hardware before lv_init(), matching the
+     * old my_configs / test-lvgl flow. This ensures the XPT2046 touch
+     * controller is ready before LVGL starts reading it. */
+    lcd_init();
 
     lv_init();
     lv_tick_set_cb(lvgl_tick_cb);
