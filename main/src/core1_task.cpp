@@ -49,11 +49,7 @@ void core1_task(void *arg)
 
     ESP_LOGI(TAG, "Core 1 task started");
 
-    /* Initialize LovyanGFX panel hardware before lv_init(), matching the
-     * old my_configs / test-lvgl flow. This ensures the XPT2046 touch
-     * controller is ready before LVGL starts reading it. */
     lcd_init();
-
     lv_init();
     lv_tick_set_cb(lvgl_tick_cb);
 
@@ -75,9 +71,9 @@ void core1_task(void *arg)
     }
 
     // ui_hello_create();
-    touch_test_ui_create();
+    // touch_test_ui_create();
 #if CONFIG_LV_USE_DEMO_BENCHMARK
-    // lv_demo_benchmark();
+    lv_demo_benchmark();
 #else
     ui_hello_create();
 #endif

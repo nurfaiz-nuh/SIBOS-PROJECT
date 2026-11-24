@@ -176,6 +176,7 @@ class Win32WindowFinder:
         return origin.x, origin.y, width, height
 
 
+
 class X11WindowFinder:
     """Find a visible QEMU X11/XWayland window under WSLg."""
 
@@ -214,32 +215,48 @@ class X11WindowFinder:
 
         # Prefer the last matching visible window.
         for window_id in reversed(ids_text.splitlines()):
-            name = self._run("xdotool", "getwindowname", window_id)
+            name = self._run(
+                "xdotool",
+                "getwindowname",
+                window_id,
+            )
 
             if self.title_part not in name.casefold():
                 continue
 
-            geometry = self._run(
-                "xdotool",
-                "getwindowgeometry",
-                "--shell",
+            # IMPORTANT:
+            # xdotool getwindowgeometry may return coordinates relative
+            # to the parent window under WSLg.
+            #
+            # xwininfo provides the absolute root-screen coordinates
+            # needed to match pynput's mouse coordinates.
+            info = self._run(
+                "xwininfo",
+                "-id",
                 window_id,
             )
 
+            if not info:
+                continue
+
             values = {}
 
-            for line in geometry.splitlines():
-                if "=" in line:
-                    key, value = line.split("=", 1)
-                    values[key] = value
+            for line in info.splitlines():
+                match = re.search(
+                    r"^\s*(Absolute upper-left X|Absolute upper-left Y|Width|Height):\s*(-?\d+)",
+                    line,
+                )
+
+                if match:
+                    values[match.group(1)] = int(match.group(2))
 
             try:
-                left = int(values["X"])
-                top = int(values["Y"])
-                width = int(values["WIDTH"])
-                height = int(values["HEIGHT"])
+                left = values["Absolute upper-left X"]
+                top = values["Absolute upper-left Y"]
+                width = values["Width"]
+                height = values["Height"]
 
-            except (KeyError, ValueError):
+            except KeyError:
                 continue
 
             if width > 0 and height > 0:
@@ -272,6 +289,7 @@ class X11WindowFinder:
             return rect
 
         return None
+
 
 
 def make_frame(x: int, y: int, pressed: bool) -> bytes:
@@ -378,14 +396,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--offset-x",
         type=int,
-        default=int(os.environ.get("QEMU_MOUSE_OFFSET_X", "38")),
+        default=int(os.environ.get("QEMU_MOUSE_OFFSET_X", "0")),
         help="Touch calibration offset in LVGL pixels; positive moves right",
     )
 
     parser.add_argument(
         "--offset-y",
         type=int,
-        default=int(os.environ.get("QEMU_MOUSE_OFFSET_Y", "59")),
+        default=int(os.environ.get("QEMU_MOUSE_OFFSET_Y", "0")),
         help="Touch calibration offset in LVGL pixels; positive moves down",
     )
 

@@ -1,3 +1,4 @@
+
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -26,7 +27,6 @@ if [ -z "$compile_commands" ] || [ "$compile_commands" = "null" ]; then
     exit 1
 fi
 
-# Extract preset directory name
 preset=$(basename "$(dirname "$compile_commands")")
 
 if [[ ! "$preset" =~ ^(actual|virtual)_(first|test|last)$ ]]; then
@@ -41,17 +41,32 @@ echo "Active preset: $preset"
 echo "Build directory: $build_dir"
 
 # --------------------------------------------------
-# 2. Load ESP-IDF environment
+# 2. Activate ESP-IDF v6.1 environment
 # --------------------------------------------------
 
-IDF_PATH="${IDF_PATH:-$HOME/.espressif/v6.1/esp-idf}"
+IDF_ACTIVATE="/home/profe_yotta/.espressif/tools/activate_idf_v6.1.sh"
 
-if [ ! -f "$IDF_PATH/export.sh" ]; then
-    echo "Error: ESP-IDF export.sh not found."
+if [ ! -f "$IDF_ACTIVATE" ]; then
+    echo "Error: ESP-IDF activation script not found:"
+    echo "$IDF_ACTIVATE"
     exit 1
 fi
 
-source "$IDF_PATH/export.sh"
+echo "Activating ESP-IDF v6.1..."
+
+# The EIM activation script was not designed around set -u.
+# Temporarily disable nounset while sourcing it.
+set +u
+. "$IDF_ACTIVATE"
+set -u
+
+if [ -z "${IDF_PATH:-}" ] || [ ! -f "$IDF_PATH/tools/idf.py" ]; then
+    echo "Error: ESP-IDF v6.1 environment was not activated correctly."
+    exit 1
+fi
+
+echo "ESP-IDF version: ${IDF_VERSION:-unknown}"
+echo "ESP-IDF path: $IDF_PATH"
 
 # --------------------------------------------------
 # 3. Configure selected preset if necessary
@@ -69,6 +84,7 @@ fi
 # --------------------------------------------------
 
 bridge_pid=""
+
 cleanup_mouse_bridge() {
     if [[ -n "$bridge_pid" ]] && kill -0 "$bridge_pid" 2>/dev/null; then
         echo "Stopping QEMU mouse bridge..."
@@ -81,25 +97,34 @@ if [[ "$preset" == virtual_* ]]; then
     bridge_python=".venv/bin/python"
 
     if [[ ! -x "$bridge_python" ]]; then
-        echo "Error: $bridge_python not found. Create the venv and install tools/requirements-qemu-mouse.txt first."
+        echo "Error: $bridge_python not found."
+        echo "Create the venv and install tools/requirements-qemu-mouse.txt first."
         exit 1
     fi
+
     if [[ -z "${DISPLAY:-}" ]]; then
-        echo "Error: DISPLAY is not set. Run this launcher from a WSLg-enabled Debian terminal."
+        echo "Error: DISPLAY is not set."
+        echo "Run this launcher from a WSLg-enabled Debian terminal."
         exit 1
     fi
+
     if ! command -v xdotool >/dev/null 2>&1; then
-        echo "Error: xdotool is required. Install it with: sudo apt install xdotool"
+        echo "Error: xdotool is required."
+        echo "Install it with: sudo apt install xdotool"
         exit 1
     fi
+
     if ! "$bridge_python" -c 'import pynput' >/dev/null 2>&1; then
-        echo "Error: pynput is missing from .venv. Run: .venv/bin/pip install -r tools/requirements-qemu-mouse.txt"
+        echo "Error: pynput is missing from .venv."
+        echo "Run: .venv/bin/pip install -r tools/requirements-qemu-mouse.txt"
         exit 1
     fi
 
     echo "Starting QEMU mouse bridge in the background..."
+
     "$bridge_python" tools/qemu_mouse_bridge.py &
     bridge_pid=$!
+
     trap cleanup_mouse_bridge EXIT
 fi
 
@@ -107,11 +132,14 @@ fi
 # 5. Launch QEMU graphics
 # --------------------------------------------------
 
-# QEMU's ESP32-S3 machine maps its second serial backend (serial_hd(1)) to
-# UART1. Keep UART0 attached to the normal monitor and expose UART1 to the
-# host mouse bridge on localhost:5556. The bridge retries until this port is
-# available, so it is safe to start the bridge immediately before QEMU.
+# QEMU's ESP32-S3 machine maps its second serial backend
+# (serial_hd(1)) to UART1.
+#
+# UART1 is exposed to the host mouse bridge on localhost:5556.
+# The bridge retries until this port becomes available.
+
 echo "Launching QEMU graphics with UART1 mouse bridge on TCP port 5556..."
 echo "Active preset: --> $preset <--"
+
 idf.py --preset "$preset" qemu -g \
     --qemu-extra-args="-serial tcp::5556,server,nowait"
