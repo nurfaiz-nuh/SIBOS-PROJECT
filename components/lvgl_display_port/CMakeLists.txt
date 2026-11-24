@@ -5,7 +5,10 @@ set(sources
 )
 
 if(CONFIG_DISPLAY_PORT_BACKEND_QEMU)
-    list(APPEND sources "src/qemu_disp_driver.cpp")
+    list(APPEND sources
+        "src/qemu_disp_driver.cpp"
+        "src/qemu_mouse_input.cpp"
+    )
 elseif(CONFIG_DISPLAY_PORT_BACKEND_LGFX)
     list(APPEND sources "src/lvgl_port.cpp")
     # lgfx_config.cpp is compiled into the lvgl_lib target below (not here)
@@ -16,7 +19,7 @@ idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "include"
     REQUIRES lvgl
-    PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb LovyanGFX
+    PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb esp_driver_uart LovyanGFX
 )
 
 # GCC 15 emits a section-attribute warning for IDF's IRAM_ATTR (which uses

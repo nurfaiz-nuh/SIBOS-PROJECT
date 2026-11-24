@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -66,10 +65,53 @@ if [ ! -f "$build_dir/CMakeCache.txt" ]; then
 fi
 
 # --------------------------------------------------
-# 4. Launch QEMU graphics
+# 4. Start the host mouse bridge for virtual presets
 # --------------------------------------------------
 
-echo "Launching QEMU graphics..."
-echo "Active preset: $preset"
+bridge_pid=""
+cleanup_mouse_bridge() {
+    if [[ -n "$bridge_pid" ]] && kill -0 "$bridge_pid" 2>/dev/null; then
+        echo "Stopping QEMU mouse bridge..."
+        kill "$bridge_pid" 2>/dev/null || true
+        wait "$bridge_pid" 2>/dev/null || true
+    fi
+}
 
-idf.py --preset "$preset" qemu -g
+if [[ "$preset" == virtual_* ]]; then
+    bridge_python=".venv/bin/python"
+
+    if [[ ! -x "$bridge_python" ]]; then
+        echo "Error: $bridge_python not found. Create the venv and install tools/requirements-qemu-mouse.txt first."
+        exit 1
+    fi
+    if [[ -z "${DISPLAY:-}" ]]; then
+        echo "Error: DISPLAY is not set. Run this launcher from a WSLg-enabled Debian terminal."
+        exit 1
+    fi
+    if ! command -v xdotool >/dev/null 2>&1; then
+        echo "Error: xdotool is required. Install it with: sudo apt install xdotool"
+        exit 1
+    fi
+    if ! "$bridge_python" -c 'import pynput' >/dev/null 2>&1; then
+        echo "Error: pynput is missing from .venv. Run: .venv/bin/pip install -r tools/requirements-qemu-mouse.txt"
+        exit 1
+    fi
+
+    echo "Starting QEMU mouse bridge in the background..."
+    "$bridge_python" tools/qemu_mouse_bridge.py &
+    bridge_pid=$!
+    trap cleanup_mouse_bridge EXIT
+fi
+
+# --------------------------------------------------
+# 5. Launch QEMU graphics
+# --------------------------------------------------
+
+# QEMU's ESP32-S3 machine maps its second serial backend (serial_hd(1)) to
+# UART1. Keep UART0 attached to the normal monitor and expose UART1 to the
+# host mouse bridge on localhost:5556. The bridge retries until this port is
+# available, so it is safe to start the bridge immediately before QEMU.
+echo "Launching QEMU graphics with UART1 mouse bridge on TCP port 5556..."
+echo "Active preset: --> $preset <--"
+idf.py --preset "$preset" qemu -g \
+    --qemu-extra-args="-serial tcp::5556,server,nowait"

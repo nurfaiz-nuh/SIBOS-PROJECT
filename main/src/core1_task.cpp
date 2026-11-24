@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "lvgl_ui/screens/ui_hello.h"
+#include "lvgl_ui/screens/touch_test.h"
 #include "sdkconfig.h"
 
 #if CONFIG_LV_USE_DEMO_BENCHMARK
@@ -74,8 +75,9 @@ void core1_task(void *arg)
     }
 
     // ui_hello_create();
+    touch_test_ui_create();
 #if CONFIG_LV_USE_DEMO_BENCHMARK
-    lv_demo_benchmark();
+    // lv_demo_benchmark();
 #else
     ui_hello_create();
 #endif

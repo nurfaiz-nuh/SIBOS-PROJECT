@@ -5,6 +5,7 @@
 
 #if CONFIG_DISPLAY_PORT_BACKEND_QEMU
 #include "qemu_disp_driver.hpp"
+#include "qemu_mouse_input.hpp"
 #include "lvgl_buffer_init.hpp"
 #elif CONFIG_DISPLAY_PORT_BACKEND_LGFX
 #include "lvgl_port.hpp"
@@ -26,7 +27,19 @@ lv_display_t *display_port_init(const display_port_config_t *config)
     /* QEMU lcd_init() is a no-op (hardware not needed) */
     lcd_init();
 
-    return qemu_disp_driver_init(config->h_res, config->v_res);
+    lv_display_t *disp = qemu_disp_driver_init(config->h_res, config->v_res);
+    if (disp == NULL) {
+        return NULL;
+    }
+
+    /* The QEMU RGB panel is display-only. Register a host-mouse bridge as an
+     * LVGL pointer device when touch input is enabled in the app config. */
+    if (config->enable_touch &&
+        !qemu_mouse_input_init(disp, config->h_res, config->v_res)) {
+        ESP_LOGW(TAG, "QEMU mouse input could not be initialized; display remains usable");
+    }
+
+    return disp;
 
 #elif CONFIG_DISPLAY_PORT_BACKEND_LGFX
     ESP_LOGI(TAG, "Using LovyanGFX display backend");
