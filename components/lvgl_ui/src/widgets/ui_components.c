@@ -234,40 +234,64 @@ void ui_trend_chart_set_data(ui_trend_chart_t *chart, const float *history,
     lv_chart_refresh(chart->chart);
 }
 
+/* Based on the Font Awesome 4.7 battery glyphs f240-f244 (CC BY 4.0).
+ * The silhouette is widened slightly for legibility at sidebar size.
+ * Source: https://fontawesome.com/v4/icon/battery-full
+ */
 lv_obj_t *ui_custom_battery_icon_create(lv_obj_t *parent)
 {
     if (parent == NULL) return NULL;
 
     lv_obj_t *icon = lv_obj_create(parent);
-    lv_obj_set_size(icon, 19, 13);
+    if (icon == NULL) return NULL;
+    lv_obj_set_size(icon, 26, 14);
     lv_obj_set_style_bg_opa(icon, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(icon, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(icon, false);
 
     lv_obj_t *body = lv_obj_create(icon);
-    lv_obj_set_size(body, 15, 11);
+    if (body == NULL) return icon;
+    lv_obj_set_size(body, 24, 13);
     lv_obj_set_pos(body, 0, 1);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_color(body, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
-    lv_obj_set_style_border_width(body, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_width(body, 2, LV_PART_MAIN);
     lv_obj_set_style_radius(body, 2, LV_PART_MAIN);
     lv_obj_set_style_pad_all(body, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(body, false);
 
     lv_obj_t *fill = lv_obj_create(body);
-    lv_obj_set_size(fill, 7, 5);
-    lv_obj_set_pos(fill, 3, 2);
-    lv_obj_set_style_bg_color(fill, lv_color_hex(UI_COLOR_GREEN), LV_PART_MAIN);
+    if (fill == NULL) return icon;
+    lv_obj_set_size(fill, 11, 7);
+    lv_obj_set_pos(fill, 1, 1);
+    lv_obj_set_style_bg_color(fill, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(fill, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(fill, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(fill, 0, LV_PART_MAIN);
 
     lv_obj_t *terminal = lv_obj_create(icon);
-    lv_obj_set_size(terminal, 3, 5);
-    lv_obj_set_pos(terminal, 16, 4);
+    if (terminal == NULL) return icon;
+    lv_obj_set_size(terminal, 4, 6);
+    lv_obj_set_pos(terminal, 23, 4);
     lv_obj_set_style_bg_color(terminal, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(terminal, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(terminal, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(terminal, 1, LV_PART_MAIN);
+
+    ui_custom_battery_icon_set_level(icon, UI_BATTERY_ICON_1);
     return icon;
+}
+
+void ui_custom_battery_icon_set_level(lv_obj_t *icon,
+                                      ui_battery_icon_level_t level)
+{
+    static const int32_t widths[] = {0, 3, 6, 9, 12, 15, 18};
+    if (icon == NULL || level < UI_BATTERY_ICON_EMPTY ||
+        level > UI_BATTERY_ICON_FULL) return;
+
+    lv_obj_t *body = lv_obj_get_child(icon, 0);
+    if (body == NULL) return;
+    lv_obj_t *fill = lv_obj_get_child(body, 0);
+    if (fill != NULL) lv_obj_set_width(fill, widths[level]);
 }

@@ -7,6 +7,31 @@
 #define SIDEBAR_EXPANDED_WIDTH   116
 #define SIDEBAR_BUTTON_HEIGHT    25
 
+/*
+ * Sidebar icon positioning controls.
+ *
+ * COLLAPSED: icons are centered in the narrow button.
+ * EXPANDED:  icons move to the left so the page label can sit beside them.
+ *
+ * These X/Y values are alignment offsets in pixels:
+ *   +X = right, -X = left
+ *   +Y = down,  -Y = up
+ */
+#define SIDEBAR_COLLAPSED_ICON_X       0
+#define SIDEBAR_COLLAPSED_ICON_Y       0
+#define SIDEBAR_EXPANDED_ICON_X        8
+#define SIDEBAR_EXPANDED_ICON_Y        0
+
+/* Text position while the sidebar is expanded. */
+#define SIDEBAR_LABEL_EXPANDED_X       34
+#define SIDEBAR_LABEL_EXPANDED_Y       0
+
+/* Position of the list/expand symbol in the top toggle button. */
+#define SIDEBAR_TOGGLE_ICON_X          0
+#define SIDEBAR_TOGGLE_ICON_Y          0
+
+#define SIDEBAR_TOGGLE_COLOR     0x075985
+
 static const char *s_page_labels[LVGL_MASTER_PAGE_COUNT] = {
     "Home",
     "Charging",
@@ -22,7 +47,7 @@ static const char *s_page_symbols[LVGL_MASTER_PAGE_COUNT] = {
     LV_SYMBOL_DOWNLOAD,
     NULL,
     LV_SYMBOL_UPLOAD,
-    LV_SYMBOL_BATTERY_FULL,
+    LV_SYMBOL_BATTERY_EMPTY,
     LV_SYMBOL_SD_CARD,
     LV_SYMBOL_ENVELOPE
 };
@@ -34,10 +59,52 @@ static void sidebar_width_anim_cb(void *object, int32_t width)
 
 static void set_button_active_style(lv_obj_t *button, bool active)
 {
-    lv_obj_set_style_bg_color(button,
-                              lv_color_hex(active ? 0x16415B : UI_COLOR_PANEL),
-                              LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(button, active ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
+    const lv_color_t border_color =
+        lv_color_hex(active ? UI_COLOR_ACCENT : UI_COLOR_BORDER);
+
+    /* Navigation rows stay transparent, square, shadow-free and compact. */
+    lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP,
+                            LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_radius(button, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(button, 0, LV_PART_MAIN);
+    lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(button, border_color, LV_PART_MAIN);
+}
+
+/*
+ * Keep icon placement in one place so the collapsed and expanded layouts
+ * can be adjusted independently without hunting through the creation code.
+ */
+static void position_sidebar_item_icon(navigation_sidebar_item_t *item,
+                                       bool expanded)
+{
+    if (item == NULL) {
+        return;
+    }
+
+    lv_obj_t *icon = (item->custom_icon != NULL)
+                         ? item->custom_icon
+                         : item->icon_label;
+
+    if (icon != NULL) {
+        if (expanded) {
+            lv_obj_align(icon, LV_ALIGN_LEFT_MID,
+                         SIDEBAR_EXPANDED_ICON_X,
+                         SIDEBAR_EXPANDED_ICON_Y);
+        } else {
+            lv_obj_align(icon, LV_ALIGN_CENTER,
+                         SIDEBAR_COLLAPSED_ICON_X,
+                         SIDEBAR_COLLAPSED_ICON_Y);
+        }
+    }
+
+    if (item->text_label != NULL) {
+        lv_obj_align(item->text_label, LV_ALIGN_LEFT_MID,
+                     SIDEBAR_LABEL_EXPANDED_X,
+                     SIDEBAR_LABEL_EXPANDED_Y);
+    }
 }
 
 static void sidebar_toggle_event_cb(lv_event_t *event)
@@ -53,6 +120,7 @@ static void sidebar_toggle_event_cb(lv_event_t *event)
         if (sidebar->items[i].text_label != NULL) {
             lv_obj_set_hidden(sidebar->items[i].text_label, !sidebar->expanded);
         }
+        position_sidebar_item_icon(&sidebar->items[i], sidebar->expanded);
     }
 
     lv_anim_t animation;
@@ -87,35 +155,38 @@ static void create_sidebar_item(navigation_sidebar_t *sidebar,
     navigation_sidebar_item_t *item = &sidebar->items[page];
     item->owner = sidebar;
     item->page = page;
+    item->icon_label = NULL;
+    item->custom_icon = NULL;
+    item->text_label = NULL;
 
     item->button = lv_button_create(parent);
     lv_obj_set_size(item->button, lv_pct(100), SIDEBAR_BUTTON_HEIGHT);
-    lv_obj_set_style_bg_color(item->button, lv_color_hex(UI_COLOR_PANEL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(item->button, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(item->button, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(item->button, 6, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(item->button, LV_OPA_TRANSP,
+                            LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(item->button, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(item->button, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_radius(item->button, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(item->button, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(item->button, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(item->button, sidebar_item_event_cb, LV_EVENT_CLICKED, item);
 
     if (page == LVGL_MASTER_PAGE_MAIN_BATTERY) {
         item->custom_icon = ui_custom_battery_icon_create(item->button);
-        if (item->custom_icon != NULL) {
-            lv_obj_align(item->custom_icon, LV_ALIGN_LEFT_MID, 8, 0);
-        }
     } else {
         item->icon_label = lv_label_create(item->button);
         lv_label_set_text(item->icon_label, s_page_symbols[page]);
         lv_obj_set_style_text_font(item->icon_label, &lv_font_montserrat_16, LV_PART_MAIN);
         lv_obj_set_style_text_color(item->icon_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
-        lv_obj_align(item->icon_label, LV_ALIGN_LEFT_MID, 8, 0);
     }
 
     item->text_label = lv_label_create(item->button);
     lv_label_set_text(item->text_label, s_page_labels[page]);
     lv_obj_set_style_text_font(item->text_label, &lv_font_montserrat_10, LV_PART_MAIN);
     lv_obj_set_style_text_color(item->text_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
-    lv_obj_align(item->text_label, LV_ALIGN_LEFT_MID, 34, 0);
     lv_obj_set_hidden(item->text_label, true);
+
+    position_sidebar_item_icon(item, sidebar->expanded);
 }
 
 void navigation_sidebar_create(navigation_sidebar_t *sidebar,
@@ -141,20 +212,30 @@ void navigation_sidebar_create(navigation_sidebar_t *sidebar,
     lv_obj_set_style_border_color(sidebar->root, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
     lv_obj_set_style_border_width(sidebar->root, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(sidebar->root, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(sidebar->root, 2, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(sidebar->root, 2, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(sidebar->root, 1, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(sidebar->root, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(sidebar->root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(sidebar->root, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollable(sidebar->root, false);
 
+    /* The expander is intentionally the only filled button in the sidebar. */
     sidebar->toggle_button = lv_button_create(sidebar->root);
     lv_obj_set_size(sidebar->toggle_button, lv_pct(100), 29);
-    lv_obj_set_style_bg_color(sidebar->toggle_button, lv_color_hex(UI_COLOR_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sidebar->toggle_button,
+                              lv_color_hex(SIDEBAR_TOGGLE_COLOR), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(sidebar->toggle_button, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(sidebar->toggle_button, 0, LV_PART_MAIN);
-    lv_obj_set_style_radius(sidebar->toggle_button, 6, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(sidebar->toggle_button,
+                              lv_color_hex(SIDEBAR_TOGGLE_COLOR),
+                              LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(sidebar->toggle_button, LV_OPA_COVER,
+                            LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(sidebar->toggle_button,
+                                  lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_set_style_border_width(sidebar->toggle_button, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(sidebar->toggle_button, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(sidebar->toggle_button, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(sidebar->toggle_button, 0, LV_PART_MAIN);
     lv_obj_add_event_cb(sidebar->toggle_button, sidebar_toggle_event_cb,
                         LV_EVENT_CLICKED, sidebar);
 
@@ -162,7 +243,8 @@ void navigation_sidebar_create(navigation_sidebar_t *sidebar,
     lv_label_set_text(sidebar->toggle_icon, LV_SYMBOL_LIST);
     lv_obj_set_style_text_font(sidebar->toggle_icon, &lv_font_montserrat_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(sidebar->toggle_icon, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
-    lv_obj_center(sidebar->toggle_icon);
+    lv_obj_align(sidebar->toggle_icon, LV_ALIGN_CENTER,
+                 SIDEBAR_TOGGLE_ICON_X, SIDEBAR_TOGGLE_ICON_Y);
 
     for (int page = 0; page < LVGL_MASTER_PAGE_COUNT; ++page) {
         create_sidebar_item(sidebar, sidebar->root, (lvgl_master_page_t)page);

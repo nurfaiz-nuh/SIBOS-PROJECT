@@ -60,7 +60,19 @@ void ui_trend_chart_set_data(ui_trend_chart_t *chart,
                              const float *forecast,
                              size_t forecast_count);
 
+typedef enum {
+    UI_BATTERY_ICON_EMPTY = 0,
+    UI_BATTERY_ICON_1,
+    UI_BATTERY_ICON_2,
+    UI_BATTERY_ICON_3,
+    UI_BATTERY_ICON_4,
+    UI_BATTERY_ICON_5,
+    UI_BATTERY_ICON_FULL
+} ui_battery_icon_level_t;
+
 lv_obj_t *ui_custom_battery_icon_create(lv_obj_t *parent);
+void ui_custom_battery_icon_set_level(lv_obj_t *icon,
+                                      ui_battery_icon_level_t level);
 
 #ifdef __cplusplus
 }
