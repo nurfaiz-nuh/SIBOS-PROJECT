@@ -1,0 +1,208 @@
+#include "widgets/navigation_sidebar.h"
+#include "widgets/ui_components.h"
+
+#include <stdio.h>
+
+#define SIDEBAR_COLLAPSED_WIDTH  38
+#define SIDEBAR_EXPANDED_WIDTH   116
+#define SIDEBAR_BUTTON_HEIGHT    25
+
+static const char *s_page_labels[LVGL_MASTER_PAGE_COUNT] = {
+    "Home",
+    "Charging",
+    "Main Battery",
+    "Discharging",
+    "MCU Battery",
+    "File Lists",
+    "Users"
+};
+
+static const char *s_page_symbols[LVGL_MASTER_PAGE_COUNT] = {
+    LV_SYMBOL_HOME,
+    LV_SYMBOL_DOWNLOAD,
+    NULL,
+    LV_SYMBOL_UPLOAD,
+    LV_SYMBOL_BATTERY_FULL,
+    LV_SYMBOL_SD_CARD,
+    LV_SYMBOL_ENVELOPE
+};
+
+static void sidebar_width_anim_cb(void *object, int32_t width)
+{
+    lv_obj_set_width((lv_obj_t *)object, width);
+}
+
+static void set_button_active_style(lv_obj_t *button, bool active)
+{
+    lv_obj_set_style_bg_color(button,
+                              lv_color_hex(active ? 0x16415B : UI_COLOR_PANEL),
+                              LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(button, active ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
+}
+
+static void sidebar_toggle_event_cb(lv_event_t *event)
+{
+    navigation_sidebar_t *sidebar =
+        (navigation_sidebar_t *)lv_event_get_user_data(event);
+    if (sidebar == NULL || sidebar->root == NULL) {
+        return;
+    }
+
+    sidebar->expanded = !sidebar->expanded;
+    for (size_t i = 0; i < LVGL_MASTER_PAGE_COUNT; ++i) {
+        if (sidebar->items[i].text_label != NULL) {
+            lv_obj_set_hidden(sidebar->items[i].text_label, !sidebar->expanded);
+        }
+    }
+
+    lv_anim_t animation;
+    lv_anim_init(&animation);
+    lv_anim_set_var(&animation, sidebar->root);
+    lv_anim_set_exec_cb(&animation, sidebar_width_anim_cb);
+    lv_anim_set_values(&animation,
+                       lv_obj_get_width(sidebar->root),
+                       sidebar->expanded ? SIDEBAR_EXPANDED_WIDTH : SIDEBAR_COLLAPSED_WIDTH);
+    lv_anim_set_duration(&animation, 190);
+    lv_anim_start(&animation);
+}
+
+static void sidebar_item_event_cb(lv_event_t *event)
+{
+    navigation_sidebar_item_t *item =
+        (navigation_sidebar_item_t *)lv_event_get_user_data(event);
+    if (item == NULL || item->owner == NULL) {
+        return;
+    }
+
+    navigation_sidebar_t *sidebar = item->owner;
+    if (sidebar->select_cb != NULL) {
+        sidebar->select_cb(item->page, sidebar->user_data);
+    }
+}
+
+static void create_sidebar_item(navigation_sidebar_t *sidebar,
+                                lv_obj_t *parent,
+                                lvgl_master_page_t page)
+{
+    navigation_sidebar_item_t *item = &sidebar->items[page];
+    item->owner = sidebar;
+    item->page = page;
+
+    item->button = lv_button_create(parent);
+    lv_obj_set_size(item->button, lv_pct(100), SIDEBAR_BUTTON_HEIGHT);
+    lv_obj_set_style_bg_color(item->button, lv_color_hex(UI_COLOR_PANEL), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(item->button, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(item->button, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(item->button, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(item->button, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(item->button, sidebar_item_event_cb, LV_EVENT_CLICKED, item);
+
+    if (page == LVGL_MASTER_PAGE_MAIN_BATTERY) {
+        item->custom_icon = ui_custom_battery_icon_create(item->button);
+        if (item->custom_icon != NULL) {
+            lv_obj_align(item->custom_icon, LV_ALIGN_LEFT_MID, 8, 0);
+        }
+    } else {
+        item->icon_label = lv_label_create(item->button);
+        lv_label_set_text(item->icon_label, s_page_symbols[page]);
+        lv_obj_set_style_text_font(item->icon_label, &lv_font_montserrat_16, LV_PART_MAIN);
+        lv_obj_set_style_text_color(item->icon_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
+        lv_obj_align(item->icon_label, LV_ALIGN_LEFT_MID, 8, 0);
+    }
+
+    item->text_label = lv_label_create(item->button);
+    lv_label_set_text(item->text_label, s_page_labels[page]);
+    lv_obj_set_style_text_font(item->text_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_color(item->text_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
+    lv_obj_align(item->text_label, LV_ALIGN_LEFT_MID, 34, 0);
+    lv_obj_set_hidden(item->text_label, true);
+}
+
+void navigation_sidebar_create(navigation_sidebar_t *sidebar,
+                               lv_obj_t *parent,
+                               int32_t top,
+                               int32_t height,
+                               navigation_sidebar_select_cb_t select_cb,
+                               void *user_data)
+{
+    if (sidebar == NULL || parent == NULL) {
+        return;
+    }
+
+    sidebar->select_cb = select_cb;
+    sidebar->user_data = user_data;
+    sidebar->expanded = false;
+
+    sidebar->root = lv_obj_create(parent);
+    lv_obj_set_size(sidebar->root, SIDEBAR_COLLAPSED_WIDTH, height);
+    lv_obj_set_pos(sidebar->root, 0, top);
+    lv_obj_set_style_bg_color(sidebar->root, lv_color_hex(UI_COLOR_PANEL), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(sidebar->root, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(sidebar->root, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_border_width(sidebar->root, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(sidebar->root, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(sidebar->root, 2, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(sidebar->root, 2, LV_PART_MAIN);
+    lv_obj_set_flex_flow(sidebar->root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(sidebar->root, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+    lv_obj_set_scrollable(sidebar->root, false);
+
+    sidebar->toggle_button = lv_button_create(sidebar->root);
+    lv_obj_set_size(sidebar->toggle_button, lv_pct(100), 29);
+    lv_obj_set_style_bg_color(sidebar->toggle_button, lv_color_hex(UI_COLOR_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(sidebar->toggle_button, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(sidebar->toggle_button, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(sidebar->toggle_button, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(sidebar->toggle_button, 0, LV_PART_MAIN);
+    lv_obj_add_event_cb(sidebar->toggle_button, sidebar_toggle_event_cb,
+                        LV_EVENT_CLICKED, sidebar);
+
+    sidebar->toggle_icon = lv_label_create(sidebar->toggle_button);
+    lv_label_set_text(sidebar->toggle_icon, LV_SYMBOL_LIST);
+    lv_obj_set_style_text_font(sidebar->toggle_icon, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(sidebar->toggle_icon, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
+    lv_obj_center(sidebar->toggle_icon);
+
+    for (int page = 0; page < LVGL_MASTER_PAGE_COUNT; ++page) {
+        create_sidebar_item(sidebar, sidebar->root, (lvgl_master_page_t)page);
+    }
+
+    navigation_sidebar_set_active(sidebar, LVGL_MASTER_PAGE_HOME);
+}
+
+void navigation_sidebar_set_active(navigation_sidebar_t *sidebar, lvgl_master_page_t page)
+{
+    if (sidebar == NULL || page < 0 || page >= LVGL_MASTER_PAGE_COUNT) {
+        return;
+    }
+
+    for (int i = 0; i < LVGL_MASTER_PAGE_COUNT; ++i) {
+        if (sidebar->items[i].button != NULL) {
+            set_button_active_style(sidebar->items[i].button, i == (int)page);
+        }
+    }
+}
+
+void navigation_sidebar_set_mcu_battery(navigation_sidebar_t *sidebar,
+                                         bool valid,
+                                         float state_of_charge_percent)
+{
+    if (sidebar == NULL) {
+        return;
+    }
+
+    lv_obj_t *icon = sidebar->items[LVGL_MASTER_PAGE_MCU_BATTERY].icon_label;
+    if (icon == NULL) {
+        return;
+    }
+
+    const char *symbol = LV_SYMBOL_BATTERY_EMPTY;
+    if (valid) {
+        if (state_of_charge_percent >= 80.0f) symbol = LV_SYMBOL_BATTERY_FULL;
+        else if (state_of_charge_percent >= 55.0f) symbol = LV_SYMBOL_BATTERY_3;
+        else if (state_of_charge_percent >= 30.0f) symbol = LV_SYMBOL_BATTERY_2;
+        else if (state_of_charge_percent >= 10.0f) symbol = LV_SYMBOL_BATTERY_1;
+    }
+    lv_label_set_text(icon, symbol);
+}

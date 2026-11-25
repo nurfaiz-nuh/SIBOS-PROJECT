@@ -1,0 +1,50 @@
+#ifndef LVGL_UI_NAVIGATION_SIDEBAR_H
+#define LVGL_UI_NAVIGATION_SIDEBAR_H
+
+#include "lvgl.h"
+#include "lvgl_ui_types.h"
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef void (*navigation_sidebar_select_cb_t)(lvgl_master_page_t page, void *user_data);
+
+typedef struct navigation_sidebar navigation_sidebar_t;
+
+typedef struct {
+    navigation_sidebar_t *owner;
+    lvgl_master_page_t page;
+    lv_obj_t *button;
+    lv_obj_t *icon_label;
+    lv_obj_t *text_label;
+    lv_obj_t *custom_icon;
+} navigation_sidebar_item_t;
+
+struct navigation_sidebar {
+    lv_obj_t *root;
+    lv_obj_t *toggle_button;
+    lv_obj_t *toggle_icon;
+    navigation_sidebar_item_t items[LVGL_MASTER_PAGE_COUNT];
+    navigation_sidebar_select_cb_t select_cb;
+    void *user_data;
+    bool expanded;
+};
+
+void navigation_sidebar_create(navigation_sidebar_t *sidebar,
+                               lv_obj_t *parent,
+                               int32_t top,
+                               int32_t height,
+                               navigation_sidebar_select_cb_t select_cb,
+                               void *user_data);
+void navigation_sidebar_set_active(navigation_sidebar_t *sidebar, lvgl_master_page_t page);
+void navigation_sidebar_set_mcu_battery(navigation_sidebar_t *sidebar,
+                                         bool valid,
+                                         float state_of_charge_percent);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* LVGL_UI_NAVIGATION_SIDEBAR_H */

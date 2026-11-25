@@ -1,0 +1,69 @@
+#ifndef LVGL_UI_COMPONENTS_H
+#define LVGL_UI_COMPONENTS_H
+
+#include "lvgl.h"
+#include <stdbool.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define UI_COLOR_BACKGROUND  0x0B1220
+#define UI_COLOR_PANEL       0x142033
+#define UI_COLOR_CARD        0x192A40
+#define UI_COLOR_BORDER      0x2B3E56
+#define UI_COLOR_TEXT        0xF3F7FC
+#define UI_COLOR_MUTED       0x91A5BC
+#define UI_COLOR_ACCENT      0x38BDF8
+#define UI_COLOR_GREEN       0x34D399
+#define UI_COLOR_ORANGE      0xFBBF24
+#define UI_COLOR_RED         0xFB7185
+#define UI_COLOR_GRID        0x31445C
+
+typedef struct {
+    lv_obj_t *root;
+    lv_obj_t *value_label;
+    lv_obj_t *unit_label;
+} ui_metric_card_t;
+
+typedef struct {
+    lv_obj_t *root;
+    lv_obj_t *chart;
+    lv_obj_t *empty_label;
+    lv_chart_series_t *history;
+    lv_chart_series_t *forecast;
+    bool has_forecast;
+} ui_trend_chart_t;
+
+lv_obj_t *ui_page_create(lv_obj_t *parent);
+void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle);
+
+void ui_metric_card_create(lv_obj_t *parent,
+                           const char *title,
+                           const char *unit,
+                           ui_metric_card_t *card);
+void ui_metric_card_set_value(ui_metric_card_t *card,
+                              bool valid,
+                              float value,
+                              unsigned decimals);
+void ui_metric_card_set_energy(ui_metric_card_t *card, bool valid, float energy_wh);
+
+void ui_trend_chart_create(lv_obj_t *parent,
+                           const char *title,
+                           const char *subtitle,
+                           bool with_forecast,
+                           ui_trend_chart_t *chart);
+void ui_trend_chart_set_data(ui_trend_chart_t *chart,
+                             const float *history,
+                             size_t history_count,
+                             const float *forecast,
+                             size_t forecast_count);
+
+lv_obj_t *ui_custom_battery_icon_create(lv_obj_t *parent);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* LVGL_UI_COMPONENTS_H */

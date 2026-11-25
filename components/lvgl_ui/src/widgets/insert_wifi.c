@@ -48,8 +48,14 @@ static void password_eye_event_cb(lv_event_t *e)
     lv_textarea_set_password_mode(password_textarea, !password_visible);
 
     /* Update eye button symbol */
-    if(password_visible) { lv_label_set_text(lv_obj_get_child(password_eye, 0),LV_SYMBOL_EYE_OPEN); }
-    else { lv_label_set_text(lv_obj_get_child(password_eye, 0), LV_SYMBOL_EYE_CLOSE); }
+    if(password_visible) {
+        lv_label_set_text(lv_obj_get_child(password_eye, 0),LV_SYMBOL_EYE_OPEN); 
+        lv_textarea_set_placeholder_text(password_textarea, "Entra aqui");
+    }
+    else { 
+        lv_label_set_text(lv_obj_get_child(password_eye, 0), LV_SYMBOL_EYE_CLOSE); 
+        lv_textarea_set_placeholder_text(password_textarea, "•••••••••••");
+    }
 }
 
 

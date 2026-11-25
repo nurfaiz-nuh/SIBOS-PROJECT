@@ -1,17 +1,32 @@
+set(master
+    lvgl_master.c
+)
+
 set(screens
     ui_hello.cpp
     touch_test.c
-    top_panel.c
-)
-set(widgets
-    insert_wifi.c
+    dashboard_screen.c
+    battery_screen.c
+    charging_screen.c
+    discharging_screen.c
+    file_manager_screen.c
+    logged_users_screen.c
 )
 
+set(widgets
+    insert_wifi.c
+    top_panel.c
+    ui_components.c
+    status_bar.c
+    navigation_sidebar.c
+)
+
+list(TRANSFORM master PREPEND "src/")
 list(TRANSFORM screens PREPEND "src/screens/")
 list(TRANSFORM widgets PREPEND "src/widgets/")
 
 idf_component_register(
-    SRCS ${screens} ${widgets}
+    SRCS ${master} ${screens} ${widgets}
     INCLUDE_DIRS "include"
     REQUIRES lvgl
 )

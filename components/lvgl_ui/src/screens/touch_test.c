@@ -1,5 +1,5 @@
 #include "screens/touch_test.h"
-#include "screens/top_panel.h"
+#include "widgets/top_panel.h"
 #include <stdio.h>
 
 #define TOUCH_MARKER_SIZE          6

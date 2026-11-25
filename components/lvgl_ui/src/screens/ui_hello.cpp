@@ -1,5 +1,5 @@
 #include "screens/ui_hello.h"
-#include "screens/top_panel.h"
+#include "widgets/top_panel.h"
 
 void ui_hello_create(void)
 {

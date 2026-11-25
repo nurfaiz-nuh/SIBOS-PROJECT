@@ -9,14 +9,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
-#include "screens/ui_hello.h"
-#include "screens/touch_test.h"
-#include "screens/top_panel.h"
+#include "lvgl_master.h"
 #include "sdkconfig.h"
-
-#if CONFIG_LV_USE_DEMO_BENCHMARK
-#include "demos/lv_demos.h"
-#endif
 
 static const char *TAG = "core1_task";
 
@@ -71,21 +65,15 @@ void core1_task(void *arg)
         return;
     }
 
-    // ui_hello_create();
-    touch_test_ui_create();
-#if CONFIG_LV_USE_DEMO_BENCHMARK
-    // lv_demo_benchmark();
-#else
-    ui_hello_create();
-#endif
+    lvgl_master_create();
 
     ESP_LOGI(TAG, "LVGL loop started");
 
     while (true) {
         uint32_t delay_ms = lv_timer_handler();
 
-    if (delay_ms < 1) delay_ms = 1;
-    else if (delay_ms > 50) delay_ms = 50;
-    vTaskDelay(pdMS_TO_TICKS(delay_ms));
+        if (delay_ms < 1) delay_ms = 1;
+        else if (delay_ms > 50) delay_ms = 50;
+        vTaskDelay(pdMS_TO_TICKS(delay_ms));
     }
 }

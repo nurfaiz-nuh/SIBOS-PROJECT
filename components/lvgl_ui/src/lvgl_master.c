@@ -1,0 +1,152 @@
+#include "lvgl_master.h"
+
+#include "screens/dashboard_screen.h"
+#include "screens/battery_screen.h"
+#include "screens/charging_screen.h"
+#include "screens/discharging_screen.h"
+#include "screens/file_manager_screen.h"
+#include "screens/logged_users_screen.h"
+#include "widgets/navigation_sidebar.h"
+#include "widgets/status_bar.h"
+#include "widgets/top_panel.h"
+#include "widgets/ui_components.h"
+
+#include <stddef.h>
+
+#define STATUS_BAR_HEIGHT       25
+#define SIDEBAR_COLLAPSED_WIDTH 38
+
+static lv_obj_t *s_root;
+static lv_obj_t *s_page_area;
+static lv_obj_t *s_pages[LVGL_MASTER_PAGE_COUNT];
+static navigation_sidebar_t s_sidebar;
+static lvgl_master_page_t s_active_page = LVGL_MASTER_PAGE_HOME;
+
+static void master_navigation_cb(lvgl_master_page_t page, void *user_data)
+{
+    (void)user_data;
+    lvgl_master_show_page(page);
+}
+
+void lvgl_master_create(void)
+{
+    if (s_root != NULL) return;
+
+    lv_display_t *display = lv_display_get_default();
+    if (display == NULL) return;
+
+    int32_t display_width = lv_display_get_horizontal_resolution(display);
+    int32_t display_height = lv_display_get_vertical_resolution(display);
+    if (display_width <= SIDEBAR_COLLAPSED_WIDTH ||
+        display_height <= STATUS_BAR_HEIGHT) return;
+
+    s_root = lv_obj_create(NULL);
+    if (s_root == NULL) return;
+
+    lv_obj_set_size(s_root, display_width, display_height);
+    lv_obj_set_style_bg_color(s_root, lv_color_hex(UI_COLOR_BACKGROUND), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_root, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_root, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(s_root, false);
+
+    status_bar_create(s_root);
+
+    s_page_area = lv_obj_create(s_root);
+    lv_obj_set_size(s_page_area,
+                    display_width - SIDEBAR_COLLAPSED_WIDTH,
+                    display_height - STATUS_BAR_HEIGHT);
+    lv_obj_set_pos(s_page_area, SIDEBAR_COLLAPSED_WIDTH, STATUS_BAR_HEIGHT);
+    lv_obj_set_style_bg_color(s_page_area, lv_color_hex(UI_COLOR_BACKGROUND), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_page_area, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_page_area, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_page_area, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(s_page_area, false);
+
+    s_pages[LVGL_MASTER_PAGE_HOME] = dashboard_screen_create(s_page_area);
+    s_pages[LVGL_MASTER_PAGE_CHARGING] = charging_screen_create(s_page_area);
+    s_pages[LVGL_MASTER_PAGE_MAIN_BATTERY] =
+        battery_screen_create(s_page_area, LVGL_BATTERY_MAIN);
+    s_pages[LVGL_MASTER_PAGE_DISCHARGING] = discharging_screen_create(s_page_area);
+    s_pages[LVGL_MASTER_PAGE_MCU_BATTERY] =
+        battery_screen_create(s_page_area, LVGL_BATTERY_MCU);
+    s_pages[LVGL_MASTER_PAGE_FILE_LISTS] = file_manager_screen_create(s_page_area);
+    s_pages[LVGL_MASTER_PAGE_LOGGED_USERS] = logged_users_screen_create(s_page_area);
+
+    for (int page = 0; page < LVGL_MASTER_PAGE_COUNT; ++page) {
+        if (s_pages[page] != NULL) {
+            lv_obj_set_hidden(s_pages[page], page != LVGL_MASTER_PAGE_HOME);
+        }
+    }
+
+    navigation_sidebar_create(&s_sidebar, s_root, STATUS_BAR_HEIGHT,
+                               display_height - STATUS_BAR_HEIGHT,
+                               master_navigation_cb, NULL);
+
+    top_panel_init(s_root);
+
+    s_active_page = LVGL_MASTER_PAGE_HOME;
+    status_bar_update(NULL);
+    lv_screen_load(s_root);
+}
+
+void lvgl_master_show_page(lvgl_master_page_t page)
+{
+    if (s_root == NULL || page < 0 || page >= LVGL_MASTER_PAGE_COUNT ||
+        s_pages[page] == NULL) return;
+
+    for (int i = 0; i < LVGL_MASTER_PAGE_COUNT; ++i) {
+        if (s_pages[i] != NULL) {
+            lv_obj_set_hidden(s_pages[i], i != (int)page);
+        }
+    }
+
+    s_active_page = page;
+    navigation_sidebar_set_active(&s_sidebar, page);
+}
+
+lvgl_master_page_t lvgl_master_get_active_page(void)
+{
+    return s_active_page;
+}
+
+void lvgl_master_set_status(const lvgl_master_status_t *status)
+{
+    status_bar_update(status);
+    dashboard_screen_set_status(status);
+}
+
+void lvgl_master_set_battery_data(lvgl_battery_id_t battery,
+                                  const lvgl_master_battery_data_t *data)
+{
+    if (battery != LVGL_BATTERY_MAIN && battery != LVGL_BATTERY_MCU) return;
+
+    battery_screen_set_data(battery, data);
+    if (battery == LVGL_BATTERY_MAIN) {
+        dashboard_screen_set_battery(data);
+    } else {
+        bool valid = data != NULL && data->valid;
+        navigation_sidebar_set_mcu_battery(&s_sidebar, valid,
+                                           data != NULL ? data->state_of_charge_percent : 0.0f);
+    }
+}
+
+void lvgl_master_set_charging_data(const lvgl_master_power_data_t *data)
+{
+    charging_screen_set_data(data);
+}
+
+void lvgl_master_set_discharging_data(const lvgl_master_power_data_t *data)
+{
+    discharging_screen_set_data(data);
+}
+
+void lvgl_master_set_file_entries(const lvgl_master_file_entry_t *entries, size_t count)
+{
+    file_manager_screen_set_entries(entries, count);
+}
+
+void lvgl_master_set_logged_users(const lvgl_master_user_entry_t *users, size_t count)
+{
+    logged_users_screen_set_users(users, count);
+}

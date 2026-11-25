@@ -1,10 +1,10 @@
-#include "screens/top_panel.h"
+#include "widgets/top_panel.h"
 #include "widgets/insert_wifi.h"
 
 #define TOP_PANEL_HEIGHT     200     // more than 200 due to keyboard
-#define PULL_UP_THRESHOLD    (-40)  // px dragged upward to trigger retract
-#define DRAG_TRIGGER_ZONE_Y   40   // px from top of panel to accept drag input
-#define TOP_PULL_ZONE_Y      40   // Only gestures near the top (Y <= 40 px) can pull the panel
+#define PULL_UP_THRESHOLD    (-40)   // px dragged upward to trigger retract
+#define DRAG_TRIGGER_ZONE_Y   40    // px from top of panel to accept drag input
+#define TOP_PULL_ZONE_Y       25    // Restrict pull-down gesture to visible status bar
 
 static lv_obj_t *ui_top_panel = NULL;
 static bool s_strip_press_started = false;
@@ -114,7 +114,7 @@ static void show_top_panel(void)
         ui_top_panel = lv_obj_create(lv_display_get_layer_top(NULL));
         lv_obj_set_size(ui_top_panel, LV_PCT(100), TOP_PANEL_HEIGHT);
         lv_obj_set_y(ui_top_panel, -TOP_PANEL_HEIGHT);
-        lv_obj_set_style_radius(ui_top_panel, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_radius(ui_top_panel, 0, LV_PART_MAIN);
 
         lv_obj_set_clickable(ui_top_panel, true);
         lv_obj_set_scrollable(ui_top_panel, false);
@@ -138,20 +138,18 @@ static void top_strip_gesture_event_cb(lv_event_t *e)
 {
     lv_event_code_t event_code = lv_event_get_code(e);
 
-    if(event_code == LV_EVENT_PRESSED) {
+    if (event_code == LV_EVENT_PRESSED) {
         s_strip_press_started = true;
-    }
-    else if(event_code == LV_EVENT_RELEASED || event_code == LV_EVENT_PRESS_LOST) {
+    } else if (event_code == LV_EVENT_RELEASED || event_code == LV_EVENT_PRESS_LOST) {
         s_strip_press_started = false;
-    }
-    else if(event_code == LV_EVENT_GESTURE) {
-        if(!s_strip_press_started) return;
+    } else if (event_code == LV_EVENT_GESTURE) {
+        if (!s_strip_press_started) return;
 
         lv_indev_t *indev = lv_indev_active();
-        if(indev == NULL) return;
+        if (indev == NULL) return;
 
         lv_dir_t gesture_dir = lv_indev_get_gesture_dir(indev);
-        if(gesture_dir == LV_DIR_BOTTOM) {
+        if (gesture_dir == LV_DIR_BOTTOM) {
             show_top_panel();
         }
         s_strip_press_started = false;
@@ -160,6 +158,8 @@ static void top_strip_gesture_event_cb(lv_event_t *e)
 
 void top_panel_init(lv_obj_t *screen_root)
 {
+    if (screen_root == NULL) return;
+
     /* Keep the screen pressed and scrolling even if the finger slides into top_strip */
     lv_obj_set_press_lock(screen_root, true);
 
