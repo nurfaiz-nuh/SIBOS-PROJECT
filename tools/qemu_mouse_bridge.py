@@ -32,7 +32,7 @@ def project_display_dimensions() -> Tuple[int, int]:
     header = (
         Path(__file__).resolve().parent.parent
         / "components"
-        / "lvgl_display_port"
+        / "graphic_display_port"
         / "include"
         / "lvgl_buffer_init.hpp"
     )

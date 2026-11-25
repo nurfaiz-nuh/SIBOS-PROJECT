@@ -9,8 +9,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
-#include "lvgl_ui/screens/ui_hello.h"
-#include "lvgl_ui/screens/touch_test.h"
+#include "screens/ui_hello.h"
+#include "screens/touch_test.h"
+#include "screens/top_panel.h"
 #include "sdkconfig.h"
 
 #if CONFIG_LV_USE_DEMO_BENCHMARK
@@ -34,7 +35,7 @@ static const char *TAG = "core1_task";
 // DISPLAY_PORT_BUFFER_MEMORY_(INTERTAL/PSRAM) and DISPLAY_PORT_RENDER_MODE_(PARTIAL/FULL)
 #define DISPLAY_PORT_BUFFER_MEMORY DISPLAY_PORT_BUFFER_MEMORY_INTERNAL
 #define DISPLAY_PORT_RENDER_MODE DISPLAY_PORT_RENDER_MODE_PARTIAL
-
+// LEFT AS IS TO KEEP THINGS RIGHT and ORIENTATION IS RECOMMENDED TO BE IN LANDSCAPE FULL
 #define DISPLAY_PORT_ROTATION 0
 #define DISPLAY_PORT_ENABLE_TOUCH true
 
@@ -71,9 +72,9 @@ void core1_task(void *arg)
     }
 
     // ui_hello_create();
-    // touch_test_ui_create();
+    touch_test_ui_create();
 #if CONFIG_LV_USE_DEMO_BENCHMARK
-    lv_demo_benchmark();
+    // lv_demo_benchmark();
 #else
     ui_hello_create();
 #endif

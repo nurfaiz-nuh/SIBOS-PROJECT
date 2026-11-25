@@ -1,4 +1,5 @@
-#include "lvgl_ui/screens/touch_test.h"
+#include "screens/touch_test.h"
+#include "screens/top_panel.h"
 #include <stdio.h>
 
 #define TOUCH_MARKER_SIZE          6
@@ -104,4 +105,7 @@ void touch_test_ui_create(void)
     /* Touch events */
     lv_obj_add_event_cb(screen, touch_test_event_cb, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(screen, touch_test_event_cb, LV_EVENT_PRESSING, NULL);
+
+    top_panel_init(screen);
+    lv_screen_load(screen);
 }

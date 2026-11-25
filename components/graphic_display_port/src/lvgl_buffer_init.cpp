@@ -15,37 +15,39 @@ static const char *TAG = "LVGL_BUFFER_INIT";
 // Used by *_first presets for "before optimization" baseline
 // ============================================================
 
-static lv_display_t *create_legacy_display(
-    uint16_t h_res, uint16_t v_res,
-    lv_display_render_mode_t mode
-) {
-    ESP_LOGI(TAG, "Initializing LEGACY buffering: single buffer, full frame, no DMA");
+#if CONFIG_DISPLAY_PORT_BUFFERING_LEGACY
+    static lv_display_t *create_legacy_display(
+        uint16_t h_res, uint16_t v_res,
+        lv_display_render_mode_t mode
+    ) {
+        ESP_LOGI(TAG, "Initializing LEGACY buffering: single buffer, full frame, no DMA");
 
-    uint32_t stride = lv_draw_buf_width_to_stride(h_res, LV_COLOR_FORMAT_RGB565_SWAPPED);
-    size_t buffer_size = stride * v_res;  // Always full frame
+        uint32_t stride = lv_draw_buf_width_to_stride(h_res, LV_COLOR_FORMAT_RGB565_SWAPPED);
+        size_t buffer_size = stride * v_res;  // Always full frame
 
-    // Single buffer, no DMA caps
-    void *buf1 = heap_caps_malloc(buffer_size, MALLOC_CAP_INTERNAL);
-    if (buf1 == nullptr) {
-        ESP_LOGE(TAG, "Legacy buffer allocation failed");
-        return nullptr;
+        // Single buffer, no DMA caps
+        void *buf1 = heap_caps_malloc(buffer_size, MALLOC_CAP_INTERNAL);
+        if (buf1 == nullptr) {
+            ESP_LOGE(TAG, "Legacy buffer allocation failed");
+            return nullptr;
+        }
+
+        lv_display_t *disp = lv_display_create(h_res, v_res);
+        if (disp == nullptr) {
+            ESP_LOGE(TAG, "Display creation failed");
+            heap_caps_free(buf1);
+            return nullptr;
+        }
+
+        lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565_SWAPPED);
+        lv_display_set_buffers(disp, buf1, NULL, (uint32_t)buffer_size, LV_DISPLAY_RENDER_MODE_FULL);
+
+        ESP_LOGI(TAG, "Legacy buffering ready: %ux%u, %u bytes, single buffer, no DMA",
+                h_res, v_res, (unsigned)buffer_size);
+
+        return disp;
     }
-
-    lv_display_t *disp = lv_display_create(h_res, v_res);
-    if (disp == nullptr) {
-        ESP_LOGE(TAG, "Display creation failed");
-        heap_caps_free(buf1);
-        return nullptr;
-    }
-
-    lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565_SWAPPED);
-    lv_display_set_buffers(disp, buf1, NULL, (uint32_t)buffer_size, LV_DISPLAY_RENDER_MODE_FULL);
-
-    ESP_LOGI(TAG, "Legacy buffering ready: %ux%u, %u bytes, single buffer, no DMA",
-             h_res, v_res, (unsigned)buffer_size);
-
-    return disp;
-}
+#endif
 
 // ============================================================
 // BUFFER DESCRIPTORS FOR TRIPLE BUFFERING

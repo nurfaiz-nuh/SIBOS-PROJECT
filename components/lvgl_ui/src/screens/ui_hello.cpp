@@ -1,4 +1,5 @@
-#include "lvgl_ui/screens/ui_hello.h"
+#include "screens/ui_hello.h"
+#include "screens/top_panel.h"
 
 void ui_hello_create(void)
 {
@@ -18,4 +19,7 @@ void ui_hello_create(void)
     lv_obj_set_style_text_color(subtitle, lv_color_hex(0x8FB8DE), LV_PART_MAIN);
     lv_obj_set_style_text_font(subtitle, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_align(subtitle, LV_ALIGN_CENTER, 0, 18);
+
+    top_panel_init(screen);
+    lv_screen_load(screen);
 }

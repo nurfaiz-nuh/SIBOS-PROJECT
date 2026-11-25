@@ -1,7 +1,12 @@
+set(sources
+    main.cpp
+    core0_task.c
+    core1_task.cpp
+)
+
+list(TRANSFORM sources PREPEND "src/")
+
 idf_component_register(
-    SRCS
-        "src/main.cpp"
-        "src/core0_task.c"
-        "src/core1_task.cpp"
+    SRCS ${sources}
     INCLUDE_DIRS "include"
 )
