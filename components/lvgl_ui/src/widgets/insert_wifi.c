@@ -64,8 +64,8 @@ void simple_ui_create(lv_obj_t *parent)
     if(parent == NULL) parent = lv_screen_active();
 
     textarea = lv_textarea_create(parent);
-    lv_obj_set_size(textarea, lv_pct(95), 55);
-    lv_obj_align(textarea, LV_ALIGN_TOP_MID, 0, 10);
+    lv_obj_set_size(textarea, lv_pct(90), 55);
+    lv_obj_align(textarea, LV_ALIGN_TOP_MID, 0, 22);
     lv_textarea_set_one_line(textarea, true);
     lv_textarea_set_placeholder_text(textarea, "Enter here");
     lv_obj_add_event_cb(textarea, textarea_event_cb, LV_EVENT_ALL, NULL);
@@ -76,7 +76,7 @@ void simple_ui_create(lv_obj_t *parent)
     lv_obj_set_style_text_font(sid_label, &lv_font_montserrat_10, LV_PART_MAIN);
 
     password_textarea = lv_textarea_create(parent);
-    lv_obj_set_size(password_textarea, lv_pct(95), 55);
+    lv_obj_set_size(password_textarea, lv_pct(90), 55);
     lv_obj_align_to(password_textarea, textarea, LV_ALIGN_OUT_BOTTOM_MID, 0, 15);
     lv_textarea_set_one_line(password_textarea, true);
     lv_textarea_set_placeholder_text(password_textarea, "•••••••••••");

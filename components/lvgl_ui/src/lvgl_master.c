@@ -10,6 +10,7 @@
 #include "widgets/status_bar.h"
 #include "widgets/top_panel.h"
 #include "widgets/ui_components.h"
+#include "widgets/ui_theme.h"
 
 #include <stddef.h>
 
@@ -40,6 +41,9 @@ void lvgl_master_create(void)
     if (display_width <= SIDEBAR_COLLAPSED_WIDTH ||
         display_height <= STATUS_BAR_HEIGHT) return;
 
+    /* Start in Dark mode to preserve the existing UI appearance. */
+    ui_theme_init(display);
+
     s_root = lv_obj_create(NULL);
     if (s_root == NULL) return;
 
@@ -51,6 +55,7 @@ void lvgl_master_create(void)
     lv_obj_set_scrollable(s_root, false);
 
     status_bar_create(s_root);
+    status_bar_set_theme(true);
 
     s_page_area = lv_obj_create(s_root);
     lv_obj_set_size(s_page_area,
@@ -88,6 +93,7 @@ void lvgl_master_create(void)
     s_active_page = LVGL_MASTER_PAGE_HOME;
     status_bar_update(NULL);
     lv_screen_load(s_root);
+    ui_theme_refresh();
 }
 
 void lvgl_master_show_page(lvgl_master_page_t page)
@@ -103,6 +109,7 @@ void lvgl_master_show_page(lvgl_master_page_t page)
 
     s_active_page = page;
     navigation_sidebar_set_active(&s_sidebar, page);
+    ui_theme_refresh();
 }
 
 lvgl_master_page_t lvgl_master_get_active_page(void)
@@ -114,6 +121,7 @@ void lvgl_master_set_status(const lvgl_master_status_t *status)
 {
     status_bar_update(status);
     dashboard_screen_set_status(status);
+    ui_theme_refresh();
 }
 
 void lvgl_master_set_battery_data(lvgl_battery_id_t battery,
@@ -129,24 +137,29 @@ void lvgl_master_set_battery_data(lvgl_battery_id_t battery,
         navigation_sidebar_set_mcu_battery(&s_sidebar, valid,
                                            data != NULL ? data->state_of_charge_percent : 0.0f);
     }
+    ui_theme_refresh();
 }
 
 void lvgl_master_set_charging_data(const lvgl_master_power_data_t *data)
 {
     charging_screen_set_data(data);
+    ui_theme_refresh();
 }
 
 void lvgl_master_set_discharging_data(const lvgl_master_power_data_t *data)
 {
     discharging_screen_set_data(data);
+    ui_theme_refresh();
 }
 
 void lvgl_master_set_file_entries(const lvgl_master_file_entry_t *entries, size_t count)
 {
     file_manager_screen_set_entries(entries, count);
+    ui_theme_refresh();
 }
 
 void lvgl_master_set_logged_users(const lvgl_master_user_entry_t *users, size_t count)
 {
     logged_users_screen_set_users(users, count);
+    ui_theme_refresh();
 }

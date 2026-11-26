@@ -52,7 +52,7 @@ lv_obj_t *battery_screen_create(lv_obj_t *parent, lvgl_battery_id_t battery)
     ui_metric_card_create(metrics, "ENERGY", "Wh", &state->energy);
 
     ui_trend_chart_create(page, "Battery prediction",
-                          "State of charge (%)  |  measured / forecast",
+                          "State of charge (%)",
                           true, &state->chart);
     state->created = true;
     return page;

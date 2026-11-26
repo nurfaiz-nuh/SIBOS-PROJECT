@@ -83,8 +83,7 @@ void ui_metric_card_create(lv_obj_t *parent, const char *title,
     lv_obj_align(card->unit_label, LV_ALIGN_BOTTOM_RIGHT, -1, -2);
 }
 
-void ui_metric_card_set_value(ui_metric_card_t *card, bool valid,
-                              float value, unsigned decimals)
+void ui_metric_card_set_value(ui_metric_card_t *card, bool valid, float value, unsigned decimals)
 {
     if (card == NULL || card->value_label == NULL) return;
     if (!valid) {
@@ -149,8 +148,7 @@ void ui_trend_chart_create(lv_obj_t *parent, const char *title,
     lv_obj_align(chart->chart, LV_ALIGN_BOTTOM_MID, 0, -1);
     lv_chart_set_type(chart->chart, LV_CHART_TYPE_LINE);
     lv_chart_set_point_count(chart->chart, UI_CHART_POINT_COUNT);
-    lv_chart_set_axis_range(chart->chart, LV_CHART_AXIS_PRIMARY_Y, 0,
-                             with_forecast ? 100 : 1000);
+    lv_chart_set_axis_range(chart->chart, LV_CHART_AXIS_PRIMARY_Y, 0, with_forecast ? 100 : 1000);
     lv_chart_set_div_line_count(chart->chart, 3, 4);
     lv_obj_set_style_bg_color(chart->chart, lv_color_hex(UI_COLOR_PANEL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(chart->chart, LV_OPA_COVER, LV_PART_MAIN);
@@ -229,8 +227,7 @@ void ui_trend_chart_set_data(ui_trend_chart_t *chart, const float *history,
         lv_chart_set_axis_range(chart->chart, LV_CHART_AXIS_PRIMARY_Y, 0, range_max);
     }
 
-    lv_obj_set_hidden(chart->empty_label,
-                      history_count > 0U || forecast_count > 0U);
+    lv_obj_set_hidden(chart->empty_label, history_count > 0U || forecast_count > 0U);
     lv_chart_refresh(chart->chart);
 }
 
@@ -245,6 +242,8 @@ lv_obj_t *ui_custom_battery_icon_create(lv_obj_t *parent)
     lv_obj_t *icon = lv_obj_create(parent);
     if (icon == NULL) return NULL;
     lv_obj_set_size(icon, 26, 14);
+    /* Decorative only: pointer clicks should reach the parent button. */
+    lv_obj_set_clickable(icon, false);
     lv_obj_set_style_bg_opa(icon, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(icon, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(icon, 0, LV_PART_MAIN);
@@ -253,6 +252,7 @@ lv_obj_t *ui_custom_battery_icon_create(lv_obj_t *parent)
     lv_obj_t *body = lv_obj_create(icon);
     if (body == NULL) return icon;
     lv_obj_set_size(body, 24, 13);
+    lv_obj_set_clickable(body, false);
     lv_obj_set_pos(body, 0, 1);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_color(body, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
@@ -264,6 +264,7 @@ lv_obj_t *ui_custom_battery_icon_create(lv_obj_t *parent)
     lv_obj_t *fill = lv_obj_create(body);
     if (fill == NULL) return icon;
     lv_obj_set_size(fill, 11, 7);
+    lv_obj_set_clickable(fill, false);
     lv_obj_set_pos(fill, 1, 1);
     lv_obj_set_style_bg_color(fill, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, LV_PART_MAIN);
@@ -273,6 +274,7 @@ lv_obj_t *ui_custom_battery_icon_create(lv_obj_t *parent)
     lv_obj_t *terminal = lv_obj_create(icon);
     if (terminal == NULL) return icon;
     lv_obj_set_size(terminal, 4, 6);
+    lv_obj_set_clickable(terminal, false);
     lv_obj_set_pos(terminal, 23, 4);
     lv_obj_set_style_bg_color(terminal, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(terminal, LV_OPA_COVER, LV_PART_MAIN);
@@ -283,8 +285,7 @@ lv_obj_t *ui_custom_battery_icon_create(lv_obj_t *parent)
     return icon;
 }
 
-void ui_custom_battery_icon_set_level(lv_obj_t *icon,
-                                      ui_battery_icon_level_t level)
+void ui_custom_battery_icon_set_level(lv_obj_t *icon, ui_battery_icon_level_t level)
 {
     static const int32_t widths[] = {0, 3, 6, 9, 12, 15, 18};
     if (icon == NULL || level < UI_BATTERY_ICON_EMPTY ||

@@ -35,6 +35,12 @@ typedef struct {
     bool wifi_connected;
     bool temperature_valid;
     float temperature_c;
+
+    /*
+     * Set true when the device is operating as a Wi-Fi access point.
+     * When false, wifi_connected indicates STA connectivity.
+     */
+    bool wifi_ap_mode;
 } lvgl_master_status_t;
 
 /* history/forecast arrays are copied into the chart during the update call. */

@@ -17,6 +17,7 @@ set(widgets
     insert_wifi.c
     top_panel.c
     ui_components.c
+    ui_theme.c
     status_bar.c
     navigation_sidebar.c
 )

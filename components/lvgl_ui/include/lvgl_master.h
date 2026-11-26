@@ -25,8 +25,7 @@ lvgl_master_page_t lvgl_master_get_active_page(void);
 void lvgl_master_set_status(const lvgl_master_status_t *status);
 
 /** Update either battery page. */
-void lvgl_master_set_battery_data(lvgl_battery_id_t battery,
-                                  const lvgl_master_battery_data_t *data);
+void lvgl_master_set_battery_data(lvgl_battery_id_t battery, const lvgl_master_battery_data_t *data);
 
 /** Update the Charging page. */
 void lvgl_master_set_charging_data(const lvgl_master_power_data_t *data);
@@ -35,12 +34,10 @@ void lvgl_master_set_charging_data(const lvgl_master_power_data_t *data);
 void lvgl_master_set_discharging_data(const lvgl_master_power_data_t *data);
 
 /** Replace the visible file-manager entries. */
-void lvgl_master_set_file_entries(const lvgl_master_file_entry_t *entries,
-                                  size_t count);
+void lvgl_master_set_file_entries(const lvgl_master_file_entry_t *entries, size_t count);
 
 /** Replace the visible logged-in user list. */
-void lvgl_master_set_logged_users(const lvgl_master_user_entry_t *users,
-                                  size_t count);
+void lvgl_master_set_logged_users(const lvgl_master_user_entry_t *users, size_t count);
 
 #ifdef __cplusplus
 }
