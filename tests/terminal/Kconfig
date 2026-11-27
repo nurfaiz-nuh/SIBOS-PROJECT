@@ -1,0 +1,54 @@
+menu "Terminal device test suite"
+
+    config TERMINAL_TESTS_ENABLE
+        bool "Build standalone terminal device tests"
+        depends on DEVICES_ENABLE
+        default n
+        help
+            Build independent connectivity and measurement tests for each
+            physical peripheral. The APIs can be called from either core.
+
+    config TERMINAL_TESTS_AUTO_START
+        bool "Run selected terminal tests on Core 0 at startup"
+        depends on TERMINAL_TESTS_ENABLE
+        default n
+        help
+            Start and poll the selected terminal device tests instead of the
+            normal device monitor. This avoids two owners initializing the
+            same peripheral drivers.
+
+    if TERMINAL_TESTS_ENABLE
+
+        config TERMINAL_TESTS_POLL_INTERVAL_MS
+            int "Terminal test polling interval (ms)"
+            range 250 60000
+            default 1000
+
+        config TERMINAL_TESTS_INA226
+            bool "Test INA226"
+            depends on DEVICES_ENABLE_INA226
+            default y
+
+        config TERMINAL_TESTS_DS3231
+            bool "Test DS3231"
+            depends on DEVICES_ENABLE_DS3231
+            default y
+
+        config TERMINAL_TESTS_SD_CARD
+            bool "Test SPI3 SD card"
+            depends on DEVICES_ENABLE_SD_CARD
+            default y
+
+        config TERMINAL_TESTS_PZEM004T
+            bool "Test PZEM-004T"
+            depends on DEVICES_ENABLE_PZEM004T
+            default y
+
+        config TERMINAL_TESTS_PZEM017
+            bool "Test PZEM-017"
+            depends on DEVICES_ENABLE_PZEM017
+            default y
+
+    endif
+
+endmenu

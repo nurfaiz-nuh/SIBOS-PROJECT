@@ -2,7 +2,9 @@
 
 #include <stdint.h>
 
+#include "device_data.h"
 #include "display_port.h"
+#include "graphics_tests.h"
 #include "lvgl_port.hpp"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -16,20 +18,16 @@ static const char *TAG = "core1_task";
 
 // ============================================================
 // Display configuration
-//
-// Change these macros to experiment without rebuilding the whole
-// sdkconfig/Kconfig configuration.
 // ============================================================
-
-#define DISPLAY_PORT_H_RES 320
-#define DISPLAY_PORT_V_RES 240
-// BUFFER_COUNTS is Double/Triple buffering and BUFFER_LINES if 240 then RENDER_MODE_FULL
+// Keep these values aligned with the display backend's configured panel.
+// Graphics tests use the actual lv_display resolution, not their own
+// duplicated constants.
+#define DISPLAY_PORT_H_RES CONFIG_DISPLAY_PORT_H_RES
+#define DISPLAY_PORT_V_RES CONFIG_DISPLAY_PORT_V_RES
 #define DISPLAY_PORT_BUFFER_COUNT 3
 #define DISPLAY_PORT_BUFFER_LINES 40
-// DISPLAY_PORT_BUFFER_MEMORY_(INTERTAL/PSRAM) and DISPLAY_PORT_RENDER_MODE_(PARTIAL/FULL)
 #define DISPLAY_PORT_BUFFER_MEMORY DISPLAY_PORT_BUFFER_MEMORY_INTERNAL
 #define DISPLAY_PORT_RENDER_MODE DISPLAY_PORT_RENDER_MODE_PARTIAL
-// LEFT AS IS TO KEEP THINGS RIGHT and ORIENTATION IS RECOMMENDED TO BE IN LANDSCAPE FULL
 #define DISPLAY_PORT_ROTATION 0
 #define DISPLAY_PORT_ENABLE_TOUCH true
 
@@ -41,7 +39,6 @@ static uint32_t lvgl_tick_cb(void)
 void core1_task(void *arg)
 {
     (void)arg;
-
     ESP_LOGI(TAG, "Core 1 task started");
 
     lcd_init();
@@ -65,13 +62,31 @@ void core1_task(void *arg)
         return;
     }
 
+#if defined(CONFIG_GRAPHICS_TESTS_AUTO_START) && CONFIG_GRAPHICS_TESTS_AUTO_START
+    esp_err_t test_err = graphics_tests_start(display);
+    if (test_err != ESP_OK) {
+        ESP_LOGE(TAG, "Graphics test launcher failed: %s", esp_err_to_name(test_err));
+        vTaskDelete(NULL);
+        return;
+    }
+    ESP_LOGI(TAG, "Graphics test launcher started");
+#else
     lvgl_master_create();
+    ESP_LOGI(TAG, "Application UI started");
+#endif
 
-    ESP_LOGI(TAG, "LVGL loop started");
-
+    /*
+     * Queue receive is non-blocking: LVGL must never wait for sensor polling.
+     * This queue is single-consumer; use device_data_get_snapshot() for direct
+     * latest-value reads from either core.
+     */
+    device_data_snapshot_t queued_snapshot = {};
     while (true) {
-        uint32_t delay_ms = lv_timer_handler();
+        while (device_data_receive(&queued_snapshot, 0) == ESP_OK) {
+            /* Latest queued values are available here for UI model updates. */
+        }
 
+        uint32_t delay_ms = lv_timer_handler();
         if (delay_ms < 1) delay_ms = 1;
         else if (delay_ms > 50) delay_ms = 50;
         vTaskDelay(pdMS_TO_TICKS(delay_ms));

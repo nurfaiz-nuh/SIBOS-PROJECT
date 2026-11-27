@@ -1,0 +1,106 @@
+menu "Board device drivers"
+
+    config DEVICES_ENABLE
+        bool "Enable physical device monitoring"
+        default y if DISPLAY_PORT_BACKEND_LGFX
+        default n
+        help
+            Enable the board sensors and external peripherals. The default is
+            enabled for the physical LovyanGFX board backend and disabled for
+            the QEMU virtual display backend.
+
+    config DEVICES_MONITOR_ENABLE
+        bool "Run the standard background device monitor on Core 0"
+        depends on DEVICES_ENABLE && !TERMINAL_TESTS_ENABLE
+        default y
+        help
+            Run the application's combined measurement monitor. Disable this
+            when building the standalone terminal test suite. The monitor
+            and standalone tests must not own the same device driver at the
+            same time. Enabling the terminal test suite disables this option.
+
+    config DEVICES_POLL_INTERVAL_MS
+        int "Device polling interval (ms)"
+        range 100 60000
+        default 1000
+        help
+            Time between monitoring cycles. Each enabled device is polled
+            independently within every cycle.
+
+    config DEVICES_RETRY_INTERVAL_MS
+        int "Device recovery retry interval (ms)"
+        range 500 60000
+        default 3000
+        help
+            Delay before retrying initialization after a device initialization
+            failure or after repeated communication failures.
+
+    config DEVICES_MAX_CONSECUTIVE_FAILURES
+        int "Consecutive read failures before reinitialization"
+        range 1 20
+        default 3
+        help
+            Number of consecutive failed polls tolerated before the driver is
+            deinitialized and scheduled for reinitialization.
+
+    if DEVICES_ENABLE
+
+        config DEVICES_ENABLE_INA226
+            bool "INA226 current/voltage monitor"
+            default y
+            help
+                Enable the INA226 driver and I2C dependency.
+
+        config DEVICES_INA226_SHUNT_MILLIOHMS
+            int "INA226 shunt resistance (milli-ohms)"
+            range 1 1000
+            default 100
+            depends on DEVICES_ENABLE_INA226
+            help
+                R100 is 100 milliohms. This value is used for INA226 calibration.
+
+        config DEVICES_INA226_MAX_CURRENT_MA
+            int "INA226 calibration current range (mA)"
+            range 1 100000
+            default 800
+            depends on DEVICES_ENABLE_INA226
+            help
+                Calibration scale, not a hardware safety rating. For an R100
+                shunt, 800 mA is just below the INA226 +/-81.92 mV input range.
+
+        config DEVICES_ENABLE_DS3231
+            bool "DS3231 real-time clock"
+            default y
+            help
+                Enable the DS3231 RTC driver and shared I2C bus dependency.
+
+        config DEVICES_ENABLE_DS3231_SQW
+            bool "Enable DS3231 1 Hz square-wave output"
+            depends on DEVICES_ENABLE_DS3231
+            default y
+            help
+                Configure the SQW output for 1 Hz on BOARD_RTC_SQW. The SQW pin
+                shares the device's INT/SQW output with its alarm interrupt.
+
+        config DEVICES_ENABLE_SD_CARD
+            bool "SPI3 SD card and FATFS"
+            default y
+            help
+                Enable the SPI3 SD card driver, SDSPI and FATFS dependencies.
+
+        config DEVICES_ENABLE_PZEM004T
+            bool "PZEM-004T AC energy meter (TTL UART)"
+            default y
+            help
+                Enable the PZEM-004T UART/Modbus RTU driver.
+
+        config DEVICES_ENABLE_PZEM017
+            bool "PZEM-017 DC energy meter (RS485)"
+            default y
+            help
+                Enable the PZEM-017 UART/Modbus RTU driver. The automatic-
+                direction RS485 adapter does not require UART RTS.
+
+    endif # DEVICES_ENABLE
+
+endmenu

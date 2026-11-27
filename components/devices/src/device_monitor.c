@@ -1,0 +1,547 @@
+#include "device_monitor.h"
+
+#include <string.h>
+
+#ifndef CONFIG_DEVICES_ENABLE_DS3231
+#define CONFIG_DEVICES_ENABLE_DS3231 0
+#endif
+#ifndef CONFIG_DEVICES_ENABLE_DS3231_SQW
+#define CONFIG_DEVICES_ENABLE_DS3231_SQW 0
+#endif
+#ifndef CONFIG_DEVICES_ENABLE_INA226
+#define CONFIG_DEVICES_ENABLE_INA226 0
+#endif
+#ifndef CONFIG_DEVICES_ENABLE_PZEM004T
+#define CONFIG_DEVICES_ENABLE_PZEM004T 0
+#endif
+#ifndef CONFIG_DEVICES_ENABLE_PZEM017
+#define CONFIG_DEVICES_ENABLE_PZEM017 0
+#endif
+
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#if CONFIG_DEVICES_ENABLE_DS3231
+#include "ds3231_device.h"
+#endif
+#if CONFIG_DEVICES_ENABLE_INA226
+#include "ina226_device.h"
+#include "ina226.h"
+#endif
+#if CONFIG_DEVICES_ENABLE_PZEM004T
+#include "pzem004t.h"
+#endif
+#if CONFIG_DEVICES_ENABLE_PZEM017
+#include "pzem017.h"
+#endif
+
+#ifndef CONFIG_DEVICES_RETRY_INTERVAL_MS
+#define CONFIG_DEVICES_RETRY_INTERVAL_MS 3000
+#endif
+#ifndef CONFIG_DEVICES_MAX_CONSECUTIVE_FAILURES
+#define CONFIG_DEVICES_MAX_CONSECUTIVE_FAILURES 3
+#endif
+#ifndef CONFIG_DEVICES_POLL_INTERVAL_MS
+#define CONFIG_DEVICES_POLL_INTERVAL_MS 1000
+#endif
+#ifndef CONFIG_DEVICES_INA226_SHUNT_MILLIOHMS
+#define CONFIG_DEVICES_INA226_SHUNT_MILLIOHMS 100
+#endif
+#ifndef CONFIG_DEVICES_INA226_MAX_CURRENT_MA
+#define CONFIG_DEVICES_INA226_MAX_CURRENT_MA 800
+#endif
+
+#define DEVICE_RETRY_INTERVAL_US ((int64_t)CONFIG_DEVICES_RETRY_INTERVAL_MS * 1000LL)
+#define DEVICE_MAX_CONSECUTIVE_FAILURES ((uint32_t)CONFIG_DEVICES_MAX_CONSECUTIVE_FAILURES)
+
+typedef enum {
+    MONITOR_RTC = 0,
+    MONITOR_INA226,
+    MONITOR_PZEM004T,
+    MONITOR_PZEM017,
+    MONITOR_DEVICE_COUNT
+} monitor_device_id_t;
+
+typedef struct {
+    device_status_t status;
+    esp_err_t last_error;
+    uint32_t init_attempts;
+    uint32_t consecutive_failures;
+    int64_t last_success_us;
+    int64_t next_retry_us;
+} device_runtime_t;
+
+static const char *TAG = "device_monitor";
+static const char *const DEVICE_NAMES[MONITOR_DEVICE_COUNT] = {
+    "DS3231", "INA226", "PZEM-004T", "PZEM-017"
+};
+
+static device_monitor_config_t s_cfg;
+static device_runtime_t s_runtime[MONITOR_DEVICE_COUNT];
+static bool s_initialized;
+static device_data_snapshot_t s_latest;
+
+const char *device_status_name(device_status_t status)
+{
+    switch (status) {
+    case DEVICE_STATUS_DISABLED: return "DISABLED";
+    case DEVICE_STATUS_UNINITIALIZED: return "UNINITIALIZED";
+    case DEVICE_STATUS_READY: return "READY";
+    case DEVICE_STATUS_UNAVAILABLE: return "UNAVAILABLE";
+    case DEVICE_STATUS_RECOVERING: return "RECOVERING";
+    default: return "UNKNOWN";
+    }
+}
+
+static void set_status(monitor_device_id_t id, device_status_t status)
+{
+    device_runtime_t *runtime = &s_runtime[id];
+    if (runtime->status == status) return;
+
+    device_status_t previous = runtime->status;
+    runtime->status = status;
+
+    if (status == DEVICE_STATUS_READY) {
+        ESP_LOGI(TAG, "%s: %s -> READY", DEVICE_NAMES[id], device_status_name(previous));
+    } else if (status == DEVICE_STATUS_RECOVERING) {
+        ESP_LOGW(TAG, "%s: checking/recovering communication", DEVICE_NAMES[id]);
+    } else if (status == DEVICE_STATUS_UNAVAILABLE) {
+        ESP_LOGW(TAG, "%s: unavailable; retry scheduled", DEVICE_NAMES[id]);
+    } else if (status == DEVICE_STATUS_DISABLED) {
+        ESP_LOGI(TAG, "%s: disabled", DEVICE_NAMES[id]);
+    }
+}
+
+static esp_err_t initialize_device(monitor_device_id_t id)
+{
+    switch (id) {
+    case MONITOR_RTC:
+#if CONFIG_DEVICES_ENABLE_DS3231
+        return ds3231_device_init(s_cfg.enable_1hz_sqw);
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+
+    case MONITOR_INA226:
+#if CONFIG_DEVICES_ENABLE_INA226
+    {
+        ina226_device_config_t config = {
+            .address = s_cfg.ina226_address,
+            .shunt_resistance_ohms = s_cfg.ina226_shunt_resistance_ohms,
+            .maximum_current_amps = s_cfg.ina226_maximum_current_amps,
+        };
+        return ina226_device_init(&config);
+    }
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+
+    case MONITOR_PZEM004T:
+#if CONFIG_DEVICES_ENABLE_PZEM004T
+    {
+        pzem004t_config_t config = s_cfg.pzem004t;
+        if (config.tx_gpio == 0 && config.rx_gpio == 0)
+            config = pzem004t_default_config();
+        return pzem004t_init(&config);
+    }
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+
+    case MONITOR_PZEM017:
+#if CONFIG_DEVICES_ENABLE_PZEM017
+    {
+        pzem017_config_t config = s_cfg.pzem017;
+        if (config.tx_gpio == 0 && config.rx_gpio == 0)
+            config = pzem017_default_config();
+        return pzem017_init(&config);
+    }
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+
+    default:
+        return ESP_ERR_INVALID_ARG;
+    }
+}
+
+static esp_err_t deinitialize_device(monitor_device_id_t id)
+{
+    switch (id) {
+    case MONITOR_RTC:
+#if CONFIG_DEVICES_ENABLE_DS3231
+        return ds3231_device_deinit();
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+    case MONITOR_INA226:
+#if CONFIG_DEVICES_ENABLE_INA226
+        return ina226_device_deinit();
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+    case MONITOR_PZEM004T:
+#if CONFIG_DEVICES_ENABLE_PZEM004T
+        return pzem004t_deinit();
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+    case MONITOR_PZEM017:
+#if CONFIG_DEVICES_ENABLE_PZEM017
+        return pzem017_deinit();
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+    default:
+        return ESP_ERR_INVALID_ARG;
+    }
+}
+
+static esp_err_t read_device(monitor_device_id_t id)
+{
+    switch (id) {
+    case MONITOR_RTC:
+#if CONFIG_DEVICES_ENABLE_DS3231
+    {
+        struct tm now = {0};
+        float temperature = 0.0f;
+        esp_err_t time_err = ds3231_device_get_time(&now);
+        esp_err_t temp_err = ds3231_device_get_temperature(&temperature);
+
+        s_latest.rtc_time_valid = (time_err == ESP_OK);
+        s_latest.rtc_temperature_valid = (temp_err == ESP_OK);
+        if (time_err == ESP_OK) s_latest.date_time = now;
+        if (temp_err == ESP_OK) s_latest.rtc_temperature_c = temperature;
+        return (time_err != ESP_OK) ? time_err : temp_err;
+    }
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+
+    case MONITOR_INA226:
+#if CONFIG_DEVICES_ENABLE_INA226
+    {
+        ina226_measurements_t measurements;
+        esp_err_t err = ina226_device_read(&measurements);
+        if (err == ESP_OK) {
+            s_latest.ina226 = (device_ina226_measurements_t) {
+                .bus_voltage_v = measurements.bus_voltage_v,
+                .shunt_voltage_v = measurements.shunt_voltage_v,
+                .current_a = measurements.current_a,
+                .power_w = measurements.power_w,
+            };
+        }
+        return err;
+    }
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+
+    case MONITOR_PZEM004T:
+#if CONFIG_DEVICES_ENABLE_PZEM004T
+    {
+        pzem004t_measurements_t measurements;
+        esp_err_t err = pzem004t_read(&measurements);
+        if (err == ESP_OK) {
+            s_latest.pzem004t = (device_pzem004t_measurements_t) {
+                .voltage_v = measurements.voltage_v,
+                .current_a = measurements.current_a,
+                .active_power_w = measurements.active_power_w,
+                .energy_wh = measurements.energy_wh,
+                .frequency_hz = measurements.frequency_hz,
+                .power_factor = measurements.power_factor,
+                .alarm = measurements.alarm,
+            };
+        }
+        return err;
+    }
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+
+    case MONITOR_PZEM017:
+#if CONFIG_DEVICES_ENABLE_PZEM017
+    {
+        pzem017_measurements_t measurements;
+        esp_err_t err = pzem017_read(&measurements);
+        if (err == ESP_OK) {
+            s_latest.pzem017 = (device_pzem017_measurements_t) {
+                .voltage_v = measurements.voltage_v,
+                .current_a = measurements.current_a,
+                .power_w = measurements.power_w,
+                .energy_wh = measurements.energy_wh,
+                .high_voltage_alarm = measurements.high_voltage_alarm,
+                .low_voltage_alarm = measurements.low_voltage_alarm,
+            };
+        }
+        return err;
+    }
+#else
+        return ESP_ERR_NOT_SUPPORTED;
+#endif
+
+    default:
+        return ESP_ERR_INVALID_ARG;
+    }
+}
+
+static void initialize_if_due(monitor_device_id_t id, int64_t now_us)
+{
+    device_runtime_t *runtime = &s_runtime[id];
+
+    if (runtime->status == DEVICE_STATUS_DISABLED ||
+        runtime->status == DEVICE_STATUS_READY ||
+        runtime->status == DEVICE_STATUS_RECOVERING)
+        return;
+
+    if (runtime->status == DEVICE_STATUS_UNAVAILABLE &&
+        now_us < runtime->next_retry_us)
+        return;
+
+    set_status(id, DEVICE_STATUS_RECOVERING);
+    runtime->init_attempts++;
+
+    esp_err_t err = initialize_device(id);
+    runtime->last_error = err;
+
+    if (err == ESP_OK) {
+        runtime->consecutive_failures = 0;
+        runtime->next_retry_us = 0;
+        ESP_LOGI(TAG, "%s interface initialized; probing device", DEVICE_NAMES[id]);
+    } else {
+        runtime->next_retry_us = now_us + DEVICE_RETRY_INTERVAL_US;
+        set_status(id, DEVICE_STATUS_UNAVAILABLE);
+        ESP_LOGW(TAG, "%s initialization attempt %lu failed: %s",
+                 DEVICE_NAMES[id],
+                 (unsigned long)runtime->init_attempts,
+                 esp_err_to_name(err));
+    }
+}
+
+static void set_read_validity(monitor_device_id_t id, esp_err_t err)
+{
+    switch (id) {
+    case MONITOR_RTC:
+        s_latest.rtc_last_error = err;
+        break;
+    case MONITOR_INA226:
+        s_latest.ina226_last_error = err;
+        s_latest.ina226_valid = (err == ESP_OK);
+        break;
+    case MONITOR_PZEM004T:
+        s_latest.pzem004t_last_error = err;
+        s_latest.pzem004t_valid = (err == ESP_OK);
+        break;
+    case MONITOR_PZEM017:
+        s_latest.pzem017_last_error = err;
+        s_latest.pzem017_valid = (err == ESP_OK);
+        break;
+    default:
+        break;
+    }
+}
+
+static void poll_device(monitor_device_id_t id, int64_t now_us)
+{
+    device_runtime_t *runtime = &s_runtime[id];
+    if (runtime->status != DEVICE_STATUS_READY &&
+        runtime->status != DEVICE_STATUS_RECOVERING)
+        return;
+
+    esp_err_t err = read_device(id);
+    set_read_validity(id, err);
+    runtime->last_error = err;
+
+    if (err == ESP_OK) {
+        runtime->consecutive_failures = 0;
+        runtime->last_success_us = now_us;
+        runtime->next_retry_us = 0;
+        set_status(id, DEVICE_STATUS_READY);
+        return;
+    }
+
+    runtime->consecutive_failures++;
+    set_status(id, DEVICE_STATUS_RECOVERING);
+
+    if (runtime->consecutive_failures < DEVICE_MAX_CONSECUTIVE_FAILURES)
+        return;
+
+    ESP_LOGW(TAG, "%s failed %u consecutive polls; reinitializing",
+             DEVICE_NAMES[id], (unsigned)runtime->consecutive_failures);
+
+    esp_err_t deinit_err = deinitialize_device(id);
+    if (deinit_err != ESP_OK) {
+        ESP_LOGW(TAG, "%s deinitialization during recovery failed: %s",
+                 DEVICE_NAMES[id], esp_err_to_name(deinit_err));
+    }
+
+    runtime->consecutive_failures = 0;
+    runtime->next_retry_us = now_us + DEVICE_RETRY_INTERVAL_US;
+    set_status(id, DEVICE_STATUS_UNAVAILABLE);
+}
+
+static void copy_runtime_to_snapshot(void)
+{
+    const device_runtime_t *rtc = &s_runtime[MONITOR_RTC];
+    s_latest.rtc_status = rtc->status;
+    s_latest.rtc_last_error = rtc->last_error;
+    s_latest.rtc_init_attempts = rtc->init_attempts;
+    s_latest.rtc_consecutive_failures = rtc->consecutive_failures;
+    s_latest.rtc_last_success_us = rtc->last_success_us;
+    s_latest.rtc_next_retry_us = rtc->next_retry_us;
+
+    const device_runtime_t *ina = &s_runtime[MONITOR_INA226];
+    s_latest.ina226_status = ina->status;
+    s_latest.ina226_last_error = ina->last_error;
+    s_latest.ina226_init_attempts = ina->init_attempts;
+    s_latest.ina226_consecutive_failures = ina->consecutive_failures;
+    s_latest.ina226_last_success_us = ina->last_success_us;
+    s_latest.ina226_next_retry_us = ina->next_retry_us;
+
+    const device_runtime_t *ac = &s_runtime[MONITOR_PZEM004T];
+    s_latest.pzem004t_status = ac->status;
+    s_latest.pzem004t_last_error = ac->last_error;
+    s_latest.pzem004t_init_attempts = ac->init_attempts;
+    s_latest.pzem004t_consecutive_failures = ac->consecutive_failures;
+    s_latest.pzem004t_last_success_us = ac->last_success_us;
+    s_latest.pzem004t_next_retry_us = ac->next_retry_us;
+
+    const device_runtime_t *dc = &s_runtime[MONITOR_PZEM017];
+    s_latest.pzem017_status = dc->status;
+    s_latest.pzem017_last_error = dc->last_error;
+    s_latest.pzem017_init_attempts = dc->init_attempts;
+    s_latest.pzem017_consecutive_failures = dc->consecutive_failures;
+    s_latest.pzem017_last_success_us = dc->last_success_us;
+    s_latest.pzem017_next_retry_us = dc->next_retry_us;
+}
+
+device_monitor_config_t device_monitor_default_config(void)
+{
+    return (device_monitor_config_t) {
+        .enable_ds3231 = CONFIG_DEVICES_ENABLE_DS3231,
+        .enable_1hz_sqw = CONFIG_DEVICES_ENABLE_DS3231_SQW,
+        .enable_ina226 = CONFIG_DEVICES_ENABLE_INA226,
+        .ina226_address = 0x40, /* INA226 default A0=A1=GND */
+        .ina226_shunt_resistance_ohms =
+            (float)CONFIG_DEVICES_INA226_SHUNT_MILLIOHMS / 1000.0f,
+        .ina226_maximum_current_amps =
+            (float)CONFIG_DEVICES_INA226_MAX_CURRENT_MA / 1000.0f,
+        .enable_pzem004t = CONFIG_DEVICES_ENABLE_PZEM004T,
+        .enable_pzem017 = CONFIG_DEVICES_ENABLE_PZEM017,
+        .poll_interval_ms = CONFIG_DEVICES_POLL_INTERVAL_MS,
+#if CONFIG_DEVICES_ENABLE_PZEM004T
+        .pzem004t = {0},
+#endif
+#if CONFIG_DEVICES_ENABLE_PZEM017
+        .pzem017 = {0},
+#endif
+    };
+}
+
+esp_err_t device_monitor_init(const device_monitor_config_t *config)
+{
+    if (!config || config->poll_interval_ms == 0) return ESP_ERR_INVALID_ARG;
+    if (s_initialized) return ESP_ERR_INVALID_STATE;
+
+#if !CONFIG_DEVICES_ENABLE_DS3231
+    if (config->enable_ds3231) return ESP_ERR_NOT_SUPPORTED;
+#endif
+#if !CONFIG_DEVICES_ENABLE_INA226
+    if (config->enable_ina226) return ESP_ERR_NOT_SUPPORTED;
+#endif
+#if !CONFIG_DEVICES_ENABLE_PZEM004T
+    if (config->enable_pzem004t) return ESP_ERR_NOT_SUPPORTED;
+#endif
+#if !CONFIG_DEVICES_ENABLE_PZEM017
+    if (config->enable_pzem017) return ESP_ERR_NOT_SUPPORTED;
+#endif
+
+    if (config->enable_ina226 &&
+        (config->ina226_shunt_resistance_ohms <= 0.0f ||
+         config->ina226_maximum_current_amps <= 0.0f))
+        return ESP_ERR_INVALID_ARG;
+
+    s_cfg = *config;
+    memset(&s_latest, 0, sizeof(s_latest));
+    memset(s_runtime, 0, sizeof(s_runtime));
+
+    const bool enabled[MONITOR_DEVICE_COUNT] = {
+#if CONFIG_DEVICES_ENABLE_DS3231
+        s_cfg.enable_ds3231,
+#else
+        false,
+#endif
+#if CONFIG_DEVICES_ENABLE_INA226
+        s_cfg.enable_ina226,
+#else
+        false,
+#endif
+#if CONFIG_DEVICES_ENABLE_PZEM004T
+        s_cfg.enable_pzem004t,
+#else
+        false,
+#endif
+#if CONFIG_DEVICES_ENABLE_PZEM017
+        s_cfg.enable_pzem017,
+#else
+        false,
+#endif
+    };
+
+    for (int i = 0; i < MONITOR_DEVICE_COUNT; ++i) {
+        s_runtime[i].status = enabled[i]
+                                  ? DEVICE_STATUS_UNINITIALIZED
+                                  : DEVICE_STATUS_DISABLED;
+        s_runtime[i].last_error = enabled[i]
+                                      ? ESP_ERR_NOT_FOUND
+                                      : ESP_ERR_INVALID_STATE;
+    }
+
+    s_initialized = true;
+    ESP_LOGI(TAG,
+             "Device monitor started (DS3231=%d INA226=%d PZEM004T=%d PZEM017=%d, poll=%lu ms)",
+             enabled[MONITOR_RTC], enabled[MONITOR_INA226],
+             enabled[MONITOR_PZEM004T], enabled[MONITOR_PZEM017],
+             (unsigned long)s_cfg.poll_interval_ms);
+    return ESP_OK;
+}
+
+esp_err_t device_monitor_poll_once(void)
+{
+    if (!s_initialized) return ESP_ERR_INVALID_STATE;
+
+    int64_t now_us = esp_timer_get_time();
+
+    for (int i = 0; i < MONITOR_DEVICE_COUNT; ++i)
+        initialize_if_due((monitor_device_id_t)i, now_us);
+
+    for (int i = 0; i < MONITOR_DEVICE_COUNT; ++i)
+        poll_device((monitor_device_id_t)i, now_us);
+
+    copy_runtime_to_snapshot();
+    return device_data_publish(&s_latest);
+}
+
+void device_monitor_task(void *arg)
+{
+    (void)arg;
+    while (s_initialized) {
+        esp_err_t err = device_monitor_poll_once();
+        if (err != ESP_OK)
+            ESP_LOGW(TAG, "Snapshot publish failed: %s", esp_err_to_name(err));
+        vTaskDelay(pdMS_TO_TICKS(s_cfg.poll_interval_ms));
+    }
+    vTaskDelete(NULL);
+}
+
+void device_monitor_deinit(void)
+{
+    for (int i = 0; i < MONITOR_DEVICE_COUNT; ++i) {
+        if (s_runtime[i].status == DEVICE_STATUS_READY ||
+            s_runtime[i].status == DEVICE_STATUS_RECOVERING)
+            (void)deinitialize_device((monitor_device_id_t)i);
+    }
+    s_initialized = false;
+}

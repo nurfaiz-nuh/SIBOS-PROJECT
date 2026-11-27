@@ -83,10 +83,12 @@
  * for an external device on a spare UART.
  * ========================================================================== */
 
-#define BOARD_UART_TX  GPIO_NUM_0
-#define BOARD_UART_RX  GPIO_NUM_10
-#define BOARD_UART_RTS BOARD_PIN_NC
+#define BOARD_UART_TX1 GPIO_NUM_4
+#define BOARD_UART_RX1 GPIO_NUM_5
+#define BOARD_UART_TX2 GPIO_NUM_6
+#define BOARD_UART_RX2 GPIO_NUM_7
 #define BOARD_UART_CTS BOARD_PIN_NC
+#define BOARD_UART_RTS BOARD_PIN_NC
 
 /* ==========================================================================
  * Digital I/O
@@ -96,9 +98,8 @@
 #define BOARD_BUTTON_BOOT GPIO_NUM_0
 
 /* Free GPIOs broken out on the board headers; assign when used. */
-#define BOARD_LED_STATUS   GPIO_NUM_16
+#define BOARD_BUZZER_SPEAK GPIO_NUM_15
+#define BOARD_OPTO_AND_LED GPIO_NUM_16
 #define BOARD_SWITCH_INPUT GPIO_NUM_17
-#define BOARD_BUZZER_SPEAK GPIO_NUM_4
-#define BOARD_OPTOCOUPLER  GPIO_NUM_5
 
 #endif /* BOARD_MAIN_H */

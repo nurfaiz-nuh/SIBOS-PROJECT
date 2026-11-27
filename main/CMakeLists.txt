@@ -9,4 +9,11 @@ list(TRANSFORM sources PREPEND "src/")
 idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "include"
+    REQUIRES
+        devices
+        graphics
+        terminal
+        lvgl_ui
+        graphic_display_port
+        esp_timer
 )

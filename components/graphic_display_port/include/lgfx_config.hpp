@@ -29,6 +29,7 @@
 #endif
 
 #include <stdint.h>
+#include "sdkconfig.h"
 
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
@@ -48,8 +49,8 @@ namespace LGFX_Config
     constexpr uint_fast8_t PANEL_ROT = LGFX_PANEL_ROT;
     constexpr uint_fast8_t TOUCH_ROT = LGFX_TOUCH_ROT;
 
-    constexpr uint_fast16_t LCD_H_RES = 320;
-    constexpr uint_fast16_t LCD_V_RES = 240;
+    constexpr uint_fast16_t LCD_H_RES = CONFIG_DISPLAY_PORT_H_RES;
+    constexpr uint_fast16_t LCD_V_RES = CONFIG_DISPLAY_PORT_V_RES;
 
     // ILI9341
     constexpr gpio_num_t TFT_SCLK = BOARD_SPI2_SCLK;

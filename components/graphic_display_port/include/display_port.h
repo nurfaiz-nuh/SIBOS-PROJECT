@@ -29,8 +29,9 @@ typedef enum {
 /**
  * @brief Display port configuration.
  *
- * The values are normally provided by macros in core1_task.cpp so changing
- * them does not require touching Kconfig.
+ * The panel dimensions are selected in Display port Kconfig and passed
+ * here by core1_task.cpp. Graphics tests inspect the resulting LVGL display
+ * for its live resolution.
  */
 typedef struct {
     uint16_t h_res;                           /*!< Horizontal resolution in pixels */

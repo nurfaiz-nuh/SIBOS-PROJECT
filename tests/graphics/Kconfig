@@ -1,0 +1,33 @@
+menu "Graphics test suite"
+
+    config GRAPHICS_TESTS_ENABLE
+        bool "Build LVGL graphics tests"
+        default n
+        help
+            Compile the standalone display, pointer and touch test screens.
+
+    config GRAPHICS_TESTS_AUTO_START
+        bool "Open the graphics test menu on Core 1 at startup"
+        depends on GRAPHICS_TESTS_ENABLE
+        default n
+        help
+            Show the graphics test launcher instead of the normal application
+            UI. The launcher offers only the tests enabled below.
+
+    if GRAPHICS_TESTS_ENABLE
+
+        config GRAPHICS_TESTS_COLOR
+            bool "RGB565 color-bar test"
+            default y
+
+        config GRAPHICS_TESTS_CURSOR
+            bool "Pointer/cursor tracking test"
+            default y
+
+        config GRAPHICS_TESTS_TOUCH
+            bool "Touch/pointer coordinate test"
+            default y
+
+    endif
+
+endmenu

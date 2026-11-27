@@ -39,6 +39,22 @@ menu "Display port"
                 *_test and *_last presets for "after optimization" measurement.
     endchoice
 
+    config DISPLAY_PORT_H_RES
+        int "Panel horizontal resolution (pixels)"
+        range 1 800
+        default 320
+        help
+            Horizontal resolution passed to display_port_init(). Graphics tests
+            query the initialized LVGL display so they always use this value.
+
+    config DISPLAY_PORT_V_RES
+        int "Panel vertical resolution (pixels)"
+        range 1 800
+        default 240
+        help
+            Vertical resolution passed to display_port_init(). Graphics tests
+            query the initialized LVGL display so they always use this value.
+
     config DISPLAY_PORT_LEGACY_FPS_CAP
         bool "Cap legacy FPS to ~13 (mimic initial baseline)"
         depends on DISPLAY_PORT_BUFFERING_LEGACY
