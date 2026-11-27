@@ -59,11 +59,10 @@
  * SPI3 device; the matching host is SPI3_HOST (see lgfx_config.cpp for SPI2).
  * ========================================================================== */
 
-#define BOARD_SPI3_SCLK BOARD_PIN_NC
-#define BOARD_SPI3_MOSI BOARD_PIN_NC
-#define BOARD_SPI3_MISO BOARD_PIN_NC
-#define BOARD_SPI3_CS0  BOARD_PIN_NC
-#define BOARD_SPI3_CS1  BOARD_PIN_NC
+#define BOARD_SPI3_SCLK  GPIO_NUM_47
+#define BOARD_SPI3_MOSI  GPIO_NUM_21
+#define BOARD_SPI3_MISO  GPIO_NUM_14
+#define BOARD_SD_CARD_CS GPIO_NUM_48
 
 /* ==========================================================================
  * I2C - reserved
@@ -72,9 +71,10 @@
  * I2C master.
  * ========================================================================== */
 
-#define BOARD_I2C_SDA BOARD_PIN_NC
-#define BOARD_I2C_SCL BOARD_PIN_NC
-#define BOARD_I2C_INT BOARD_PIN_NC
+#define BOARD_I2C_SDA GPIO_NUM_1
+#define BOARD_I2C_SCL GPIO_NUM_2
+#define BOARD_INA_ALR GPIO_NUM_38
+#define BOARD_RTC_SQW GPIO_NUM_45
 
 /* ==========================================================================
  * UART - reserved
@@ -83,8 +83,8 @@
  * for an external device on a spare UART.
  * ========================================================================== */
 
-#define BOARD_UART_TX  BOARD_PIN_NC
-#define BOARD_UART_RX  BOARD_PIN_NC
+#define BOARD_UART_TX  GPIO_NUM_0
+#define BOARD_UART_RX  GPIO_NUM_10
 #define BOARD_UART_RTS BOARD_PIN_NC
 #define BOARD_UART_CTS BOARD_PIN_NC
 
@@ -96,8 +96,9 @@
 #define BOARD_BUTTON_BOOT GPIO_NUM_0
 
 /* Free GPIOs broken out on the board headers; assign when used. */
-#define BOARD_LED_STATUS   BOARD_PIN_NC
-#define BOARD_DIGITAL_IO_0 BOARD_PIN_NC
-#define BOARD_DIGITAL_IO_1 BOARD_PIN_NC
+#define BOARD_LED_STATUS   GPIO_NUM_16
+#define BOARD_SWITCH_INPUT GPIO_NUM_17
+#define BOARD_BUZZER_SPEAK GPIO_NUM_4
+#define BOARD_OPTOCOUPLER  GPIO_NUM_5
 
 #endif /* BOARD_MAIN_H */

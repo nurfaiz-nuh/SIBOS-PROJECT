@@ -26,6 +26,7 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     lcd.startWrite();
     lcd.setAddrWindow(area->x1, area->y1, w, h);
     lcd.writePixels((uint16_t *)px_map, w * h);
+    // lcd.setSwapBytes(true);
     lcd.endWrite();
 
 #if CONFIG_DISPLAY_PORT_LEGACY_FPS_CAP
