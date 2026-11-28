@@ -1,6 +1,7 @@
 set(sources
     "src/terminal_tests.c"
     "src/terminal_test_common.c"
+    "src/terminal_command.c"
 )
 
 if(CONFIG_TERMINAL_TESTS_ENABLE)

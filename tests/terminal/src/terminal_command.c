@@ -1,0 +1,707 @@
+#include "terminal_command.h"
+
+#include "sdkconfig.h"
+
+#if defined(CONFIG_TERMINAL_COMMAND_ENABLE) && CONFIG_TERMINAL_COMMAND_ENABLE
+
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+#include <unistd.h>
+
+#include "device_data.h"
+#include "device_monitor.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+
+#if CONFIG_DEVICES_ENABLE_SD_CARD
+#include "sd_card.h"
+#endif
+
+#if defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG) && CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#define TERMINAL_USB_VFS_PATH "/dev/usbserjtag"
+#else
+#error "Interactive terminal commands require USB Serial/JTAG as the primary console"
+#endif
+
+#define TERMINAL_COMMAND_LINE_SIZE       128
+#define TERMINAL_CORE1_QUEUE_DEPTH       2
+#define TERMINAL_CORE1_RESPONSE_TIMEOUT  pdMS_TO_TICKS(3000)
+#define TERMINAL_COMMAND_POLL_MS         10
+
+typedef enum {
+    COMMAND_DEVICE_INA226 = 0,
+    COMMAND_DEVICE_DS3231,
+    COMMAND_DEVICE_PZEM017,
+    COMMAND_DEVICE_PZEM004T,
+    COMMAND_DEVICE_SD_CARD,
+    COMMAND_DEVICE_DISPLAY,
+} command_device_t;
+
+typedef enum {
+    COMMAND_OPERATION_CHECK = 0,
+    COMMAND_OPERATION_DATA,
+} command_operation_t;
+
+typedef struct {
+    uint32_t request_id;
+    command_device_t device;
+    command_operation_t operation;
+} core1_command_request_t;
+
+typedef struct {
+    uint32_t request_id;
+    esp_err_t snapshot_error;
+    device_data_snapshot_t snapshot;
+    bool display_ready;
+    uint16_t display_width;
+    uint16_t display_height;
+} core1_command_response_t;
+
+static const char *TAG = "terminal_command";
+
+static QueueHandle_t s_core1_request_queue;
+static QueueHandle_t s_core1_response_queue;
+static uint32_t s_next_request_id;
+static int s_usb_console_fd = -1;
+static FILE *s_usb_console_output;
+
+static void console_printf(const char *format, ...)
+{
+    if (s_usb_console_output == NULL) {
+        return;
+    }
+
+    va_list args;
+    va_start(args, format);
+    (void)vfprintf(s_usb_console_output, format, args);
+    va_end(args);
+    (void)fflush(s_usb_console_output);
+}
+
+static const char *command_device_name(command_device_t device)
+{
+    switch (device) {
+    case COMMAND_DEVICE_INA226: return "INA226";
+    case COMMAND_DEVICE_DS3231: return "DS3231";
+    case COMMAND_DEVICE_PZEM017: return "PZEM-017";
+    case COMMAND_DEVICE_PZEM004T: return "PZEM-004T";
+    case COMMAND_DEVICE_SD_CARD: return "SD Card";
+    case COMMAND_DEVICE_DISPLAY: return "Display";
+    default: return "Unknown";
+    }
+}
+
+static void print_help(void)
+{
+    console_printf("\nDevice commands (USB Serial/JTAG):\n");
+    console_printf("  ina check                 INA226 connectivity/status\n");
+    console_printf("  rtc check                 DS3231 connectivity/status\n");
+    console_printf("  pzdc check                PZEM-017 connectivity/status\n");
+    console_printf("  pz ac check               PZEM-004T connectivity/status\n");
+    console_printf("  card check                SD-card mount status\n");
+    console_printf("  disp check                Display/LVGL status (Core 1)\n");
+    console_printf("\n");
+    console_printf("  ina data [core0|core1]    INA226 measurements\n");
+    console_printf("  rtc data [core0|core1]    RTC date/time and temperature\n");
+    console_printf("  pzdc data [core0|core1]   PZEM-017 DC measurements\n");
+    console_printf("  pz ac data [core0|core1]  PZEM-004T AC measurements\n");
+    console_printf("  help                      Show this help\n");
+    console_printf("\n");
+    console_printf("Checks always run on the device-owning core; do not add a core name.\n");
+    console_printf("Data defaults to Core 0; use core1 to test the Core 1 request path.\n");
+    console_printf("'card data' is reserved; 'disp data' is unsupported.\n\n");
+}
+
+static bool parse_device(const char *token, command_device_t *device)
+{
+    if (strcasecmp(token, "ina") == 0) {
+        *device = COMMAND_DEVICE_INA226;
+    } else if (strcasecmp(token, "rtc") == 0) {
+        *device = COMMAND_DEVICE_DS3231;
+    } else if (strcasecmp(token, "pzdc") == 0) {
+        *device = COMMAND_DEVICE_PZEM017;
+    } else if (strcasecmp(token, "pz ac") == 0 ||
+               strcasecmp(token, "pzac") == 0) {
+        *device = COMMAND_DEVICE_PZEM004T;
+    } else if (strcasecmp(token, "card") == 0) {
+        *device = COMMAND_DEVICE_SD_CARD;
+    } else if (strcasecmp(token, "disp") == 0) {
+        *device = COMMAND_DEVICE_DISPLAY;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static void print_sample_metadata(const device_data_snapshot_t *snapshot)
+{
+    const int64_t age_us = esp_timer_get_time() - snapshot->sampled_at_us;
+    console_printf("Snapshot #%lu, age %.3f s\n",
+                   (unsigned long)snapshot->sequence,
+                   age_us >= 0 ? (double)age_us / 1000000.0 : 0.0);
+}
+
+static void print_device_status(const char *name,
+                                device_status_t status,
+                                esp_err_t last_error,
+                                uint32_t init_attempts,
+                                uint32_t consecutive_failures,
+                                int64_t last_success_us,
+                                int64_t next_retry_us)
+{
+    const int64_t now_us = esp_timer_get_time();
+
+    console_printf("%s: %s\n", name, device_status_name(status));
+    console_printf("  Init attempts: %lu | Consecutive failures: %lu\n",
+                   (unsigned long)init_attempts,
+                   (unsigned long)consecutive_failures);
+
+    if (last_error == ESP_OK) {
+        console_printf("  Last communication: OK\n");
+    } else {
+        console_printf("  Last error: %s\n", esp_err_to_name(last_error));
+    }
+
+    if (last_success_us > 0 && now_us >= last_success_us) {
+        console_printf("  Last success: %.3f s ago\n",
+                       (double)(now_us - last_success_us) / 1000000.0);
+    } else {
+        console_printf("  Last success: not recorded\n");
+    }
+
+    if (next_retry_us > now_us) {
+        console_printf("  Next retry: in %.3f s\n",
+                       (double)(next_retry_us - now_us) / 1000000.0);
+    } else if (status == DEVICE_STATUS_UNINITIALIZED ||
+               status == DEVICE_STATUS_UNAVAILABLE ||
+               status == DEVICE_STATUS_RECOVERING) {
+        console_printf("  Next retry: due\n");
+    }
+}
+
+static esp_err_t load_latest_snapshot(device_data_snapshot_t *snapshot)
+{
+    esp_err_t err = device_data_get_snapshot(snapshot, 0);
+    if (err == ESP_ERR_NOT_FOUND) {
+        console_printf("No device snapshot has been published yet.\n");
+    } else if (err != ESP_OK) {
+        console_printf("Could not retrieve device snapshot: %s\n",
+                       esp_err_to_name(err));
+    }
+    return err;
+}
+
+static void execute_check_core0(command_device_t device)
+{
+    if (device == COMMAND_DEVICE_SD_CARD) {
+#if CONFIG_DEVICES_ENABLE_SD_CARD
+        if (sd_card_is_mounted()) {
+            console_printf("SD Card: MOUNTED (already available at the application mount point)\n");
+            return;
+        }
+
+        /*
+         * Mounting is the non-destructive presence/connectivity check for this
+         * SPI SD interface. Formatting is explicitly disabled; a failed mount
+         * must never erase or reformat the card.
+         */
+        const esp_err_t mount_err = sd_card_mount("/sdcard", false);
+        if (mount_err == ESP_OK) {
+            console_printf("SD Card: READY (mounted at /sdcard)\n");
+            console_printf("  Formatting: disabled\n");
+        } else {
+            console_printf("SD Card: NOT READY\n");
+            console_printf("  Mount error: %s\n", esp_err_to_name(mount_err));
+            console_printf("  Formatting: disabled; mount did not request a format\n");
+        }
+#else
+        console_printf("SD Card: not included in this build.\n");
+#endif
+        return;
+    }
+
+    device_data_snapshot_t snapshot = {0};
+    if (load_latest_snapshot(&snapshot) != ESP_OK) {
+        return;
+    }
+
+    print_sample_metadata(&snapshot);
+    switch (device) {
+    case COMMAND_DEVICE_INA226:
+        print_device_status("INA226", snapshot.ina226_status,
+                            snapshot.ina226_last_error,
+                            snapshot.ina226_init_attempts,
+                            snapshot.ina226_consecutive_failures,
+                            snapshot.ina226_last_success_us,
+                            snapshot.ina226_next_retry_us);
+        break;
+
+    case COMMAND_DEVICE_DS3231:
+        print_device_status("DS3231", snapshot.rtc_status,
+                            snapshot.rtc_last_error,
+                            snapshot.rtc_init_attempts,
+                            snapshot.rtc_consecutive_failures,
+                            snapshot.rtc_last_success_us,
+                            snapshot.rtc_next_retry_us);
+        break;
+
+    case COMMAND_DEVICE_PZEM017:
+        print_device_status("PZEM-017", snapshot.pzem017_status,
+                            snapshot.pzem017_last_error,
+                            snapshot.pzem017_init_attempts,
+                            snapshot.pzem017_consecutive_failures,
+                            snapshot.pzem017_last_success_us,
+                            snapshot.pzem017_next_retry_us);
+        break;
+
+    case COMMAND_DEVICE_PZEM004T:
+        print_device_status("PZEM-004T", snapshot.pzem004t_status,
+                            snapshot.pzem004t_last_error,
+                            snapshot.pzem004t_init_attempts,
+                            snapshot.pzem004t_consecutive_failures,
+                            snapshot.pzem004t_last_success_us,
+                            snapshot.pzem004t_next_retry_us);
+        break;
+
+    default:
+        console_printf("Unsupported Core 0 check request.\n");
+        break;
+    }
+}
+
+static void print_measurements(command_device_t device,
+                               const device_data_snapshot_t *snapshot)
+{
+    print_sample_metadata(snapshot);
+
+    switch (device) {
+    case COMMAND_DEVICE_INA226:
+        if (!snapshot->ina226_valid) {
+            console_printf("INA226 has no valid measurement in the latest snapshot.\n");
+            console_printf("Status: %s | Last error: %s\n",
+                           device_status_name(snapshot->ina226_status),
+                           esp_err_to_name(snapshot->ina226_last_error));
+            return;
+        }
+        console_printf("INA226 measurements\n");
+        console_printf("  Bus voltage : %.3f V\n", snapshot->ina226.bus_voltage_v);
+        console_printf("  Shunt voltage: %.3f mV\n",
+                       snapshot->ina226.shunt_voltage_v * 1000.0f);
+        console_printf("  Current     : %.3f A\n", snapshot->ina226.current_a);
+        console_printf("  Power       : %.3f W\n", snapshot->ina226.power_w);
+        break;
+
+    case COMMAND_DEVICE_DS3231:
+        if (!snapshot->rtc_time_valid && !snapshot->rtc_temperature_valid) {
+            console_printf("DS3231 has no valid time or temperature in the latest snapshot.\n");
+            console_printf("Status: %s | Last error: %s\n",
+                           device_status_name(snapshot->rtc_status),
+                           esp_err_to_name(snapshot->rtc_last_error));
+            return;
+        }
+        console_printf("DS3231 measurements\n");
+        if (snapshot->rtc_time_valid) {
+            const struct tm *t = &snapshot->date_time;
+            console_printf("  Date: %04d-%02d-%02d\n",
+                           t->tm_year + 1900, t->tm_mon + 1, t->tm_mday);
+            console_printf("  Time: %02d:%02d:%02d\n",
+                           t->tm_hour, t->tm_min, t->tm_sec);
+        } else {
+            console_printf("  Date/time: invalid (%s)\n",
+                           esp_err_to_name(snapshot->rtc_last_error));
+        }
+        if (snapshot->rtc_temperature_valid) {
+            console_printf("  Temperature: %.2f C\n", snapshot->rtc_temperature_c);
+        } else {
+            console_printf("  Temperature: unavailable\n");
+        }
+        break;
+
+    case COMMAND_DEVICE_PZEM004T:
+        if (!snapshot->pzem004t_valid) {
+            console_printf("PZEM-004T has no valid measurement in the latest snapshot.\n");
+            console_printf("Status: %s | Last error: %s\n",
+                           device_status_name(snapshot->pzem004t_status),
+                           esp_err_to_name(snapshot->pzem004t_last_error));
+            return;
+        }
+        console_printf("PZEM-004T (AC) measurements\n");
+        console_printf("  Voltage    : %.1f V\n", snapshot->pzem004t.voltage_v);
+        console_printf("  Current    : %.3f A\n", snapshot->pzem004t.current_a);
+        console_printf("  Active power: %.1f W\n", snapshot->pzem004t.active_power_w);
+        console_printf("  Frequency  : %.2f Hz\n", snapshot->pzem004t.frequency_hz);
+        console_printf("  Power factor: %.2f\n", snapshot->pzem004t.power_factor);
+        console_printf("  Energy     : %lu Wh\n",
+                       (unsigned long)snapshot->pzem004t.energy_wh);
+        console_printf("  Alarm      : %s\n",
+                       snapshot->pzem004t.alarm ? "ON" : "off");
+        break;
+
+    case COMMAND_DEVICE_PZEM017:
+        if (!snapshot->pzem017_valid) {
+            console_printf("PZEM-017 has no valid measurement in the latest snapshot.\n");
+            console_printf("Status: %s | Last error: %s\n",
+                           device_status_name(snapshot->pzem017_status),
+                           esp_err_to_name(snapshot->pzem017_last_error));
+            return;
+        }
+        console_printf("PZEM-017 (DC) measurements\n");
+        console_printf("  Voltage    : %.2f V\n", snapshot->pzem017.voltage_v);
+        console_printf("  Current    : %.2f A\n", snapshot->pzem017.current_a);
+        console_printf("  Power      : %.1f W\n", snapshot->pzem017.power_w);
+        console_printf("  Energy     : %lu Wh\n",
+                       (unsigned long)snapshot->pzem017.energy_wh);
+        console_printf("  HV alarm   : %s\n",
+                       snapshot->pzem017.high_voltage_alarm ? "ON" : "off");
+        console_printf("  LV alarm   : %s\n",
+                       snapshot->pzem017.low_voltage_alarm ? "ON" : "off");
+        break;
+
+    default:
+        console_printf("No measurement output is available for %s.\n",
+                       command_device_name(device));
+        break;
+    }
+
+    console_printf("  Device status: %s\n",
+                   device_status_name(device == COMMAND_DEVICE_INA226
+                                          ? snapshot->ina226_status
+                                      : device == COMMAND_DEVICE_DS3231
+                                          ? snapshot->rtc_status
+                                      : device == COMMAND_DEVICE_PZEM004T
+                                          ? snapshot->pzem004t_status
+                                          : snapshot->pzem017_status));
+}
+
+static esp_err_t request_core1(command_device_t device,
+                               command_operation_t operation,
+                               core1_command_response_t *response)
+{
+    if (s_core1_request_queue == NULL || s_core1_response_queue == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    core1_command_request_t request = {
+        .request_id = ++s_next_request_id,
+        .device = device,
+        .operation = operation,
+    };
+
+    if (xQueueSend(s_core1_request_queue, &request, pdMS_TO_TICKS(100)) != pdPASS) {
+        return ESP_ERR_TIMEOUT;
+    }
+
+    const TickType_t started = xTaskGetTickCount();
+    for (;;) {
+        const TickType_t elapsed = xTaskGetTickCount() - started;
+        if (elapsed >= TERMINAL_CORE1_RESPONSE_TIMEOUT) {
+            return ESP_ERR_TIMEOUT;
+        }
+
+        const TickType_t remaining = TERMINAL_CORE1_RESPONSE_TIMEOUT - elapsed;
+        if (xQueueReceive(s_core1_response_queue, response, remaining) != pdPASS) {
+            return ESP_ERR_TIMEOUT;
+        }
+
+        /* Ignore a late response left behind by an earlier timed-out request. */
+        if (response->request_id == request.request_id) {
+            return ESP_OK;
+        }
+    }
+}
+
+static void execute_data(command_device_t device, uint8_t target_core)
+{
+    if (device == COMMAND_DEVICE_SD_CARD) {
+        console_printf("'card data' is reserved for a future implementation.\n");
+        return;
+    }
+    if (device == COMMAND_DEVICE_DISPLAY) {
+        console_printf("'disp data' is not supported; Display only provides 'check'.\n");
+        return;
+    }
+
+    device_data_snapshot_t snapshot = {0};
+    if (target_core == 0) {
+        if (load_latest_snapshot(&snapshot) != ESP_OK) {
+            return;
+        }
+    } else {
+        core1_command_response_t response = {0};
+        esp_err_t err = request_core1(device, COMMAND_OPERATION_DATA, &response);
+        if (err != ESP_OK) {
+            console_printf("Core 1 did not return the data request: %s\n",
+                           esp_err_to_name(err));
+            return;
+        }
+        if (response.snapshot_error != ESP_OK) {
+            console_printf("Core 1 could not retrieve the latest snapshot: %s\n",
+                           esp_err_to_name(response.snapshot_error));
+            return;
+        }
+        snapshot = response.snapshot;
+    }
+
+    console_printf("Data request handled by Core %u (%s)\n",
+                   (unsigned)target_core, command_device_name(device));
+    print_measurements(device, &snapshot);
+}
+
+static void execute_display_check(void)
+{
+    core1_command_response_t response = {0};
+    esp_err_t err = request_core1(COMMAND_DEVICE_DISPLAY,
+                                  COMMAND_OPERATION_CHECK, &response);
+    if (err != ESP_OK) {
+        console_printf("Core 1 did not return the display check: %s\n",
+                       esp_err_to_name(err));
+        return;
+    }
+
+    console_printf("Display: %s\n",
+                   response.display_ready ? "READY" : "NOT READY");
+    if (response.display_ready) {
+        console_printf("  Resolution: %u x %u\n",
+                       (unsigned)response.display_width,
+                       (unsigned)response.display_height);
+    }
+    console_printf("  Owner: Core 1 (LVGL)\n");
+}
+
+static void process_command(char *line)
+{
+    char *tokens[5] = {0};
+    size_t token_count = 0;
+    char *save = NULL;
+
+    for (char *token = strtok_r(line, " \t", &save);
+         token != NULL && token_count < (sizeof(tokens) / sizeof(tokens[0]));
+         token = strtok_r(NULL, " \t", &save)) {
+        tokens[token_count++] = token;
+    }
+
+    if (token_count == 0) {
+        return;
+    }
+    if (strcasecmp(tokens[0], "help") == 0 ||
+        strcmp(tokens[0], "?") == 0) {
+        print_help();
+        return;
+    }
+
+    command_device_t device;
+    size_t operation_index = 1;
+
+    /* The selected AC alias is deliberately two words: "pz ac". */
+    if (strcasecmp(tokens[0], "pz") == 0 && token_count >= 2 &&
+        strcasecmp(tokens[1], "ac") == 0) {
+        device = COMMAND_DEVICE_PZEM004T;
+        operation_index = 2;
+    } else if (!parse_device(tokens[0], &device)) {
+        console_printf("Unknown device '%s'. Type 'help' for commands.\n", tokens[0]);
+        return;
+    }
+
+    if (token_count <= operation_index) {
+        console_printf("Missing operation. Use 'check' or 'data'.\n");
+        return;
+    }
+
+    const char *operation = tokens[operation_index];
+    const size_t remaining = token_count - operation_index - 1;
+
+    if (strcasecmp(operation, "check") == 0) {
+        if (remaining != 0) {
+            console_printf("A 'check' command cannot include a core argument.\n");
+            return;
+        }
+
+        if (device == COMMAND_DEVICE_DISPLAY) {
+            execute_display_check();
+        } else {
+            execute_check_core0(device);
+        }
+        return;
+    }
+
+    if (strcasecmp(operation, "data") == 0) {
+        uint8_t target_core = 0;
+        if (remaining > 1) {
+            console_printf("Usage: <device> data [core0|core1]\n");
+            return;
+        }
+        if (remaining == 1) {
+            const char *core = tokens[operation_index + 1];
+            if (strcasecmp(core, "core0") == 0) {
+                target_core = 0;
+            } else if (strcasecmp(core, "core1") == 0) {
+                target_core = 1;
+            } else {
+                console_printf("Unknown core '%s'. Use core0 or core1.\n", core);
+                return;
+            }
+        }
+        execute_data(device, target_core);
+        return;
+    }
+
+    console_printf("Unknown operation '%s'. Use 'check' or 'data'.\n", operation);
+}
+
+static void terminal_command_task(void *arg)
+{
+    (void)arg;
+    char line[TERMINAL_COMMAND_LINE_SIZE];
+    size_t line_length = 0;
+    bool line_overflow = false;
+    bool swallow_lf = false;
+
+    console_printf("\nUSB Serial/JTAG device command console ready. Type 'help'.\n");
+    console_printf("device> ");
+
+    while (true) {
+        char c;
+        const ssize_t received = read(s_usb_console_fd, &c, 1);
+
+        if (received == 1) {
+            if (c == '\n' && swallow_lf) {
+                swallow_lf = false;
+                continue;
+            }
+            swallow_lf = (c == '\r');
+
+            if (c == '\r' || c == '\n') {
+                console_printf("\n");
+                if (line_overflow) {
+                    console_printf("Command too long (maximum %u characters).\n",
+                                   (unsigned)(TERMINAL_COMMAND_LINE_SIZE - 1));
+                } else if (line_length > 0) {
+                    line[line_length] = '\0';
+                    process_command(line);
+                }
+                line_length = 0;
+                line_overflow = false;
+                console_printf("device> ");
+            } else if (c == '\b' || c == 0x7f) {
+                if (line_length > 0) {
+                    --line_length;
+                    console_printf("\b \b");
+                }
+                line_overflow = false;
+            } else if (isprint((unsigned char)c) || c == '\t') {
+                if (line_length < sizeof(line) - 1) {
+                    line[line_length++] = c;
+                    console_printf("%c", c);
+                } else {
+                    line_overflow = true;
+                }
+            }
+        } else if (received < 0 &&
+                   errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+            ESP_LOGW(TAG, "USB Serial/JTAG read failed (errno=%d)", errno);
+            vTaskDelay(pdMS_TO_TICKS(100));
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(TERMINAL_COMMAND_POLL_MS));
+    }
+}
+
+esp_err_t terminal_command_start(void)
+{
+    if (s_core1_request_queue != NULL || s_core1_response_queue != NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    s_core1_request_queue = xQueueCreate(TERMINAL_CORE1_QUEUE_DEPTH,
+                                         sizeof(core1_command_request_t));
+    s_core1_response_queue = xQueueCreate(TERMINAL_CORE1_QUEUE_DEPTH,
+                                          sizeof(core1_command_response_t));
+    if (s_core1_request_queue == NULL || s_core1_response_queue == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    /*
+     * Keep O_NONBLOCK cleared. ESP-IDF's default USB Serial/JTAG VFS mode
+     * reads directly from the hardware RX FIFO when blocking mode is selected.
+     * O_NONBLOCK instead checks the driver's RX ring buffer, which does not
+     * exist unless usb_serial_jtag_driver_install() was called.
+     */
+    s_usb_console_fd = open(TERMINAL_USB_VFS_PATH, O_RDWR);
+    if (s_usb_console_fd < 0) {
+        ESP_LOGE(TAG, "Cannot open %s (errno=%d)", TERMINAL_USB_VFS_PATH, errno);
+        return ESP_FAIL;
+    }
+
+    s_usb_console_output = fdopen(s_usb_console_fd, "w");
+    if (s_usb_console_output == NULL) {
+        ESP_LOGE(TAG, "Cannot create USB Serial/JTAG output stream (errno=%d)", errno);
+        close(s_usb_console_fd);
+        s_usb_console_fd = -1;
+        return ESP_FAIL;
+    }
+    (void)setvbuf(s_usb_console_output, NULL, _IONBF, 0);
+
+    const BaseType_t task_result = xTaskCreatePinnedToCore(
+        terminal_command_task, "terminal_command", 4096, NULL, 4, NULL, 0);
+    if (task_result != pdPASS) {
+        ESP_LOGE(TAG, "Could not create USB Serial/JTAG command task");
+        return ESP_ERR_NO_MEM;
+    }
+
+    ESP_LOGI(TAG, "USB Serial/JTAG command console started on Core 0");
+    return ESP_OK;
+}
+
+void terminal_command_core1_poll(bool display_ready,
+                                 uint16_t display_width,
+                                 uint16_t display_height)
+{
+    if (s_core1_request_queue == NULL || s_core1_response_queue == NULL) {
+        return;
+    }
+
+    core1_command_request_t request;
+    if (xQueueReceive(s_core1_request_queue, &request, 0) != pdPASS) {
+        return;
+    }
+
+    core1_command_response_t response = {
+        .request_id = request.request_id,
+        .snapshot_error = ESP_ERR_INVALID_STATE,
+        .display_ready = display_ready,
+        .display_width = display_width,
+        .display_height = display_height,
+    };
+
+    if (request.operation == COMMAND_OPERATION_DATA) {
+        response.snapshot_error = device_data_get_snapshot(&response.snapshot, 0);
+    }
+
+    (void)xQueueSend(s_core1_response_queue, &response, 0);
+}
+
+#else
+
+esp_err_t terminal_command_start(void)
+{
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+void terminal_command_core1_poll(bool display_ready,
+                                 uint16_t display_width,
+                                 uint16_t display_height)
+{
+    (void)display_ready;
+    (void)display_width;
+    (void)display_height;
+}
+
+#endif

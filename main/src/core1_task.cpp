@@ -12,6 +12,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "lvgl_master.h"
+#include "terminal_command.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "core1_task";
@@ -58,8 +59,12 @@ void core1_task(void *arg)
     lv_display_t *display = display_port_init(&display_config);
     if (display == NULL) {
         ESP_LOGE(TAG, "Display initialization failed");
-        vTaskDelete(NULL);
-        return;
+        /* Keep servicing Core 1 command requests so 'disp check' can report
+         * the initialization failure rather than timing out. */
+        while (true) {
+            terminal_command_core1_poll(false, 0, 0);
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
     }
 
 #if defined(CONFIG_GRAPHICS_TESTS_AUTO_START) && CONFIG_GRAPHICS_TESTS_AUTO_START
@@ -85,6 +90,9 @@ void core1_task(void *arg)
         while (device_data_receive(&queued_snapshot, 0) == ESP_OK) {
             /* Latest queued values are available here for UI model updates. */
         }
+
+        /* Core 1 owns Display/LVGL and services optional Core 1 data requests. */
+        terminal_command_core1_poll(true, DISPLAY_PORT_H_RES, DISPLAY_PORT_V_RES);
 
         uint32_t delay_ms = lv_timer_handler();
         if (delay_ms < 1) delay_ms = 1;

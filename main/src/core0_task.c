@@ -2,6 +2,7 @@
 
 #include "device_data.h"
 #include "device_monitor.h"
+#include "terminal_command.h"
 #include "terminal_tests.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -21,6 +22,14 @@ void core0_task(void *arg)
         vTaskDelete(NULL);
         return;
     }
+
+#if defined(CONFIG_TERMINAL_COMMAND_ENABLE) && CONFIG_TERMINAL_COMMAND_ENABLE
+    err = terminal_command_start();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "USB Serial/JTAG command console did not start: %s",
+                 esp_err_to_name(err));
+    }
+#endif
 
 #if defined(CONFIG_TERMINAL_TESTS_AUTO_START) && CONFIG_TERMINAL_TESTS_AUTO_START
     /*

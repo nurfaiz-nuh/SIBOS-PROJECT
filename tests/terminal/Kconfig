@@ -1,5 +1,16 @@
 menu "Terminal device test suite"
 
+    config TERMINAL_COMMAND_ENABLE
+        bool "Enable USB Serial/JTAG device commands"
+        depends on DEVICES_ENABLE && ESP_CONSOLE_USB_SERIAL_JTAG
+        default y
+        help
+            Start a plain-text interactive command interface over the
+            primary USB Serial/JTAG console. The secondary USB Serial/JTAG
+            console is output-only and cannot receive terminal commands.
+            Commands can query device connectivity and read the latest
+            published measurements without draining the UI queue.
+
     config TERMINAL_TESTS_ENABLE
         bool "Build standalone terminal device tests"
         depends on DEVICES_ENABLE

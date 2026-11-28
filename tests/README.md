@@ -128,3 +128,44 @@ The root CMake file registers both test components, but their test-specific
 sources are included only when their Kconfig options are enabled. The standard
 QEMU presets leave the physical device drivers disabled; graphics tests can
 still be enabled for the QEMU display backend.
+
+
+### USB Serial/JTAG command console
+
+When devices are enabled and USB Serial/JTAG is selected as the **primary
+console**, the plain-text command console starts automatically on Core 0. It
+opens the bidirectional USB Serial/JTAG VFS directly, so its responses are
+not formatted or colorized like `ESP_LOGx()` messages.
+
+The secondary USB Serial/JTAG console is output-only: it mirrors firmware
+output but cannot receive commands. The `actual_first` preset selects USB
+Serial/JTAG as the primary console for this reason. Use the USB Serial/JTAG
+port (not a separate UART bridge port) in the ESP-IDF monitor or another
+serial terminal.
+
+Commands are case-insensitive:
+
+| Command | Action |
+|---|---|
+| `ina check` | Show INA226 connectivity and recovery status |
+| `rtc check` | Show DS3231 connectivity and recovery status |
+| `pzdc check` | Show PZEM-017 connectivity and recovery status |
+| `pz ac check` | Show PZEM-004T connectivity and recovery status |
+| `card check` | Check the SD card by mounting at `/sdcard` without formatting |
+| `disp check` | Query Display/LVGL state on Core 1 |
+| `ina data`, `rtc data`, `pzdc data`, `pz ac data` | Print the latest published measurements |
+| `ina data core1` | Request the same latest snapshot through Core 1 |
+| `help` | Show the command list |
+
+The measurement commands accept an optional `core0` or `core1` suffix.
+Without one, requests are handled by Core 0. A `check` command never accepts
+a core suffix: the physical devices are checked from Core 0, while Display is
+checked from its Core 1 owner. `card data` is reserved, and `disp data` is
+unsupported.
+
+The `data` commands report the most recent `device_data_snapshot_t`; they do
+not trigger a second sensor read. Selecting `core1` routes the request through
+Core 1's task and returns the copied snapshot to the command console. The
+normal Core 1 queue consumer remains unchanged. This makes `data core1` useful
+for checking the cross-core request/response path without taking messages from
+the UI queue.
