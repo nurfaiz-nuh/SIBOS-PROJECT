@@ -8,6 +8,14 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+// The physical ILI9341 receives RGB666-compatible 3-byte pixels from this
+// RGB888 LVGL draw buffer. QEMU uses its own ARGB8888 display path.
+#define DISPLAY_PORT_DRAW_COLOR_FORMAT LV_COLOR_FORMAT_RGB888
+#else
+#define DISPLAY_PORT_DRAW_COLOR_FORMAT LV_COLOR_FORMAT_RGB565_SWAPPED
+#endif
+
 static const char *TAG = "LVGL_BUFFER_INIT";
 
 // ============================================================
@@ -22,7 +30,7 @@ static const char *TAG = "LVGL_BUFFER_INIT";
     ) {
         ESP_LOGI(TAG, "Initializing LEGACY buffering: single buffer, full frame, no DMA");
 
-        uint32_t stride = lv_draw_buf_width_to_stride(h_res, LV_COLOR_FORMAT_RGB565_SWAPPED);
+        uint32_t stride = lv_draw_buf_width_to_stride(h_res, DISPLAY_PORT_DRAW_COLOR_FORMAT);
         size_t buffer_size = stride * v_res;  // Always full frame
 
         // Single buffer, no DMA caps
@@ -39,7 +47,7 @@ static const char *TAG = "LVGL_BUFFER_INIT";
             return nullptr;
         }
 
-        lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565_SWAPPED);
+        lv_display_set_color_format(disp, DISPLAY_PORT_DRAW_COLOR_FORMAT);
         lv_display_set_buffers(disp, buf1, NULL, (uint32_t)buffer_size, LV_DISPLAY_RENDER_MODE_FULL);
 
         ESP_LOGI(TAG, "Legacy buffering ready: %ux%u, %u bytes, single buffer, no DMA",
@@ -89,7 +97,7 @@ static size_t calculate_buffer_size(
 
     *stride = lv_draw_buf_width_to_stride(
         LVGL_Config::LCD_H_RES,
-        LV_COLOR_FORMAT_RGB565_SWAPPED
+        DISPLAY_PORT_DRAW_COLOR_FORMAT
     );
 
     return (size_t)(*stride) * (*height);
@@ -158,7 +166,7 @@ static lv_display_t *create_double_display(
 
     lv_display_set_color_format(
         disp,
-        LV_COLOR_FORMAT_RGB565_SWAPPED
+        DISPLAY_PORT_DRAW_COLOR_FORMAT
     );
 
     // Register two raw buffers
@@ -270,7 +278,7 @@ static lv_display_t *create_triple_display(
 
     lv_display_set_color_format(
         disp,
-        LV_COLOR_FORMAT_RGB565_SWAPPED
+        DISPLAY_PORT_DRAW_COLOR_FORMAT
     );
 
     // Initialize buffer descriptors
@@ -278,7 +286,7 @@ static lv_display_t *create_triple_display(
         draw_buf1,
         LVGL_Config::LCD_H_RES,
         height,
-        LV_COLOR_FORMAT_RGB565_SWAPPED,
+        DISPLAY_PORT_DRAW_COLOR_FORMAT,
         stride,
         buf1,
         buffer_size
@@ -288,7 +296,7 @@ static lv_display_t *create_triple_display(
         draw_buf2,
         LVGL_Config::LCD_H_RES,
         height,
-        LV_COLOR_FORMAT_RGB565_SWAPPED,
+        DISPLAY_PORT_DRAW_COLOR_FORMAT,
         stride,
         buf2,
         buffer_size
@@ -298,7 +306,7 @@ static lv_display_t *create_triple_display(
         draw_buf3,
         LVGL_Config::LCD_H_RES,
         height,
-        LV_COLOR_FORMAT_RGB565_SWAPPED,
+        DISPLAY_PORT_DRAW_COLOR_FORMAT,
         stride,
         buf3,
         buffer_size
@@ -497,7 +505,7 @@ lv_display_t *lvgl_init_double_runtime(uint16_t h_res, uint16_t v_res,
         : LV_DISPLAY_RENDER_MODE_PARTIAL;
 
     height = (mode == LV_DISPLAY_RENDER_MODE_PARTIAL) ? buffer_lines : v_res;
-    stride = lv_draw_buf_width_to_stride(h_res, LV_COLOR_FORMAT_RGB565_SWAPPED);
+    stride = lv_draw_buf_width_to_stride(h_res, DISPLAY_PORT_DRAW_COLOR_FORMAT);
     size_t buffer_size = stride * height;
 
     uint32_t caps = runtime_memory_caps(memory);
@@ -523,7 +531,7 @@ lv_display_t *lvgl_init_double_runtime(uint16_t h_res, uint16_t v_res,
         return nullptr;
     }
 
-    lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565_SWAPPED);
+    lv_display_set_color_format(disp, DISPLAY_PORT_DRAW_COLOR_FORMAT);
     lv_display_set_buffers(disp, buf1, buf2, (uint32_t)buffer_size, mode);
 
     ESP_LOGI(TAG, "Double buffering ready: %ux%u, %u lines, %s, %s",
@@ -556,7 +564,7 @@ lv_display_t *lvgl_init_triple_runtime(uint16_t h_res, uint16_t v_res,
         : LV_DISPLAY_RENDER_MODE_PARTIAL;
 
     height = (mode == LV_DISPLAY_RENDER_MODE_PARTIAL) ? buffer_lines : v_res;
-    stride = lv_draw_buf_width_to_stride(h_res, LV_COLOR_FORMAT_RGB565_SWAPPED);
+    stride = lv_draw_buf_width_to_stride(h_res, DISPLAY_PORT_DRAW_COLOR_FORMAT);
     size_t buffer_size = stride * height;
 
     uint32_t caps = runtime_memory_caps(memory);
@@ -581,7 +589,7 @@ lv_display_t *lvgl_init_triple_runtime(uint16_t h_res, uint16_t v_res,
         return nullptr;
     }
 
-    lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565_SWAPPED);
+    lv_display_set_color_format(disp, DISPLAY_PORT_DRAW_COLOR_FORMAT);
 
     lv_draw_buf_t *db1 = new lv_draw_buf_t();
     lv_draw_buf_t *db2 = new lv_draw_buf_t();
@@ -596,9 +604,9 @@ lv_display_t *lvgl_init_triple_runtime(uint16_t h_res, uint16_t v_res,
         return nullptr;
     }
 
-    if (lv_draw_buf_init(db1, h_res, height, LV_COLOR_FORMAT_RGB565_SWAPPED, stride, buf1, buffer_size) != LV_RESULT_OK ||
-        lv_draw_buf_init(db2, h_res, height, LV_COLOR_FORMAT_RGB565_SWAPPED, stride, buf2, buffer_size) != LV_RESULT_OK ||
-        lv_draw_buf_init(db3, h_res, height, LV_COLOR_FORMAT_RGB565_SWAPPED, stride, buf3, buffer_size) != LV_RESULT_OK) {
+    if (lv_draw_buf_init(db1, h_res, height, DISPLAY_PORT_DRAW_COLOR_FORMAT, stride, buf1, buffer_size) != LV_RESULT_OK ||
+        lv_draw_buf_init(db2, h_res, height, DISPLAY_PORT_DRAW_COLOR_FORMAT, stride, buf2, buffer_size) != LV_RESULT_OK ||
+        lv_draw_buf_init(db3, h_res, height, DISPLAY_PORT_DRAW_COLOR_FORMAT, stride, buf3, buffer_size) != LV_RESULT_OK) {
         ESP_LOGE(TAG, "Draw buffer initialization failed");
         delete db1; delete db2; delete db3;
         lv_display_delete(disp);

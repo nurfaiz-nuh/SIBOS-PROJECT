@@ -4,6 +4,7 @@
 #pragma once
 
 #include "lvgl.h"
+#include "sdkconfig.h"
 
 #include <stdint.h>
 
@@ -12,7 +13,15 @@ namespace LVGL_Config
     // Resolution
     constexpr uint32_t LCD_H_RES = 320;
     constexpr uint32_t LCD_V_RES = 240;
-    constexpr uint32_t LCD_BYTES_PER_PIXEL = 2;
+#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if CONFIG_DISPLAY_PORT_BACKEND_QEMU
+    constexpr uint32_t LCD_BYTES_PER_PIXEL = 4; // ARGB8888
+#else
+    constexpr uint32_t LCD_BYTES_PER_PIXEL = 3; // RGB888 draw buffer
+#endif
+#else
+    constexpr uint32_t LCD_BYTES_PER_PIXEL = 2; // RGB565
+#endif
     constexpr uint32_t LVGL_BUFFER_LINES = 40;
 
     // Derived

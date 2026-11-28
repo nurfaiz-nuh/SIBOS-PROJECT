@@ -15,15 +15,72 @@ LGFX lcd;
     ((CONFIG_DISPLAY_PORT_COLOR_RED_GAIN != 100) || \
      (CONFIG_DISPLAY_PORT_COLOR_GREEN_GAIN != 100) || \
      (CONFIG_DISPLAY_PORT_COLOR_BLUE_GAIN != 100))
-
 #define DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE 1
+#else
+#define DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE 0
+#endif
 
 namespace {
 
 constexpr uint32_t COLOR_CALIBRATION_CHUNK_PIXELS = 2048;
 
-// Keep the LVGL-owned draw buffer untouched. This scratch buffer is reused
-// for bounded, synchronous LovyanGFX writes while the flush transaction is open.
+#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+
+// LVGL's RGB888 pixels are stored B,G,R. Repack them explicitly into the
+// ILI9341's RGB666 wire order: R,G,B, with the unused low two bits cleared.
+// This deliberately bypasses LovyanGFX's automatic RGB888 source conversion
+// so the controller receives an unambiguous three-byte pixel stream.
+alignas(4) static uint8_t s_rgb666_chunk[COLOR_CALIBRATION_CHUNK_PIXELS * 3];
+
+#if DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE
+static uint8_t s_red_lut[256];
+static uint8_t s_green_lut[256];
+static uint8_t s_blue_lut[256];
+
+static void build_channel_lut(uint8_t *lut, uint32_t channel_max,
+                              uint32_t gain_percent)
+{
+    for (uint32_t input = 0; input <= channel_max; ++input) {
+        uint32_t output = (input * gain_percent + 50U) / 100U;
+        if (output > channel_max) {
+            output = channel_max;
+        }
+        lut[input] = static_cast<uint8_t>(output);
+    }
+}
+
+static void initialize_color_calibration(void)
+{
+    build_channel_lut(s_red_lut, 255U, CONFIG_DISPLAY_PORT_COLOR_RED_GAIN);
+    build_channel_lut(s_green_lut, 255U, CONFIG_DISPLAY_PORT_COLOR_GREEN_GAIN);
+    build_channel_lut(s_blue_lut, 255U, CONFIG_DISPLAY_PORT_COLOR_BLUE_GAIN);
+}
+#endif
+
+static inline void convert_rgb888_bgr_to_ili9341_rgb666(const uint8_t *source,
+                                                        uint8_t *dest)
+{
+#if DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE
+    const uint8_t red = s_red_lut[source[2]];
+    const uint8_t green = s_green_lut[source[1]];
+    const uint8_t blue = s_blue_lut[source[0]];
+#else
+    const uint8_t red = source[2];
+    const uint8_t green = source[1];
+    const uint8_t blue = source[0];
+#endif
+
+    // ILI9341 COLMOD 0x66 uses the upper six bits of each RGB byte.
+    dest[0] = red & 0xFCU;
+    dest[1] = green & 0xFCU;
+    dest[2] = blue & 0xFCU;
+}
+
+#else
+
+#if DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE
+// Keep the LVGL-owned RGB565_SWAPPED draw buffer untouched. This temporary
+// chunk preserves the original byte-swapped format expected by LovyanGFX.
 alignas(4) static uint16_t s_color_calibration_chunk[COLOR_CALIBRATION_CHUNK_PIXELS];
 
 static uint8_t s_red_lut[32];
@@ -42,7 +99,7 @@ static void build_channel_lut(uint8_t *lut, uint8_t channel_max,
     }
 }
 
-static void initialize_color_calibration(void) // 101,100,79
+static void initialize_color_calibration(void)
 {
     build_channel_lut(s_red_lut, 31U, CONFIG_DISPLAY_PORT_COLOR_RED_GAIN);
     build_channel_lut(s_green_lut, 63U, CONFIG_DISPLAY_PORT_COLOR_GREEN_GAIN);
@@ -53,8 +110,7 @@ static inline uint16_t calibrate_rgb565_swapped(uint16_t pixel_swapped)
 {
     // LVGL stores RGB565_SWAPPED as the byte-swapped form of native RGB565.
     // Convert only the temporary value to native bit positions for channel
-    // extraction, then restore the swapped layout expected by the existing
-    // LovyanGFX writePixels(uint16_t *, len) path.
+    // extraction, then restore the swapped layout expected by LovyanGFX.
     const uint16_t native = lv_color_swap_16(pixel_swapped);
 
     const uint8_t red = static_cast<uint8_t>((native >> 11) & 0x1FU);
@@ -68,14 +124,11 @@ static inline uint16_t calibrate_rgb565_swapped(uint16_t pixel_swapped)
 
     return lv_color_swap_16(corrected);
 }
+#endif // DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE
+
+#endif // CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 
 } // namespace
-
-#else
-
-#define DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE 0
-
-#endif
 
 // FPS cap for legacy mode (~13 FPS = ~77ms per frame)
 #if CONFIG_DISPLAY_PORT_LEGACY_FPS_CAP
@@ -83,22 +136,50 @@ static uint32_t s_last_flush_time = 0;
 static const uint32_t LEGACY_MIN_FLUSH_INTERVAL_MS = 77;  // ~13 FPS
 #endif
 
-// Flush callback: Transfer internal buffer LVGL to LovyanGFX
-// Mirrors my_configs: startWrite() / setAddrWindow() / writePixels() / endWrite()
+// Flush callback: transfer the LVGL draw buffer through LovyanGFX.
 static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
-    uint_fast32_t w = (area->x2 - area->x1 + 1);
-    uint_fast32_t h = (area->y2 - area->y1 + 1);
+    const uint32_t w = static_cast<uint32_t>(area->x2 - area->x1 + 1);
+    const uint32_t h = static_cast<uint32_t>(area->y2 - area->y1 + 1);
+    const uint32_t pixel_count = w * h;
 
     lcd.startWrite();
     lcd.setAddrWindow(area->x1, area->y1, w, h);
 
+#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+
+    const uint8_t *source = px_map;
+
+    // Convert in bounded chunks so full-frame flushes never need a second
+    // full-screen framebuffer. The temporary bytes already match the panel
+    // transfer format, so swap=false requests a direct three-byte copy.
+    for (uint32_t offset = 0; offset < pixel_count;) {
+        uint32_t chunk_count = pixel_count - offset;
+        if (chunk_count > COLOR_CALIBRATION_CHUNK_PIXELS) {
+            chunk_count = COLOR_CALIBRATION_CHUNK_PIXELS;
+        }
+
+        for (uint32_t i = 0; i < chunk_count; ++i) {
+            convert_rgb888_bgr_to_ili9341_rgb666(
+                source + ((offset + i) * 3U),
+                s_rgb666_chunk + (i * 3U));
+        }
+
+        // s_rgb666_chunk is R,G,B in memory and matches LovyanGFX's
+        // rgb888_3Byte destination representation. No channel conversion
+        // is requested here; the bytes go to the ILI9341 in RGB666 mode.
+        lcd.writePixels(static_cast<const void *>(s_rgb666_chunk),
+                        chunk_count, false);
+        offset += chunk_count;
+    }
+
+#else
+
 #if DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE
     const uint16_t *source = reinterpret_cast<const uint16_t *>(px_map);
-    const uint32_t pixel_count = w * h;
 
-    // Process bounded chunks so calibration also supports legacy full-frame
-    // flushes without allocating a full-screen temporary framebuffer.
+    // Process bounded chunks so calibration supports both partial and
+    // legacy full-frame flushes without another full-screen allocation.
     for (uint32_t offset = 0; offset < pixel_count;) {
         uint32_t chunk_count = pixel_count - offset;
         if (chunk_count > COLOR_CALIBRATION_CHUNK_PIXELS) {
@@ -114,8 +195,10 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
         offset += chunk_count;
     }
 #else
-    lcd.writePixels(reinterpret_cast<uint16_t *>(px_map), w * h);
+    lcd.writePixels(reinterpret_cast<uint16_t *>(px_map), pixel_count);
 #endif
+
+#endif // CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 
     lcd.endWrite();
 
@@ -164,14 +247,35 @@ void lcd_init(void)
 {
     lcd.init();
 
+#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+    // ILI9341 18-bit mode uses three RGB bytes per pixel (COLMOD 0x66).
+    // LovyanGFX uses its 24-bit / three-byte output representation for this
+    // controller mode; the flush callback supplies RGB666-aligned channel
+    // bytes directly.
+    lcd.setColorDepth(24);
+#else
+    lcd.setColorDepth(16);
+#endif
+
 #if DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE
     initialize_color_calibration();
+#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+    ESP_LOGI(TAG, "RGB888 -> ILI9341 RGB666 calibration enabled (R=%d%%, G=%d%%, B=%d%%)",
+             CONFIG_DISPLAY_PORT_COLOR_RED_GAIN,
+             CONFIG_DISPLAY_PORT_COLOR_GREEN_GAIN,
+             CONFIG_DISPLAY_PORT_COLOR_BLUE_GAIN);
+#else
     ESP_LOGI(TAG, "RGB565 calibration enabled (R=%d%%, G=%d%%, B=%d%%)",
              CONFIG_DISPLAY_PORT_COLOR_RED_GAIN,
              CONFIG_DISPLAY_PORT_COLOR_GREEN_GAIN,
              CONFIG_DISPLAY_PORT_COLOR_BLUE_GAIN);
+#endif
 #elif CONFIG_DISPLAY_PORT_COLOR_CALIBRATION_ENABLE
-    ESP_LOGI(TAG, "RGB565 calibration enabled with identity gains; pixel path remains unmodified");
+    ESP_LOGI(TAG, "Color calibration enabled with identity gains; pixel path remains unmodified");
+#endif
+
+#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+    ESP_LOGI(TAG, "ILI9341 pixel output: RGB666 (3 bytes/pixel), direct RGB byte order");
 #endif
 }
 

@@ -10,6 +10,19 @@
 
 static const char *TAG = "qemu_disp";
 
+#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+static constexpr esp_lcd_rgb_qemu_bpp_t QEMU_PANEL_BPP = RGB_QEMU_BPP_32;
+static constexpr lv_color_format_t QEMU_COLOR_FORMAT = LV_COLOR_FORMAT_ARGB8888;
+static constexpr const char *QEMU_COLOR_FORMAT_NAME = "ARGB8888";
+#else
+static constexpr esp_lcd_rgb_qemu_bpp_t QEMU_PANEL_BPP = RGB_QEMU_BPP_16;
+static constexpr lv_color_format_t QEMU_COLOR_FORMAT = LV_COLOR_FORMAT_RGB565;
+static constexpr const char *QEMU_COLOR_FORMAT_NAME = "RGB565";
+#endif
+
+// Keep the QEMU partial buffers at the same 40-row height as before.
+static constexpr uint32_t QEMU_BUFFER_LINES = 40;
+
 // FPS cap for legacy mode (~13 FPS = ~77ms per frame)
 #if CONFIG_DISPLAY_PORT_LEGACY_FPS_CAP
 static uint32_t s_last_flush_time = 0;
@@ -44,13 +57,15 @@ void lcd_init(void)
 
 lv_display_t *qemu_disp_driver_init(uint16_t h_res, uint16_t v_res)
 {
-    ESP_LOGI(TAG, "Initializing QEMU Virtual RGB Panel (%dx%d)...", h_res, v_res);
+    ESP_LOGI(TAG, "Initializing QEMU Virtual RGB Panel (%dx%d, %s)...",
+             h_res, v_res, QEMU_COLOR_FORMAT_NAME);
 
-    // Configure QEMU virtual RGB panel
+    // Configure QEMU's virtual RGB panel. Its high-color mode is ARGB8888,
+    // while the physical ILI9341 backend uses a 3-byte RGB888 draw buffer.
     const esp_lcd_rgb_qemu_config_t qemu_panel_config = {
         .width = h_res,
         .height = v_res,
-        .bpp = RGB_QEMU_BPP_16,
+        .bpp = QEMU_PANEL_BPP,
     };
 
     // Create QEMU panel
@@ -83,15 +98,17 @@ lv_display_t *qemu_disp_driver_init(uint16_t h_res, uint16_t v_res)
 
     lv_display_set_driver_data(disp, panel_handle);
     lv_display_set_flush_cb(disp, qemu_flush_cb);
-    lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_color_format(disp, QEMU_COLOR_FORMAT);
 
-    // Allocate two draw buffers (double buffering)
-    const uint32_t buffer_size = h_res * 40 * 2; // 40 lines * 2 bytes per pixel
+    // Allocate two 40-row draw buffers using the selected color format.
+    const uint32_t stride = lv_draw_buf_width_to_stride(h_res, QEMU_COLOR_FORMAT);
+    const uint32_t buffer_size = stride * QEMU_BUFFER_LINES;
     void *buf1 = heap_caps_malloc(buffer_size, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     void *buf2 = heap_caps_malloc(buffer_size, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
 
     if (buf1 == NULL || buf2 == NULL) {
-        ESP_LOGE(TAG, "Failed to allocate draw buffers");
+        ESP_LOGE(TAG, "Failed to allocate %s draw buffers (%u bytes each)",
+                 QEMU_COLOR_FORMAT_NAME, (unsigned)buffer_size);
         if (buf1) heap_caps_free(buf1);
         if (buf2) heap_caps_free(buf2);
         lv_display_delete(disp);
@@ -100,6 +117,7 @@ lv_display_t *qemu_disp_driver_init(uint16_t h_res, uint16_t v_res)
 
     lv_display_set_buffers(disp, buf1, buf2, buffer_size, LV_DISPLAY_RENDER_MODE_PARTIAL);
 
-    ESP_LOGI(TAG, "QEMU display initialized successfully");
+    ESP_LOGI(TAG, "QEMU display initialized: %s, stride=%u, buffer=%u bytes x2",
+             QEMU_COLOR_FORMAT_NAME, (unsigned)stride, (unsigned)buffer_size);
     return disp;
 }

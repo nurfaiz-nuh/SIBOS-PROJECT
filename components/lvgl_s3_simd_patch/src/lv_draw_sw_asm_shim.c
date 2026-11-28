@@ -103,8 +103,11 @@ lv_result_t_esp lv_color_blend_to_rgb888_shim(const void *dsc_void) {
   asm_dsc.dst_h = dsc->dest_h;
   asm_dsc.dst_stride = dsc->dest_stride;
 
-  // Convert to 32-bit color
-  lv_color32_t c32 = lv_color_to_32(dsc->color, 0xFF);
+  // The RGB888 assembly routine builds repeating B,G,R byte patterns
+  // from a 32-bit word. Its high byte is padding and MUST be zero; setting
+  // it to 0xFF (alpha) injects 0xFF bytes into the pixel stream and creates
+  // periodic blue/cyan vertical stripes in solid-color fills.
+  lv_color32_t c32 = lv_color_to_32(dsc->color, 0x00);
   asm_dsc.src_buf = &c32;
 
   asm_dsc.src_stride = 0;
