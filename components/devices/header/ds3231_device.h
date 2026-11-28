@@ -1,11 +1,14 @@
 #pragma once
+
 #include <time.h>
 #include "esp_err.h"
-#include "ds3231.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** Opaque handle for the project-local DS3231 driver. */
+typedef struct ds3231_device_context *ds3231_handle_t;
 
 esp_err_t ds3231_device_init(bool enable_1hz_sqw);
 esp_err_t ds3231_device_deinit(void);

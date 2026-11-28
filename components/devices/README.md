@@ -206,3 +206,38 @@ While those pins are assigned to UART1 and the protected USB peripheral is
 enabled, its initialization attempts will continue to fail independently
 until UART1 is moved to safe GPIOs. This does not prevent other devices from
 running.
+
+## Project-local INA226 and DS3231 drivers
+
+INA226 and DS3231 are implemented directly in this component using the ESP-IDF
+I2C master API. They do not use ESP Component Registry packages, vendored
+third-party source, or additional I2C helper components. Their public APIs are
+provided by `ina226_device.h` and `ds3231_device.h`; implementation details
+remain inside this component.
+
+The INA226 implementation supports:
+- Shunt/bus continuous conversion with 16-sample averaging and 588 us
+  conversion times.
+- Calibration from the configured shunt resistance and maximum current.
+- Bus voltage, shunt voltage, current and power readings.
+- The six hardware comparator modes exposed by `ina226_alert_t`, including
+  active-high/active-low and transparent/latched alert output.
+- Optional GPIO ALERT callback. A callback runs in GPIO ISR context and must
+  therefore be ISR-safe.
+
+The DS3231 implementation supports:
+- Coherent seven-register time reads and seven-register time writes.
+- 24-hour writes and both 12-hour and 24-hour reads.
+- `struct tm` weekday/year-day fields and UTC-style `tm_isdst = 0`.
+- Signed 0.25-degree temperature readings.
+- Optional 1 Hz square-wave output. Since INT/SQW is shared, enabling SQW
+  disables the alarm interrupt outputs.
+
+Both devices add their own 7-bit I2C device handle to the shared I2C0 master
+bus. Each device currently uses 100 kHz. Deinitializing one device removes
+only that device handle; it does not tear down the shared bus.
+
+The implementations are project-local code written against the register
+descriptions in the official TI INA226 and Analog Devices DS3231 datasheets.
+They intentionally implement only the features used by this project rather
+than copying the complete API surface of the upstream component packages.

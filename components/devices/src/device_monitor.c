@@ -28,7 +28,6 @@
 #endif
 #if CONFIG_DEVICES_ENABLE_INA226
 #include "ina226_device.h"
-#include "ina226.h"
 #endif
 #if CONFIG_DEVICES_ENABLE_PZEM004T
 #include "pzem004t.h"

@@ -1,14 +1,4 @@
 dependencies:
-  antonholovchenko35/ds3231:
-    component_hash: cea86117f3de6b4b69605e33ed58e4e44e9b040e17a814ee22a2b8e0d9a73156
-    dependencies:
-    - name: idf
-      require: private
-      version: '>=5.3'
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 0.6.1
   atanisoft/esp_lcd_touch_xpt2046:
     component_hash: 7e6381b67b6e487379118368b8e91624dc87036ef5734818de1db9eb35697998
     dependencies:
@@ -116,39 +106,13 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 9.6.0~1
-  wahyu-widodo-dev/i2c_bus:
-    component_hash: 0cba11b1defbc3b4d2f6aa4ebd4a611ac9bf3cc8b26355902b0f1af7deb8ddd7
-    dependencies:
-    - name: idf
-      require: private
-      version: '>=5.3.0'
-    source:
-      registry_url: https://components.espressif.com
-      type: service
-    version: 1.0.0
-  wahyu-widodo-dev/ina226:
-    component_hash: c6e18005e4d84d45ee036d74a218ffd287ff00d3764086124d8a818ae49a3074
-    dependencies:
-    - name: idf
-      require: private
-      version: '>=5.3.0'
-    - name: wahyu-widodo-dev/i2c_bus
-      registry_url: https://components.espressif.com
-      require: private
-      version: ^1.0.0
-    source:
-      registry_url: https://components.espressif.com/
-      type: service
-    version: 1.0.0
 direct_dependencies:
-- antonholovchenko35/ds3231
 - atanisoft/esp_lcd_touch_xpt2046
 - espressif/esp_lcd_ili9341
 - espressif/esp_lcd_qemu_rgb
 - espressif/esp_lvgl_port
 - idf
 - lvgl/lvgl
-- wahyu-widodo-dev/ina226
-manifest_hash: 5db0761dad86ca01339865c6fb73bc1986abcec362dc8f811b5831b50461e61d
+manifest_hash: 5b7e198365836bbde9e54d06d182e62cac907897cf2d1e7807d8956d944a3633
 target: esp32s3
 version: 3.0.0

@@ -1,7 +1,10 @@
-# Shared snapshot/monitor APIs are always present. Physical driver sources
-# are selected independently by Kconfig. Keep requirements that appear in
-# public wrapper headers public; private driver implementation requirements
-# remain private to this component.
+# Shared snapshot/monitor APIs are always present. Hardware-specific
+# sources are selected by Kconfig. INA226 and DS3231 are project-local
+# drivers and introduce no ESP Component Registry packages.
+#
+# Keep the ESP-IDF peripheral component requirements explicit here. Some
+# public headers (device_monitor.h, devices_bus.h) expose UART/I2C/SD types,
+# so these requirements also provide their include directories to dependents.
 set(sources
     "src/device_data.c"
     "src/device_monitor.c"
