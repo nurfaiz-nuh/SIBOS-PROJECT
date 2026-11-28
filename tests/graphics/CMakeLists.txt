@@ -1,6 +1,7 @@
 set(sources
     "src/graphics_tests.c"
     "src/graphics_test_common.c"
+    "src/color_test.c"
 )
 
 if(CONFIG_GRAPHICS_TESTS_ENABLE)

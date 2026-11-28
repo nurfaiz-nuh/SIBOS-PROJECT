@@ -21,24 +21,40 @@ typedef enum {
     THEME_COLOR_MUTED,
     THEME_COLOR_GRID,
     THEME_COLOR_WELCOME_BACKGROUND,
+    THEME_COLOR_WELCOME_GRADIENT,
     THEME_COLOR_WELCOME_BORDER,
     THEME_COLOR_WELCOME_EYEBROW,
+    THEME_COLOR_WELCOME_MUTED,
     THEME_COLOR_SIDEBAR_TOGGLE,
+    THEME_COLOR_SIDEBAR_TOGGLE_GRADIENT,
     THEME_COLOR_COUNT
 } theme_color_index_t;
 
+/*
+ * Keep gradients localized to the welcome banner and sidebar expander.
+ * Light mode uses the requested pastel green-to-cyan pair. Dark mode keeps
+ * the same hue progression but lowers luminance for a calmer, readable UI.
+ *
+ * IMPORTANT: Every color across both palettes must remain unique after
+ * RGB565 quantization. remap_palette_color() compares lv_color_t values,
+ * which are only 16 bits in this project; distinct RGB888 values can compare
+ * equal after quantization and cause an unrelated palette entry to be chosen.
+ */
 static const uint32_t s_dark_palette[THEME_COLOR_COUNT] = {
-    0x0B1220, /* background */
-    0x142033, /* panel */
-    0x192A40, /* card */
-    0x2B3E56, /* border */
-    0xF3F7FC, /* text */
-    0x91A5BC, /* muted text */
-    0x31445C, /* chart grid */
-    0x12324A, /* welcome card background */
-    0x24516C, /* welcome card border */
-    0x9BDCF5, /* welcome card eyebrow text */
-    0x075985  /* sidebar expand button  */
+    UI_COLOR_BACKGROUND, /* background */
+    UI_COLOR_PANEL,      /* panel */
+    UI_COLOR_CARD,       /* card */
+    UI_COLOR_BORDER,     /* border */
+    UI_COLOR_TEXT,       /* text (kept RGB565-distinct from light background) */
+    UI_COLOR_MUTED,      /* muted text */
+    UI_COLOR_GRID,       /* chart grid */
+    0x1A4B43, /* welcome gradient: green start */
+    0x1C5A66, /* welcome gradient: cyan end */
+    0x3E7F75, /* welcome border */
+    0xB6EAD5, /* welcome eyebrow text */
+    0xB6D2CC, /* welcome secondary text */
+    0x23574A, /* sidebar gradient: green start (RGB565-distinct) */
+    0x1F596A  /* sidebar gradient: cyan end */
 };
 
 static const uint32_t s_light_palette[THEME_COLOR_COUNT] = {
@@ -49,15 +65,20 @@ static const uint32_t s_light_palette[THEME_COLOR_COUNT] = {
     0x172435, /* text */
     0x64748B, /* muted text */
     0xD5DEE8, /* chart grid */
-    0xE2EFF8, /* welcome card background */
-    0xB8D2E5, /* welcome card border */
-    0x0369A1, /* welcome card eyebrow text */
-    0xDCEAF5  /* sidebar expand button */
+    0xC4EB8E, /* welcome gradient: green start */
+    0x5AC2CB, /* welcome gradient: cyan end */
+    0x31756C, /* welcome border */
+    0x205B4F, /* welcome eyebrow text */
+    0x164C50, /* welcome secondary text */
+    0x39794B, /* sidebar gradient: green start */
+    0x237E88  /* sidebar gradient: cyan end */
 };
 
-static lv_color_t theme_color_for(uint32_t dark_color, uint32_t light_color)
+static lv_color_t theme_color_for(theme_color_index_t index)
 {
-    return lv_color_hex(s_mode == UI_THEME_MODE_DARK ? dark_color : light_color);
+    return lv_color_hex(s_mode == UI_THEME_MODE_DARK
+                            ? s_dark_palette[index]
+                            : s_light_palette[index]);
 }
 
 static void apply_default_lvgl_theme(void)
@@ -87,7 +108,7 @@ static bool remap_palette_color(lv_color_t source, lv_color_t *target)
         const lv_color_t light_color = lv_color_hex(s_light_palette[i]);
 
         if (lv_color_eq(source, dark_color) || lv_color_eq(source, light_color)) {
-            *target = theme_color_for(s_dark_palette[i], s_light_palette[i]);
+            *target = theme_color_for((theme_color_index_t)i);
             return true;
         }
     }
@@ -102,6 +123,11 @@ static void refresh_object_part(lv_obj_t *obj, lv_part_t part)
     if (lv_obj_get_style_bg_opa(obj, part) > LV_OPA_MIN &&
         remap_palette_color(lv_obj_get_style_bg_color(obj, part), &mapped)) {
         lv_obj_set_style_bg_color(obj, mapped, part);
+    }
+
+    /* Gradient colors are palette-backed too, so mode changes update both stops. */
+    if (remap_palette_color(lv_obj_get_style_bg_grad_color(obj, part), &mapped)) {
+        lv_obj_set_style_bg_grad_color(obj, mapped, part);
     }
 
     if (remap_palette_color(lv_obj_get_style_text_color(obj, part), &mapped)) {
@@ -156,6 +182,37 @@ void ui_theme_set_mode(ui_theme_mode_t mode)
 ui_theme_mode_t ui_theme_get_mode(void)
 {
     return s_mode;
+}
+
+void ui_theme_apply_gradient(lv_obj_t *obj,
+                             ui_theme_gradient_t gradient,
+                             lv_style_selector_t selector)
+{
+    if (obj == NULL) {
+        return;
+    }
+
+    theme_color_index_t start_color;
+    theme_color_index_t end_color;
+
+    switch (gradient) {
+    case UI_THEME_GRADIENT_WELCOME:
+        start_color = THEME_COLOR_WELCOME_BACKGROUND;
+        end_color = THEME_COLOR_WELCOME_GRADIENT;
+        break;
+    case UI_THEME_GRADIENT_SIDEBAR_TOGGLE:
+        start_color = THEME_COLOR_SIDEBAR_TOGGLE;
+        end_color = THEME_COLOR_SIDEBAR_TOGGLE_GRADIENT;
+        break;
+    default:
+        return;
+    }
+
+    lv_obj_set_style_bg_color(obj, theme_color_for(start_color), selector);
+    lv_obj_set_style_bg_grad_color(obj, theme_color_for(end_color), selector);
+    lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_HOR, selector);
+    lv_obj_set_style_bg_main_stop(obj, 0, selector);
+    lv_obj_set_style_bg_grad_stop(obj, 255, selector);
 }
 
 void ui_theme_refresh(void)

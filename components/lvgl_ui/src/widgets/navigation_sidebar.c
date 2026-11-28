@@ -1,5 +1,6 @@
 #include "widgets/navigation_sidebar.h"
 #include "widgets/ui_components.h"
+#include "widgets/ui_theme.h"
 
 #include <stdio.h>
 
@@ -29,8 +30,6 @@
 /* Position of the list/expand symbol in the top toggle button. */
 #define SIDEBAR_TOGGLE_ICON_X          0
 #define SIDEBAR_TOGGLE_ICON_Y          0
-
-#define SIDEBAR_TOGGLE_COLOR     0x075985
 
 static const char *s_page_labels[LVGL_MASTER_PAGE_COUNT] = {
     "Home",
@@ -212,10 +211,15 @@ void navigation_sidebar_create(navigation_sidebar_t *sidebar,
     /* The expander is intentionally the only filled button in the sidebar. */
     sidebar->toggle_button = lv_button_create(sidebar->root);
     lv_obj_set_size(sidebar->toggle_button, lv_pct(100), 29);
-    lv_obj_set_style_bg_color(sidebar->toggle_button, lv_color_hex(SIDEBAR_TOGGLE_COLOR), LV_PART_MAIN);
+    ui_theme_apply_gradient(sidebar->toggle_button,
+                            UI_THEME_GRADIENT_SIDEBAR_TOGGLE,
+                            LV_PART_MAIN);
     lv_obj_set_style_bg_opa(sidebar->toggle_button, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(sidebar->toggle_button, lv_color_hex(SIDEBAR_TOGGLE_COLOR), LV_PART_MAIN | LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(sidebar->toggle_button, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_PRESSED);
+    ui_theme_apply_gradient(sidebar->toggle_button,
+                            UI_THEME_GRADIENT_SIDEBAR_TOGGLE,
+                            LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(sidebar->toggle_button, LV_OPA_COVER,
+                            LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_set_style_border_color(sidebar->toggle_button, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_border_width(sidebar->toggle_button, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(sidebar->toggle_button, 0, LV_PART_MAIN);

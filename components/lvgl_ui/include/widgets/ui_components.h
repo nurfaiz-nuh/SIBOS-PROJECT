@@ -13,7 +13,7 @@ extern "C" {
 #define UI_COLOR_PANEL       0x142033
 #define UI_COLOR_CARD        0x192A40
 #define UI_COLOR_BORDER      0x2B3E56
-#define UI_COLOR_TEXT        0xF3F7FC
+#define UI_COLOR_TEXT        0xF3F8FC
 #define UI_COLOR_MUTED       0x91A5BC
 #define UI_COLOR_ACCENT      0x38BDF8
 #define UI_COLOR_GREEN       0x34D399

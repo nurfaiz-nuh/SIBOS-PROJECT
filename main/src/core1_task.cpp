@@ -15,6 +15,8 @@
 #include "terminal_command.h"
 #include "sdkconfig.h"
 
+#include "color_test.h"
+
 static const char *TAG = "core1_task";
 
 // ============================================================
@@ -77,6 +79,7 @@ void core1_task(void *arg)
     ESP_LOGI(TAG, "Graphics test launcher started");
 #else
     lvgl_master_create();
+    // color_test_start(display);
     ESP_LOGI(TAG, "Application UI started");
 #endif
 

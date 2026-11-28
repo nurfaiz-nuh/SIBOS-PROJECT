@@ -39,6 +39,45 @@ menu "Display port"
                 *_test and *_last presets for "after optimization" measurement.
     endchoice
 
+    menu "ILI9341 RGB565 channel calibration"
+        depends on DISPLAY_PORT_BACKEND_LGFX
+
+        config DISPLAY_PORT_COLOR_CALIBRATION_ENABLE
+            bool "Enable RGB565 channel calibration"
+            default n
+            help
+                Optional per-channel correction for the physical LovyanGFX
+                display. A gain of 100% leaves a channel unchanged. Higher or
+                lower values adjust its RGB565 level curve. QEMU is unaffected.
+                The LVGL draw buffers and RGB565 byte order remain unchanged.
+
+        config DISPLAY_PORT_COLOR_RED_GAIN
+            int "Red channel gain (%)"
+            depends on DISPLAY_PORT_COLOR_CALIBRATION_ENABLE
+            range 50 200
+            default 100
+            help
+                Red multiplier. Values above 100 brighten red midtones;
+                values below 100 reduce red. Values clip at RGB565 maximum.
+
+        config DISPLAY_PORT_COLOR_GREEN_GAIN
+            int "Green channel gain (%)"
+            depends on DISPLAY_PORT_COLOR_CALIBRATION_ENABLE
+            range 50 200
+            default 100
+            help
+                Green multiplier. 100 keeps the green channel unchanged.
+
+        config DISPLAY_PORT_COLOR_BLUE_GAIN
+            int "Blue channel gain (%)"
+            depends on DISPLAY_PORT_COLOR_CALIBRATION_ENABLE
+            range 50 200
+            default 100
+            help
+                Blue multiplier. Values below 100 can reduce a cool/blue cast;
+                values clip at RGB565 maximum.
+    endmenu
+
     config DISPLAY_PORT_H_RES
         int "Panel horizontal resolution (pixels)"
         range 1 800
