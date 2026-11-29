@@ -24,6 +24,9 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb);
 /** Update the connection message, spinner and status color from the Wi-Fi state. */
 void simple_ui_set_wifi_status(const char *message, simple_ui_wifi_status_t status);
 
+/** Hide the Wi-Fi keyboard when leaving the Wi-Fi settings page/panel. */
+void simple_ui_hide_keyboard(void);
+
 /** Get the SSID and password text areas. */
 lv_obj_t *simple_ui_get_textarea(void);
 lv_obj_t *simple_ui_get_password_textarea(void);

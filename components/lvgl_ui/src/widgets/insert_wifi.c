@@ -9,8 +9,7 @@ static lv_obj_t *ssid_textarea;
 static lv_obj_t *password_textarea;
 static lv_obj_t *keyboard;
 static lv_obj_t *password_eye;
-static lv_obj_t *connection_arc;
-static bool connection_arc_animating;
+static lv_obj_t *connection_spinner;
 static lv_obj_t *connection_status_label;
 
 static simple_ui_connect_cb_t s_connect_cb;
@@ -22,7 +21,7 @@ static simple_ui_connect_cb_t s_connect_cb;
  */
 #define WIFI_ICON_CENTER_INSET      -25
 #define WIFI_PASSWORD_EYE_SIZE       32
-#define WIFI_CONNECTION_ARC_SIZE     18
+#define WIFI_CONNECTION_SPINNER_SIZE 18
 
 /* Password visibility state */
 static bool password_visible;
@@ -36,6 +35,7 @@ static void textarea_event_cb(lv_event_t *event)
         lv_obj_t *textarea = lv_event_get_target_obj(event);
         lv_keyboard_set_textarea(keyboard, textarea);
         lv_obj_set_hidden(keyboard, false);
+        lv_obj_move_foreground(keyboard);
     }
 }
 
@@ -91,12 +91,6 @@ static void keyboard_event_cb(lv_event_t *event)
     }
 }
 
-/* Rotate the SSID-field arc while the station is connecting. */
-static void connection_arc_anim_exec_cb(void *var, int32_t rotation)
-{
-    lv_arc_set_rotation((lv_obj_t *)var, rotation);
-}
-
 /* Toggle password visibility without changing the entered value. */
 static void password_eye_event_cb(lv_event_t *event)
 {
@@ -104,7 +98,7 @@ static void password_eye_event_cb(lv_event_t *event)
 
     password_visible = !password_visible;
     lv_textarea_set_password_mode(password_textarea, !password_visible);
-    lv_textarea_set_placeholder_text(password_textarea, "Enter password");
+    lv_textarea_set_placeholder_text(password_textarea, "Enter Password");
 
     lv_label_set_text(lv_obj_get_child(password_eye, 0),
                       password_visible ? LV_SYMBOL_EYE_OPEN : LV_SYMBOL_EYE_CLOSE);
@@ -120,19 +114,25 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     }
 
     s_connect_cb = connect_cb;
-    password_visible = false;
+    /* Keep the password visible while entering it; the eye button can
+     * switch back to masked mode whenever desired. */
+    password_visible = true;
 
     lv_obj_t *title = lv_label_create(parent);
-    lv_label_set_text(title, "Wi-Fi STA Configuration");
+    lv_label_set_text(title, "WI-FI STA CONFIG");
+    lv_obj_set_width(title, lv_pct(100));
     lv_obj_set_style_text_font(title, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(title, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
-    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 16, 3);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 5);
 
     lv_obj_t *ssid_label = lv_label_create(parent);
-    lv_label_set_text(ssid_label, "Network name (SSID)");
+    lv_label_set_text(ssid_label, "Name");
+    lv_obj_set_width(ssid_label, lv_pct(88));
     lv_obj_set_style_text_font(ssid_label, &lv_font_montserrat_10, LV_PART_MAIN);
     lv_obj_set_style_text_color(ssid_label, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
-    lv_obj_align(ssid_label, LV_ALIGN_TOP_LEFT, 16, 20);
+    lv_obj_set_style_text_align(ssid_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_align(ssid_label, LV_ALIGN_TOP_MID, 0, 20);
 
     ssid_textarea = lv_textarea_create(parent);
     lv_obj_set_size(ssid_textarea, lv_pct(88), 35);
@@ -145,18 +145,20 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
 
     lv_obj_t *password_label = lv_label_create(parent);
     lv_label_set_text(password_label, "Password");
+    lv_obj_set_width(password_label, lv_pct(88));
     lv_obj_set_style_text_font(password_label, &lv_font_montserrat_10, LV_PART_MAIN);
     lv_obj_set_style_text_color(password_label, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
-    lv_obj_align(password_label, LV_ALIGN_TOP_LEFT, 16, 72);
+    lv_obj_set_style_text_align(password_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_align(password_label, LV_ALIGN_TOP_MID, 0, 69);
 
     password_textarea = lv_textarea_create(parent);
     lv_obj_set_size(password_textarea, lv_pct(88), 35);
     lv_obj_set_style_pad_right(password_textarea, 40, LV_PART_MAIN);
-    lv_obj_align(password_textarea, LV_ALIGN_TOP_MID, 0, 85);
+    lv_obj_align(password_textarea, LV_ALIGN_TOP_MID, 0, 82);
     lv_textarea_set_one_line(password_textarea, true);
     lv_textarea_set_max_length(password_textarea, 64);
-    lv_textarea_set_placeholder_text(password_textarea, "Enter password");
-    lv_textarea_set_password_mode(password_textarea, true);
+    lv_textarea_set_placeholder_text(password_textarea, "Enter Password");
+    lv_textarea_set_password_mode(password_textarea, !password_visible);
     lv_textarea_set_password_show_time(password_textarea, 1500);
     lv_obj_add_event_cb(password_textarea, textarea_event_cb, LV_EVENT_ALL, NULL);
 
@@ -171,29 +173,30 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_add_event_cb(password_eye, password_eye_event_cb, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *eye_label = lv_label_create(password_eye);
-    lv_label_set_text(eye_label, LV_SYMBOL_EYE_CLOSE);
+    lv_label_set_text(eye_label,
+                      password_visible ? LV_SYMBOL_EYE_OPEN : LV_SYMBOL_EYE_CLOSE);
     lv_obj_set_style_text_font(eye_label, &lv_font_montserrat_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(eye_label, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_center(eye_label);
 
-    connection_arc = lv_arc_create(parent);
-    lv_obj_set_size(connection_arc, WIFI_CONNECTION_ARC_SIZE, WIFI_CONNECTION_ARC_SIZE);
-    lv_arc_set_mode(connection_arc, LV_ARC_MODE_NORMAL);
-    lv_arc_set_bg_angles(connection_arc, 0, 360);
-    lv_arc_set_angles(connection_arc, 0, 90);
-    lv_arc_set_rotation(connection_arc, 0);
-    lv_obj_set_style_arc_width(connection_arc, 3, LV_PART_MAIN);
-    lv_obj_set_style_arc_color(connection_arc, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
-    lv_obj_set_style_arc_width(connection_arc, 3, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(connection_arc, lv_color_hex(UI_COLOR_ACCENT), LV_PART_INDICATOR);
-    lv_obj_set_style_bg_opa(connection_arc, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(connection_arc, LV_OPA_TRANSP, LV_PART_KNOB);
-    lv_obj_set_style_border_opa(connection_arc, LV_OPA_TRANSP, LV_PART_KNOB);
-    lv_obj_set_clickable(connection_arc, false);
-    /* Align the arc's center to the same inset as the password eye. */
-    lv_obj_align_to(connection_arc, ssid_textarea, LV_ALIGN_RIGHT_MID,
-                    (WIFI_CONNECTION_ARC_SIZE / 2) - WIFI_ICON_CENTER_INSET, 0);
-    lv_obj_set_hidden(connection_arc, true);
+    connection_spinner = lv_spinner_create(parent);
+    lv_obj_set_size(connection_spinner,
+                    WIFI_CONNECTION_SPINNER_SIZE,
+                    WIFI_CONNECTION_SPINNER_SIZE);
+    lv_spinner_set_anim_duration(connection_spinner, 1000);
+    lv_spinner_set_arc_sweep(connection_spinner, 180);
+    lv_obj_set_style_arc_width(connection_spinner, 3, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(connection_spinner, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_arc_width(connection_spinner, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(connection_spinner, lv_color_hex(UI_COLOR_ACCENT), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(connection_spinner, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(connection_spinner, LV_OPA_TRANSP, LV_PART_KNOB);
+    lv_obj_set_style_border_opa(connection_spinner, LV_OPA_TRANSP, LV_PART_KNOB);
+    lv_obj_set_clickable(connection_spinner, false);
+    /* Align the spinner's center to the same inset as the password eye. */
+    lv_obj_align_to(connection_spinner, ssid_textarea, LV_ALIGN_RIGHT_MID,
+                    (WIFI_CONNECTION_SPINNER_SIZE / 2) - WIFI_ICON_CENTER_INSET, 0);
+    lv_obj_set_hidden(connection_spinner, true);
 
     connection_status_label = lv_label_create(parent);
     lv_obj_set_width(connection_status_label, lv_pct(90));
@@ -201,9 +204,12 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_label_set_text(connection_status_label, "Enter Wi-Fi credentials to connect.");
     lv_obj_set_style_text_font(connection_status_label, &lv_font_montserrat_10, LV_PART_MAIN);
     lv_obj_set_style_text_color(connection_status_label, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
-    lv_obj_align(connection_status_label, LV_ALIGN_TOP_LEFT, 16, 126);
+    lv_obj_set_style_text_align(connection_status_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_align(connection_status_label, LV_ALIGN_TOP_MID, 0, 126);
 
     keyboard = lv_keyboard_create(lv_display_get_layer_top(NULL));
+    /* Use the freed status-bar space to give the keyboard more room while
+     * keeping the complete password field visible just above it. */
     lv_obj_set_size(keyboard, lv_pct(100), lv_pct(50));
     lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_hidden(keyboard, true);
@@ -214,7 +220,7 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
 
 void simple_ui_set_wifi_status(const char *message, simple_ui_wifi_status_t status)
 {
-    if (connection_status_label == NULL || connection_arc == NULL) {
+    if (connection_status_label == NULL || connection_spinner == NULL) {
         return;
     }
 
@@ -242,24 +248,17 @@ void simple_ui_set_wifi_status(const char *message, simple_ui_wifi_status_t stat
 
     lv_obj_set_style_text_color(connection_status_label, lv_color_hex(color), LV_PART_MAIN);
 
+    /* lv_spinner owns its 1000 ms / 180-degree animation. Only its
+     * visibility follows the Wi-Fi manager state. */
     const bool busy = (status == SIMPLE_UI_WIFI_BUSY);
-    if (busy && !connection_arc_animating) {
-        lv_anim_t animation;
-        lv_anim_init(&animation);
-        lv_anim_set_var(&animation, connection_arc);
-        lv_anim_set_exec_cb(&animation, connection_arc_anim_exec_cb);
-        lv_anim_set_values(&animation, 0, 360);
-        lv_anim_set_duration(&animation, 1000);
-        lv_anim_set_repeat_count(&animation, LV_ANIM_REPEAT_INFINITE);
-        lv_anim_set_path_cb(&animation, lv_anim_path_linear);
-        lv_anim_start(&animation);
-        connection_arc_animating = true;
-    } else if (!busy && connection_arc_animating) {
-        lv_anim_delete(connection_arc, connection_arc_anim_exec_cb);
-        lv_arc_set_rotation(connection_arc, 0);
-        connection_arc_animating = false;
-    }
-    lv_obj_set_hidden(connection_arc, !busy);
+    lv_obj_set_hidden(connection_spinner, !busy);
+}
+
+void simple_ui_hide_keyboard(void)
+{
+    if (keyboard == NULL) return;
+    lv_keyboard_set_textarea(keyboard, NULL);
+    lv_obj_set_hidden(keyboard, true);
 }
 
 lv_obj_t *simple_ui_get_textarea(void)

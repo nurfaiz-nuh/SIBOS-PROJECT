@@ -82,6 +82,17 @@ menu "Board device drivers"
                 Configure the SQW output for 1 Hz on BOARD_RTC_SQW. The SQW pin
                 shares the device's INT/SQW output with its alarm interrupt.
 
+        config DEVICES_ENABLE_ESP32_TEMP_SENSOR
+            bool "ESP32-S3 internal temperature sensor"
+            depends on SOC_TEMP_SENSOR_SUPPORTED
+            default y if DISPLAY_PORT_BACKEND_LGFX
+            default n
+            help
+                Sample the ESP32-S3 internal die temperature through the
+                device monitor and publish it in the shared device snapshot.
+                This is silicon temperature, not ambient temperature.
+
+
         config DEVICES_ENABLE_SD_CARD
             bool "SPI3 SD card and FATFS"
             default y

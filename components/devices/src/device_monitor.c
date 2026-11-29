@@ -17,11 +17,20 @@
 #ifndef CONFIG_DEVICES_ENABLE_PZEM017
 #define CONFIG_DEVICES_ENABLE_PZEM017 0
 #endif
+#ifndef CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+#define CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR 0
+#endif
+
+#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+#include "driver/temperature_sensor.h"
+#endif
 
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
+
 
 #if CONFIG_DEVICES_ENABLE_DS3231
 #include "ds3231_device.h"
@@ -81,6 +90,14 @@ static device_monitor_config_t s_cfg;
 static device_runtime_t s_runtime[MONITOR_DEVICE_COUNT];
 static bool s_initialized;
 static device_data_snapshot_t s_latest;
+static QueueHandle_t s_rtc_set_queue;
+
+#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+static temperature_sensor_handle_t s_mcu_temperature_sensor;
+static bool s_mcu_temperature_sensor_enabled;
+#endif
+static int64_t s_mcu_temperature_retry_us;
+
 
 const char *device_status_name(device_status_t status)
 {
@@ -381,6 +398,77 @@ static void poll_device(monitor_device_id_t id, int64_t now_us)
     set_status(id, DEVICE_STATUS_UNAVAILABLE);
 }
 
+static esp_err_t install_mcu_temperature_sensor(void)
+{
+#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+    if (s_mcu_temperature_sensor_enabled && s_mcu_temperature_sensor != NULL) {
+        return ESP_OK;
+    }
+
+    const temperature_sensor_config_t config =
+        TEMPERATURE_SENSOR_CONFIG_DEFAULT(10, 50);
+
+    esp_err_t error = temperature_sensor_install(&config, &s_mcu_temperature_sensor);
+    if (error != ESP_OK) {
+        s_mcu_temperature_sensor = NULL;
+        return error;
+    }
+
+    error = temperature_sensor_enable(s_mcu_temperature_sensor);
+    if (error != ESP_OK) {
+        (void)temperature_sensor_uninstall(s_mcu_temperature_sensor);
+        s_mcu_temperature_sensor = NULL;
+        return error;
+    }
+
+    s_mcu_temperature_sensor_enabled = true;
+    ESP_LOGI(TAG, "ESP32-S3 internal temperature sensor enabled");
+    return ESP_OK;
+#else
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+static void poll_mcu_temperature_sensor(int64_t now_us)
+{
+#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+    if (s_mcu_temperature_sensor == NULL || !s_mcu_temperature_sensor_enabled) {
+        if (now_us < s_mcu_temperature_retry_us) {
+            return;
+        }
+
+        esp_err_t init_error = install_mcu_temperature_sensor();
+        if (init_error != ESP_OK) {
+            s_latest.mcu_temperature_valid = false;
+            s_latest.mcu_temperature_last_error = init_error;
+            s_mcu_temperature_retry_us = now_us + DEVICE_RETRY_INTERVAL_US;
+            ESP_LOGW(TAG, "ESP32-S3 temperature sensor init failed: %s",
+                     esp_err_to_name(init_error));
+            return;
+        }
+    }
+
+    float temperature_c = 0.0f;
+    esp_err_t error =
+        temperature_sensor_get_celsius(s_mcu_temperature_sensor, &temperature_c);
+
+    s_latest.mcu_temperature_valid = (error == ESP_OK);
+    s_latest.mcu_temperature_last_error = error;
+    if (error == ESP_OK) {
+        s_latest.mcu_temperature_c = temperature_c;
+        s_mcu_temperature_retry_us = 0;
+    } else {
+        s_mcu_temperature_retry_us = now_us + DEVICE_RETRY_INTERVAL_US;
+        ESP_LOGW(TAG, "ESP32-S3 temperature read failed: %s",
+                 esp_err_to_name(error));
+    }
+#else
+    (void)now_us;
+    s_latest.mcu_temperature_valid = false;
+    s_latest.mcu_temperature_last_error = ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
 static void copy_runtime_to_snapshot(void)
 {
     const device_runtime_t *rtc = &s_runtime[MONITOR_RTC];
@@ -465,6 +553,20 @@ esp_err_t device_monitor_init(const device_monitor_config_t *config)
     s_cfg = *config;
     memset(&s_latest, 0, sizeof(s_latest));
     memset(s_runtime, 0, sizeof(s_runtime));
+    s_mcu_temperature_retry_us = 0;
+    s_latest.mcu_temperature_last_error =
+        CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR ? ESP_ERR_NOT_FOUND
+                                                : ESP_ERR_NOT_SUPPORTED;
+
+#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+    s_mcu_temperature_sensor = NULL;
+    s_mcu_temperature_sensor_enabled = false;
+#endif
+
+    if (s_cfg.enable_ds3231) {
+        s_rtc_set_queue = xQueueCreate(1, sizeof(struct tm));
+        if (s_rtc_set_queue == NULL) return ESP_ERR_NO_MEM;
+    }
 
     const bool enabled[MONITOR_DEVICE_COUNT] = {
 #if CONFIG_DEVICES_ENABLE_DS3231
@@ -519,6 +621,28 @@ esp_err_t device_monitor_poll_once(void)
     for (int i = 0; i < MONITOR_DEVICE_COUNT; ++i)
         poll_device((monitor_device_id_t)i, now_us);
 
+    /* Keep silicon temperature on the same Core-0 ownership/snapshot path. */
+    poll_mcu_temperature_sensor(now_us);
+
+#if CONFIG_DEVICES_ENABLE_DS3231
+    /* RTC writes originate on Core 1 but execute here on the device-owning Core 0. */
+    if (s_rtc_set_queue != NULL && ds3231_device_get_handle() != NULL) {
+        struct tm requested_time;
+        if (xQueueReceive(s_rtc_set_queue, &requested_time, 0) == pdTRUE) {
+            esp_err_t set_err = ds3231_device_set_time(&requested_time);
+            s_runtime[MONITOR_RTC].last_error = set_err;
+            s_latest.rtc_last_error = set_err;
+            if (set_err == ESP_OK) {
+                s_latest.date_time = requested_time;
+                s_latest.rtc_time_valid = true;
+                ESP_LOGI(TAG, "RTC date/time updated from configuration panel");
+            } else {
+                ESP_LOGE(TAG, "RTC date/time update failed: %s", esp_err_to_name(set_err));
+            }
+        }
+    }
+#endif
+
     copy_runtime_to_snapshot();
     return device_data_publish(&s_latest);
 }
@@ -535,12 +659,46 @@ void device_monitor_task(void *arg)
     vTaskDelete(NULL);
 }
 
+esp_err_t device_monitor_request_rtc_set_time(const struct tm *value)
+{
+    if (value == NULL) return ESP_ERR_INVALID_ARG;
+    if (!s_initialized) return ESP_ERR_INVALID_STATE;
+    if (!s_cfg.enable_ds3231 || s_rtc_set_queue == NULL) return ESP_ERR_NOT_SUPPORTED;
+
+    if (value->tm_year + 1900 < 2000 || value->tm_year + 1900 > 2099 ||
+        value->tm_mon < 0 || value->tm_mon > 11 ||
+        value->tm_mday < 1 || value->tm_mday > 31 ||
+        value->tm_hour < 0 || value->tm_hour > 23 ||
+        value->tm_min < 0 || value->tm_min > 59 ||
+        value->tm_sec < 0 || value->tm_sec > 59) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    return xQueueOverwrite(s_rtc_set_queue, value) == pdPASS
+               ? ESP_OK
+               : ESP_FAIL;
+}
+
 void device_monitor_deinit(void)
 {
+#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+    if (s_mcu_temperature_sensor != NULL) {
+        if (s_mcu_temperature_sensor_enabled) {
+            (void)temperature_sensor_disable(s_mcu_temperature_sensor);
+        }
+        (void)temperature_sensor_uninstall(s_mcu_temperature_sensor);
+        s_mcu_temperature_sensor = NULL;
+        s_mcu_temperature_sensor_enabled = false;
+    }
+#endif
     for (int i = 0; i < MONITOR_DEVICE_COUNT; ++i) {
         if (s_runtime[i].status == DEVICE_STATUS_READY ||
             s_runtime[i].status == DEVICE_STATUS_RECOVERING)
             (void)deinitialize_device((monitor_device_id_t)i);
+    }
+    if (s_rtc_set_queue != NULL) {
+        vQueueDelete(s_rtc_set_queue);
+        s_rtc_set_queue = NULL;
     }
     s_initialized = false;
 }

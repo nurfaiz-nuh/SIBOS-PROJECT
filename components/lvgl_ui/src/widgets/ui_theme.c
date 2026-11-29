@@ -134,6 +134,13 @@ static void refresh_object_part(lv_obj_t *obj, lv_part_t part)
         lv_obj_set_style_text_color(obj, mapped, part);
     }
 
+    /* Recolor alpha-mask images (for example, the configuration pull tab)
+     * with the active palette just like object backgrounds and text. */
+    if (lv_obj_get_style_image_recolor_opa(obj, part) > LV_OPA_MIN &&
+        remap_palette_color(lv_obj_get_style_image_recolor(obj, part), &mapped)) {
+        lv_obj_set_style_image_recolor(obj, mapped, part);
+    }
+
     if (lv_obj_get_style_border_width(obj, part) > 0 &&
         remap_palette_color(lv_obj_get_style_border_color(obj, part), &mapped)) {
         lv_obj_set_style_border_color(obj, mapped, part);

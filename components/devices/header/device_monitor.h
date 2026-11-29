@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
 #include "device_data.h"
 #include "esp_err.h"
 
@@ -39,6 +40,10 @@ esp_err_t device_monitor_init(const device_monitor_config_t *config);
 esp_err_t device_monitor_poll_once(void);
 void device_monitor_task(void *arg);
 void device_monitor_deinit(void);
+
+/** Queue an RTC time update for execution by the Core-0 device monitor. */
+esp_err_t device_monitor_request_rtc_set_time(const struct tm *value);
+
 const char *device_status_name(device_status_t status);
 
 #ifdef __cplusplus

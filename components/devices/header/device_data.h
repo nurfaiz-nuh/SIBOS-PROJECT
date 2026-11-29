@@ -57,6 +57,12 @@ typedef struct {
     float rtc_temperature_c;
     bool rtc_temperature_valid;
     esp_err_t rtc_last_error;
+
+    /* ESP32-S3 internal die temperature (not ambient temperature). */
+    float mcu_temperature_c;
+    bool mcu_temperature_valid;
+    esp_err_t mcu_temperature_last_error;
+
     device_status_t rtc_status;
     uint32_t rtc_init_attempts;
     uint32_t rtc_consecutive_failures;

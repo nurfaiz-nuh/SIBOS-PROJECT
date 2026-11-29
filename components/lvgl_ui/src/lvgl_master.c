@@ -7,8 +7,9 @@
 #include "screens/file_manager_screen.h"
 #include "screens/logged_users_screen.h"
 #include "widgets/navigation_sidebar.h"
-#include "widgets/status_bar.h"
 #include "widgets/top_panel.h"
+#include "widgets/status_bar.h"
+#include "widgets/top_panel/top_panel_config.h"
 #include "widgets/ui_components.h"
 #include "device_data.h"
 #include "sdkconfig.h"
@@ -19,8 +20,8 @@
 
 #include <stddef.h>
 
-#define STATUS_BAR_HEIGHT       25
 #define SIDEBAR_COLLAPSED_WIDTH 38
+#define MASTER_STATUS_BAR_HEIGHT 25
 
 static lv_obj_t *s_root;
 static lv_obj_t *s_page_area;
@@ -46,8 +47,7 @@ void lvgl_master_create(void)
 
     int32_t display_width = lv_display_get_horizontal_resolution(display);
     int32_t display_height = lv_display_get_vertical_resolution(display);
-    if (display_width <= SIDEBAR_COLLAPSED_WIDTH ||
-        display_height <= STATUS_BAR_HEIGHT) return;
+    if (display_width <= SIDEBAR_COLLAPSED_WIDTH || display_height <= 0) return;
 
     /* Start in Dark mode to preserve the existing UI appearance. */
     ui_theme_init(display);
@@ -62,14 +62,12 @@ void lvgl_master_create(void)
     lv_obj_set_style_pad_all(s_root, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(s_root, false);
 
-    status_bar_create(s_root);
-    status_bar_set_theme(true);
-
     s_page_area = lv_obj_create(s_root);
     lv_obj_set_size(s_page_area,
                     display_width - SIDEBAR_COLLAPSED_WIDTH,
-                    display_height - STATUS_BAR_HEIGHT);
-    lv_obj_set_pos(s_page_area, SIDEBAR_COLLAPSED_WIDTH, STATUS_BAR_HEIGHT);
+                    display_height - MASTER_STATUS_BAR_HEIGHT);
+    lv_obj_set_pos(s_page_area, SIDEBAR_COLLAPSED_WIDTH,
+                   MASTER_STATUS_BAR_HEIGHT);
     lv_obj_set_style_bg_color(s_page_area, lv_color_hex(UI_COLOR_BACKGROUND), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_page_area, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_page_area, 0, LV_PART_MAIN);
@@ -92,14 +90,17 @@ void lvgl_master_create(void)
         }
     }
 
-    navigation_sidebar_create(&s_sidebar, s_root, STATUS_BAR_HEIGHT,
-                               display_height - STATUS_BAR_HEIGHT,
+    navigation_sidebar_create(&s_sidebar, s_root,
+                               MASTER_STATUS_BAR_HEIGHT,
+                               display_height - MASTER_STATUS_BAR_HEIGHT,
                                master_navigation_cb, NULL);
 
+    /* The status bar belongs to the master screen only. The configuration
+     * drawer is a separate overlay and does not create its own status bar. */
+    status_bar_create(s_root);
     top_panel_init(s_root);
 
     s_active_page = LVGL_MASTER_PAGE_HOME;
-    status_bar_update(NULL);
     lv_screen_load(s_root);
     ui_theme_refresh();
 }

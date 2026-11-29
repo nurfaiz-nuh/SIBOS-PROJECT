@@ -16,9 +16,13 @@ set(screens
 set(widgets
     insert_wifi.c
     top_panel.c
+    top_panel/top_panel_config.c
+    top_panel/rtc_editor.c
+    top_panel/temperature_source.c
     ui_components.c
     ui_theme.c
     status_bar.c
+    pull_tab.c
     navigation_sidebar.c
 )
 
