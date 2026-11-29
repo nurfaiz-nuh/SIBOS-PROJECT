@@ -11,8 +11,9 @@ idf_component_register(
     INCLUDE_DIRS "include"
     REQUIRES
         common
-        devices
+        sensors
         wifi_manager
+        web_server
         graphics
         terminal
         lvgl_ui

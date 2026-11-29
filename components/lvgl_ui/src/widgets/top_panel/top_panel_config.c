@@ -6,6 +6,7 @@
 
 #include "sdkconfig.h"
 #include "wifi_manager.h"
+#include "web_server.h"
 #include "device_data.h"
 #include "widgets/status_bar.h"
 #include "widgets/top_panel/rtc_editor.h"
@@ -19,23 +20,32 @@
 
 #define CONFIG_MENU_ROW_X       12
 #define CONFIG_MENU_ROW_WIDTH   296
-#define CONFIG_MENU_ROW_HEIGHT  30
+#define CONFIG_MENU_ROW_HEIGHT  26
 #define CONFIG_MENU_ROW_GAP     2
-#define CONFIG_MENU_ROW_Y       10
-#define CONFIG_FOOTER_Y         143
+#define CONFIG_MENU_ROW_Y       8
+#define CONFIG_FOOTER_Y         158
 #define CONFIG_FOOTER_HEIGHT    31
 
 typedef enum {
     CONFIG_PAGE_MAIN = 0,
     CONFIG_PAGE_WIFI,
+    CONFIG_PAGE_WEB_SERVER,
     CONFIG_PAGE_RTC,
     CONFIG_PAGE_TEMPERATURE,
 } config_page_t;
 
 static lv_obj_t *s_main_page;
 static lv_obj_t *s_wifi_page;
+static lv_obj_t *s_web_server_page;
 static lv_obj_t *s_rtc_page;
 static lv_obj_t *s_temperature_page;
+
+static lv_obj_t *s_web_server_ssid_label;
+static lv_obj_t *s_web_server_ip_label;
+static lv_obj_t *s_web_server_status_label;
+static lv_obj_t *s_web_server_output_label;
+static lv_obj_t *s_web_server_port_label;
+static lv_obj_t *s_web_server_note_label;
 
 static lv_obj_t *s_rtc_value_label;
 static lv_obj_t *s_wifi_value_label;
@@ -113,6 +123,7 @@ static void config_show_page(config_page_t page)
 
     lv_obj_set_hidden(s_main_page, page != CONFIG_PAGE_MAIN);
     lv_obj_set_hidden(s_wifi_page, page != CONFIG_PAGE_WIFI);
+    lv_obj_set_hidden(s_web_server_page, page != CONFIG_PAGE_WEB_SERVER);
     lv_obj_set_hidden(s_rtc_page, page != CONFIG_PAGE_RTC);
     lv_obj_set_hidden(s_temperature_page, page != CONFIG_PAGE_TEMPERATURE);
 
@@ -132,6 +143,13 @@ static void config_open_wifi_event_cb(lv_event_t *event)
 {
     if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
         config_show_page(CONFIG_PAGE_WIFI);
+    }
+}
+
+static void config_open_web_server_event_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
+        config_show_page(CONFIG_PAGE_WEB_SERVER);
     }
 }
 
@@ -404,15 +422,289 @@ static void config_create_main_page(lv_obj_t *parent)
                                  "Connect to Wi-Fi", "Not connected",
                                  config_open_wifi_event_cb, false,
                                  &s_wifi_value_label);
-    (void)config_create_menu_row(s_main_page, 2, LV_SYMBOL_CHARGE,
+    (void)config_create_menu_row(s_main_page, 2, LV_SYMBOL_GPS,
+                                 "Web server", "Backend pending",
+                                 config_open_web_server_event_cb, false,
+                                 NULL);
+    (void)config_create_menu_row(s_main_page, 3, LV_SYMBOL_CHARGE,
                                  "Temperature sensor", "DS3231",
                                  config_open_temperature_event_cb, false,
                                  &s_temperature_value_label);
-    (void)config_create_menu_row(s_main_page, 3, LV_SYMBOL_BLUETOOTH,
+    (void)config_create_menu_row(s_main_page, 4, LV_SYMBOL_BLUETOOTH,
                                  "Bluetooth", "Unavailable",
                                  NULL, true, NULL);
 
     config_create_footer(s_main_page);
+}
+
+static void config_web_server_back_event_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
+        top_panel_config_show_main();
+    }
+}
+
+static void config_update_web_server_page(void)
+{
+    if (s_web_server_page == NULL) {
+        return;
+    }
+
+    wifi_manager_status_t wifi_status = {0};
+    const esp_err_t wifi_error = wifi_manager_get_status(&wifi_status);
+    const bool wifi_connected =
+        wifi_error == ESP_OK &&
+        wifi_status.state == WIFI_MANAGER_STATE_CONNECTED;
+
+    if (wifi_error != ESP_OK) {
+        lv_label_set_text(s_web_server_ssid_label, "Wi-Fi status unavailable");
+        lv_label_set_text(s_web_server_ip_label, "IP address unavailable");
+    } else {
+        if (wifi_connected && wifi_status.ssid[0] != '\0') {
+            lv_label_set_text(s_web_server_ssid_label, wifi_status.ssid);
+        } else if (wifi_status.state == WIFI_MANAGER_STATE_CONNECTING ||
+                   wifi_status.state == WIFI_MANAGER_STATE_OBTAINING_IP) {
+            lv_label_set_text(s_web_server_ssid_label, "Connecting to Wi-Fi...");
+        } else if (wifi_status.state == WIFI_MANAGER_STATE_DISABLED) {
+            lv_label_set_text(s_web_server_ssid_label, "Wi-Fi disabled");
+        } else {
+            lv_label_set_text(s_web_server_ssid_label, "Not connected");
+        }
+
+        if (wifi_connected && wifi_status.ip_address[0] != '\0') {
+            lv_label_set_text(s_web_server_ip_label, wifi_status.ip_address);
+        } else if (wifi_status.state == WIFI_MANAGER_STATE_CONNECTING ||
+                   wifi_status.state == WIFI_MANAGER_STATE_OBTAINING_IP) {
+            lv_label_set_text(s_web_server_ip_label, "Waiting for IP address...");
+        } else {
+            lv_label_set_text(s_web_server_ip_label, "Connect Wi-Fi to obtain an IP");
+        }
+    }
+
+    web_server_status_t server_status = {0};
+    const esp_err_t server_error = web_server_get_status(&server_status);
+    const char *server_text = "STARTING...";
+    uint32_t server_color = UI_COLOR_ORANGE;
+
+    if (server_error == ESP_OK) {
+        switch (server_status.state) {
+        case WEB_SERVER_STATE_RUNNING:
+            server_text = "HTTP LISTENING";
+            server_color = 0x00C853;
+            break;
+        case WEB_SERVER_STATE_WAITING_FOR_WIFI:
+            server_text = "WAITING FOR WI-FI";
+            server_color = UI_COLOR_ORANGE;
+            break;
+        case WEB_SERVER_STATE_STOPPED:
+            server_text = "SERVER STOPPED";
+            server_color = UI_COLOR_MUTED;
+            break;
+        case WEB_SERVER_STATE_ERROR:
+            server_text = "SERVER ERROR";
+            server_color = 0xFF3333;
+            break;
+        case WEB_SERVER_STATE_DISABLED:
+        default:
+            server_text = "SERVER DISABLED";
+            server_color = UI_COLOR_MUTED;
+            break;
+        }
+
+        char port_text[8];
+        (void)snprintf(port_text, sizeof(port_text), "%u",
+                       (unsigned)server_status.port);
+        lv_label_set_text(s_web_server_port_label, port_text);
+
+        if (server_status.state == WEB_SERVER_STATE_DISABLED) {
+            lv_label_set_text(s_web_server_output_label, "GPIO 16: N/A");
+            lv_obj_set_style_text_color(s_web_server_output_label,
+                                        lv_color_hex(UI_COLOR_MUTED),
+                                        LV_PART_MAIN);
+        } else {
+            char output_text[32];
+            (void)snprintf(output_text, sizeof(output_text), "GPIO %d: %s",
+                           server_status.gpio_num,
+                           server_status.output_on ? "ON" : "OFF");
+            lv_label_set_text(s_web_server_output_label, output_text);
+            lv_obj_set_style_text_color(
+                s_web_server_output_label,
+                lv_color_hex(server_status.output_on ? 0x00C853 : UI_COLOR_MUTED),
+                LV_PART_MAIN);
+        }
+    } else {
+        lv_label_set_text(s_web_server_port_label, "--");
+        lv_label_set_text(s_web_server_output_label, "GPIO 16: --");
+        lv_obj_set_style_text_color(s_web_server_output_label,
+                                    lv_color_hex(UI_COLOR_MUTED),
+                                    LV_PART_MAIN);
+    }
+
+    lv_label_set_text(s_web_server_status_label, server_text);
+    lv_obj_set_style_text_color(s_web_server_status_label,
+                                lv_color_hex(server_color), LV_PART_MAIN);
+
+    if (server_error == ESP_OK &&
+        server_status.state == WEB_SERVER_STATE_RUNNING &&
+        server_status.ip_address[0] != '\0') {
+        char url_text[64];
+        if (server_status.port == 80) {
+            (void)snprintf(url_text, sizeof(url_text), "BROWSER: http://%s",
+                           server_status.ip_address);
+        } else {
+            (void)snprintf(url_text, sizeof(url_text), "BROWSER: http://%s:%u",
+                           server_status.ip_address, (unsigned)server_status.port);
+        }
+        lv_label_set_text(s_web_server_note_label, url_text);
+    } else if (server_error == ESP_OK &&
+               server_status.state == WEB_SERVER_STATE_WAITING_FOR_WIFI) {
+        lv_label_set_text(s_web_server_note_label,
+                          "CONNECT WI-FI — HTTP AUTO-STARTS AFTER DHCP");
+    } else if (server_error == ESP_OK &&
+               server_status.state == WEB_SERVER_STATE_STOPPED) {
+        lv_label_set_text(s_web_server_note_label,
+                          "SERVER STOPPED — RESTART VIA API");
+    } else {
+        lv_label_set_text(s_web_server_note_label,
+                          "HTTP CONTROLS ARE AVAILABLE ON THE LOCAL WI-FI");
+    }
+}
+
+static void config_create_web_server_page(lv_obj_t *parent)
+{
+    s_web_server_page = lv_obj_create(parent);
+    config_page_style(s_web_server_page);
+
+    config_create_text_button(s_web_server_page, 8, 4, 56, 24,
+                              LV_SYMBOL_LEFT " BACK",
+                              config_web_server_back_event_cb, NULL);
+
+    lv_obj_t *title = lv_label_create(s_web_server_page);
+    lv_label_set_text(title, "WEB SERVER");
+    lv_obj_set_width(title, lv_pct(100));
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
+
+    lv_obj_t *service_card = lv_obj_create(s_web_server_page);
+    lv_obj_set_size(service_card, 292, 44);
+    lv_obj_set_pos(service_card, 14, 42);
+    lv_obj_set_style_bg_color(service_card, lv_color_hex(UI_COLOR_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(service_card, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(service_card, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_border_width(service_card, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(service_card, 7, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(service_card, 6, LV_PART_MAIN);
+    lv_obj_set_scrollable(service_card, false);
+
+    lv_obj_t *service_title = lv_label_create(service_card);
+    lv_label_set_text(service_title, "SERVER STATUS");
+    lv_obj_set_style_text_font(service_title, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_color(service_title, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_align(service_title, LV_ALIGN_TOP_LEFT, 2, 0);
+
+    s_web_server_status_label = lv_label_create(service_card);
+    lv_label_set_text(s_web_server_status_label, "STARTING...");
+    lv_obj_set_style_text_font(s_web_server_status_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_web_server_status_label, lv_color_hex(UI_COLOR_ORANGE), LV_PART_MAIN);
+    lv_obj_align(s_web_server_status_label, LV_ALIGN_TOP_RIGHT, -2, 0);
+
+    lv_obj_t *service_note = lv_label_create(service_card);
+    lv_label_set_text(service_note, "AUTO-STARTS WHEN WI-FI RECEIVES AN IP");
+    lv_obj_set_style_text_font(service_note, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_color(service_note, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_align(service_note, LV_ALIGN_BOTTOM_LEFT, 2, -1);
+
+    lv_obj_t *network_card = lv_obj_create(s_web_server_page);
+    lv_obj_set_size(network_card, 292, 58);
+    lv_obj_set_pos(network_card, 14, 94);
+    lv_obj_set_style_bg_color(network_card, lv_color_hex(UI_COLOR_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(network_card, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(network_card, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_border_width(network_card, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(network_card, 7, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(network_card, 6, LV_PART_MAIN);
+    lv_obj_set_scrollable(network_card, false);
+
+    lv_obj_t *network_title = lv_label_create(network_card);
+    lv_label_set_text(network_title, "WI-FI NETWORK");
+    lv_obj_set_style_text_font(network_title, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_color(network_title, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_align(network_title, LV_ALIGN_TOP_LEFT, 2, 0);
+
+    s_web_server_ssid_label = lv_label_create(network_card);
+    lv_obj_set_width(s_web_server_ssid_label, 270);
+    lv_label_set_long_mode(s_web_server_ssid_label, LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_text(s_web_server_ssid_label, "Not connected");
+    lv_obj_set_style_text_font(s_web_server_ssid_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_web_server_ssid_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
+    lv_obj_align(s_web_server_ssid_label, LV_ALIGN_TOP_LEFT, 2, 14);
+
+    s_web_server_ip_label = lv_label_create(network_card);
+    lv_obj_set_width(s_web_server_ip_label, 270);
+    lv_label_set_long_mode(s_web_server_ip_label, LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_text(s_web_server_ip_label, "Connect Wi-Fi to obtain an IP");
+    lv_obj_set_style_text_font(s_web_server_ip_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_web_server_ip_label, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_align(s_web_server_ip_label, LV_ALIGN_BOTTOM_LEFT, 2, 0);
+
+    lv_obj_t *port_card = lv_obj_create(s_web_server_page);
+    lv_obj_set_size(port_card, 140, 34);
+    lv_obj_set_pos(port_card, 14, 160);
+    lv_obj_set_style_bg_color(port_card, lv_color_hex(UI_COLOR_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(port_card, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(port_card, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_border_width(port_card, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(port_card, 7, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(port_card, 5, LV_PART_MAIN);
+    lv_obj_set_scrollable(port_card, false);
+
+    lv_obj_t *port_title = lv_label_create(port_card);
+    lv_label_set_text(port_title, "HTTP PORT");
+    lv_obj_set_style_text_font(port_title, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_color(port_title, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_align(port_title, LV_ALIGN_TOP_LEFT, 1, 0);
+
+    s_web_server_port_label = lv_label_create(port_card);
+    lv_label_set_text(s_web_server_port_label, "80");
+    lv_obj_set_style_text_font(s_web_server_port_label, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_web_server_port_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
+    lv_obj_align(s_web_server_port_label, LV_ALIGN_RIGHT_MID, -3, 0);
+
+    lv_obj_t *control_card = lv_obj_create(s_web_server_page);
+    lv_obj_set_size(control_card, 140, 34);
+    lv_obj_set_pos(control_card, 166, 160);
+    lv_obj_set_style_bg_color(control_card, lv_color_hex(UI_COLOR_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(control_card, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(control_card, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_border_width(control_card, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(control_card, 7, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(control_card, 5, LV_PART_MAIN);
+    lv_obj_set_scrollable(control_card, false);
+
+    lv_obj_t *control_title = lv_label_create(control_card);
+    lv_label_set_text(control_title, "BOARD OUTPUT");
+    lv_obj_set_style_text_font(control_title, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_color(control_title, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_align(control_title, LV_ALIGN_TOP_LEFT, 1, 0);
+
+    s_web_server_output_label = lv_label_create(control_card);
+    lv_label_set_text(s_web_server_output_label, "GPIO 16: OFF");
+    lv_obj_set_style_text_font(s_web_server_output_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_web_server_output_label, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_align(s_web_server_output_label, LV_ALIGN_RIGHT_MID, -3, 0);
+
+    s_web_server_note_label = lv_label_create(s_web_server_page);
+    lv_label_set_text(s_web_server_note_label, "CONNECT WI-FI — HTTP AUTO-STARTS AFTER DHCP");
+    lv_obj_set_width(s_web_server_note_label, 302);
+    lv_label_set_long_mode(s_web_server_note_label, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_font(s_web_server_note_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_web_server_note_label, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_set_style_text_align(s_web_server_note_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_align(s_web_server_note_label, LV_ALIGN_BOTTOM_MID, 0, -2);
+
+    lv_obj_set_hidden(s_web_server_page, true);
 }
 
 static void config_wifi_back_event_cb(lv_event_t *event)
@@ -583,6 +875,7 @@ void top_panel_config_refresh(void)
     }
 
     config_update_temperature_page();
+    config_update_web_server_page();
 
     if (s_rtc_page != NULL &&
         !lv_obj_is_hidden(s_rtc_page)) {
@@ -607,6 +900,7 @@ void top_panel_config_create(lv_obj_t *parent,
 
     config_create_main_page(parent);
     config_create_wifi_page(parent, connect_cb);
+    config_create_web_server_page(parent);
     config_create_rtc_page(parent);
     config_create_temperature_page(parent);
 

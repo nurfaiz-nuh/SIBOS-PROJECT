@@ -25,5 +25,5 @@ endif()
 idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "include"
-    REQUIRES devices freertos esp_timer
+    REQUIRES sensors freertos esp_timer
 )

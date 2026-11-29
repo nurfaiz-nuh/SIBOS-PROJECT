@@ -1,16 +1,165 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ESP32 Energy Monitor</title>
-  <link rel="stylesheet" href="css/style.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="description" content="ESP32-S3 energy monitoring and board control dashboard.">
+  <title>Energy Monitor · Yotta</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/app.js" defer></script>
 </head>
 <body>
-  <main>
-    <h1>ESP32 Energy Monitor</h1>
-    <p>The web interface will be implemented here.</p>
-  </main>
-  <script src="js/app.js"></script>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+      <div class="brand-row">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><path d="M17.4 2.8 6.7 17.1h7.2l-.9 12.1 12.3-16.4h-7.7l-.2-10Z" fill="currentColor"/></svg>
+        </div>
+        <div class="brand-copy"><strong>YOTTA</strong><span>ENERGY MONITOR</span></div>
+        <button class="icon-button sidebar-close" id="sidebar-close" type="button" aria-label="Close navigation"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="device-switcher">
+        <span class="device-avatar"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6M9 12h6M9 16h2"/></svg></span>
+        <span class="device-copy"><strong>ESP32-S3</strong><small>BOARD CONTROLLER</small></span>
+        <span class="device-live-dot" id="device-live-dot" aria-hidden="true"></span>
+      </div>
+      <div class="nav-caption">WORKSPACE</div>
+      <nav class="primary-nav">
+        <button class="nav-link active" type="button" data-page-target="home" aria-current="page"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span><kbd>01</kbd></button>
+        <button class="nav-link" type="button" data-page-target="charging"><svg viewBox="0 0 24 24"><path d="M3 14c2-5 4-5 6 0s4 5 6 0 4-5 6 0M3 20c2-5 4-5 6 0s4 5 6 0 4-5 6 0"/></svg><span>Charging</span><kbd>02</kbd></button>
+        <button class="nav-link" type="button" data-page-target="main-battery"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="17" height="10" rx="2"/><path d="M22 10v4M7 10v4m4-4v4"/></svg><span>Main Battery</span><kbd>03</kbd></button>
+        <button class="nav-link" type="button" data-page-target="discharging"><svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 20h16"/></svg><span>Discharging</span><kbd>04</kbd></button>
+        <button class="nav-link" type="button" data-page-target="mcu-battery"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 2v5m6-5v5m-6 10v5m6-5v5M2 9h5m-5 6h5m10-6h5m-5 6h5"/></svg><span>MCU Battery</span><kbd>05</kbd></button>
+        <button class="nav-link" type="button" data-page-target="files"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></svg><span>File Lists</span><kbd>06</kbd></button>
+        <button class="nav-link" type="button" data-page-target="users"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1zM16 5.5a3 3 0 0 1 0 5.8M18 14a4 4 0 0 1 3 4v2"/></svg><span>Users</span><kbd>07</kbd></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-status"><span class="status-pulse" id="sidebar-status-dot"></span><span><strong id="sidebar-status-title">Waiting for device</strong><small id="sidebar-status-caption">Trying to reach the board</small></span></div>
+        <button class="nav-link settings-link" type="button" data-page-target="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1L13 6.4h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1-.1 2Z"/></svg><span>Settings</span></button>
+        <div class="sidebar-footnote">LOCAL DEVICE INTERFACE <span>·</span> v1.0</div>
+      </div>
+    </aside>
+    <button class="sidebar-backdrop" id="sidebar-backdrop" type="button" aria-label="Close navigation" tabindex="-1"></button>
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="topbar-heading">
+          <button class="icon-button menu-button" id="menu-button" type="button" aria-label="Open navigation" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+          <div><div class="breadcrumb"><span>WORKSPACE</span><b>/</b><strong id="breadcrumb-current">HOME</strong></div><h1 id="topbar-title">Device overview</h1></div>
+        </div>
+        <div class="topbar-actions">
+          <div class="topbar-connect" id="topbar-connect" data-state="offline"><span class="status-pulse"></span><span id="topbar-connect-text">OFFLINE</span></div>
+          <div class="topbar-time"><strong id="clock">--:--</strong><span id="date-label">LOCAL TIME</span></div>
+          <button class="icon-button theme-button" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch theme">
+            <svg class="theme-icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
+            <svg class="theme-icon-moon" viewBox="0 0 24 24"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z"/></svg>
+          </button>
+        </div>
+      </header>
+      <main class="content-area">
+        <section class="page active" data-page="home" aria-labelledby="home-heading">
+          <div class="page-intro"><div><div class="eyebrow">OVERVIEW / DASHBOARD</div><h2 id="home-heading">Your device at a glance</h2><p>Monitor your board, connectivity and output from one place.</p></div><span class="page-date" id="today-label">—</span></div>
+          <section class="welcome-banner">
+            <div class="welcome-copy"><span class="welcome-eyebrow"><i></i> ESP32-S3 CONTROL CENTER</span><h3>Powering your<br><em>energy insights.</em></h3><p>One place for device health, electrical data and board controls.</p></div>
+            <div class="welcome-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="welcome-chip"><svg viewBox="0 0 96 96"><path d="M51 8 19 49h24l-4 39 39-52H52z" fill="currentColor"/><path d="M8 30H2m92 0h-6M8 66H2m92 0h-6M30 8V2m36 92v-6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></div><span class="art-label art-label-top">LIVE DEVICE</span><span class="art-label art-label-bottom">BOARD / 01</span></div>
+            <div class="welcome-chip-label"><span class="device-live-dot"></span> LOCAL CONTROLLER</div>
+          </section>
+          <div class="section-heading"><div><span class="eyebrow">LIVE CONNECTION</span><h3>Device status</h3></div><span class="refresh-label"><i></i> AUTO REFRESH</span></div>
+          <div class="overview-grid">
+            <article class="info-card"><div class="card-topline"><span class="card-icon blue"><svg viewBox="0 0 24 24"><path d="M5 9a11 11 0 0 1 14 0M8 12a6.5 6.5 0 0 1 8 0m-5 4a2 2 0 0 1 2 0m-1 4h.01"/></svg></span><span class="card-kicker">WI-FI STATION</span><span class="state-tag" id="wifi-state-tag">OFFLINE</span></div><strong class="card-main-value" id="wifi-ssid">Not connected</strong><span class="card-description" id="wifi-ip">IP address unavailable</span><div class="card-foot"><span>NETWORK LINK</span><strong id="wifi-state-detail">Waiting for connection</strong></div></article>
+            <article class="info-card"><div class="card-topline"><span class="card-icon violet"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01m4-10h6m-6 10h6"/></svg></span><span class="card-kicker">HTTP SERVER</span><span class="state-tag" id="server-state-tag">WAITING</span></div><strong class="card-main-value" id="server-address">—</strong><span class="card-description" id="server-description">Waiting for Wi-Fi address</span><div class="card-foot"><span>LISTENING PORT</span><strong id="server-port">—</strong></div></article>
+            <article class="info-card output-summary"><div class="card-topline"><span class="card-icon green"><svg viewBox="0 0 24 24"><path d="M12 3v9m0 0 4-4m-4 4L8 8M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg></span><span class="card-kicker">BOARD OUTPUT</span><span class="state-tag" id="output-state-tag">UNKNOWN</span></div><strong class="card-main-value" id="output-state">—</strong><span class="card-description" id="output-pin">BOARD_OPTO_AND_LED · GPIO —</span><div class="card-foot"><span>OUTPUT MODE</span><strong>ACTIVE HIGH</strong></div></article>
+          </div>
+          <div class="dashboard-columns">
+            <section class="panel output-panel"><div class="panel-heading"><div><span class="eyebrow">HARDWARE CONTROL</span><h3>Opto + LED output</h3></div><span class="live-indicator" id="output-live-indicator"><i></i> DEVICE LINK</span></div>
+              <div class="output-control"><div class="output-visual" id="output-visual" data-output-state="unknown"><div class="output-visual-inner"><svg viewBox="0 0 48 48"><path d="M24 7v16m0 0 6-6m-6 6-6-6M10 27v8a4 4 0 0 0 4 4h20a4 4 0 0 0 4-4v-8"/></svg><span id="output-visual-label">UNKNOWN</span></div></div>
+                <div class="output-control-copy"><strong id="output-control-title">Output unavailable</strong><p id="output-control-description">Connect to the ESP32-S3 web server to send an output command.</p><div class="output-actions"><button class="action-button action-on" type="button" data-output="1" disabled><span class="button-dot"></span> TURN ON</button><button class="action-button action-off" type="button" data-output="0" disabled><span class="button-dot"></span> TURN OFF</button></div><p class="inline-feedback" id="output-feedback" role="status" aria-live="polite">Waiting for device API.</p></div>
+              </div><div class="panel-bottom-note"><svg viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10 3h4l7 17H3z"/></svg><span>GPIO output resets to <strong>OFF</strong> after the board reboots.</span></div>
+            </section>
+            <section class="panel component-panel"><div class="panel-heading"><div><span class="eyebrow">SYSTEM HEALTH</span><h3>Connected components</h3></div><button class="text-button" type="button" data-page-target="settings">Details <span>→</span></button></div>
+              <div class="component-list">
+                <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><path d="M5 9a11 11 0 0 1 14 0M8 12a6.5 6.5 0 0 1 8 0m-5 4a2 2 0 0 1 2 0m-1 4h.01"/></svg></span><span class="component-name"><strong>Wi-Fi STA</strong><small>Network connectivity</small></span><span class="component-state" id="component-wifi"><i></i> UNKNOWN</span></div>
+                <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/></svg></span><span class="component-name"><strong>HTTP server</strong><small>Browser interface</small></span><span class="component-state" id="component-server"><i></i> UNKNOWN</span></div>
+                <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></span><span class="component-name"><strong>DS3231 RTC</strong><small>Clock · <span data-telemetry-value="rtc.datetime">Time unavailable</span></small></span><span class="component-state state-na" data-device-status="rtc"><i></i> WAITING</span></div>
+                <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8m-8 4h5"/></svg></span><span class="component-name"><strong>INA226</strong><small>Controller rail monitor</small></span><span class="component-state state-na" data-device-status="ina226"><i></i> WAITING</span></div>
+                <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><path d="M3 14c2-5 4-5 6 0s4 5 6 0 4-5 6 0"/></svg></span><span class="component-name"><strong>PZEM-004T</strong><small>AC output monitor</small></span><span class="component-state state-na" data-device-status="pzem004t"><i></i> WAITING</span></div>
+                <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="17" height="10" rx="2"/><path d="M22 10v4M7 10v4m4-4v4"/></svg></span><span class="component-name"><strong>PZEM-017</strong><small>DC battery monitor</small></span><span class="component-state state-na" data-device-status="pzem017"><i></i> WAITING</span></div>
+                <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="8"/></svg></span><span class="component-name"><strong>ESP32-S3 die sensor</strong><small>Internal silicon temperature</small></span><span class="component-state state-na" data-device-status="mcu_temperature"><i></i> WAITING</span></div>
+                <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 8h8v8H8z"/></svg></span><span class="component-name"><strong>Storage + users</strong><small>Files and sessions</small></span><span class="component-state state-na"><i></i> NOT EXPOSED</span></div>
+              </div>
+            </section>
+          </div>
+          <section class="section-block"><div class="section-heading"><div><span class="eyebrow">ENERGY MONITORING</span><h3>Measurement overview</h3></div><span class="awaiting-tag" data-telemetry-state>WAITING FOR SNAPSHOT</span></div><div class="metric-grid">
+            <article class="metric-card"><span class="metric-label">MAIN BATTERY VOLTAGE</span><strong><span data-telemetry-value="pzem017.voltage_v">--</span> <small>V</small></strong><span class="metric-foot">PZEM-017 live snapshot</span></article>
+            <article class="metric-card"><span class="metric-label">CHARGING POWER</span><strong>-- <small>W</small></strong><span class="metric-foot">Waiting for charge telemetry</span></article>
+            <article class="metric-card"><span class="metric-label">OUTPUT POWER</span><strong><span data-telemetry-value="pzem004t.active_power_w">--</span> <small>W</small></strong><span class="metric-foot">PZEM-004T live snapshot</span></article>
+            <article class="metric-card"><span class="metric-label">MCU BATTERY</span><strong><span data-telemetry-value="ina226.bus_voltage_v">--</span> <small>V</small></strong><span class="metric-foot">INA226 bus voltage</span></article>
+            <article class="metric-card"><span class="metric-label">RTC TEMPERATURE</span><strong><span data-telemetry-value="rtc.temperature_c">--</span> <small>°C</small></strong><span class="metric-foot">DS3231 sensor</span></article>
+            <article class="metric-card"><span class="metric-label">MCU DIE TEMPERATURE</span><strong><span data-telemetry-value="mcu_temperature.temperature_c">--</span> <small>°C</small></strong><span class="metric-foot">ESP32-S3 internal sensor</span></article>
+          </div></section>
+          <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>LOCAL NETWORK CONTROL · <strong>HTTP</strong></span></footer>
+        </section>
+
+        <section class="page" data-page="charging" aria-labelledby="charging-heading" hidden>
+          <div class="page-intro"><div><div class="eyebrow">ENERGY FLOW / INPUT</div><h2 id="charging-heading">Charging</h2><p>Live electrical input and energy accumulation.</p></div><span class="source-status status-na"><i></i> SOURCE NOT EXPOSED</span></div>
+          <div class="metric-grid metric-grid-four">
+            <article class="metric-card"><span class="metric-label">VOLTAGE</span><strong>-- <small>V</small></strong><span class="metric-foot">Input voltage</span></article><article class="metric-card"><span class="metric-label">CURRENT</span><strong>-- <small>A</small></strong><span class="metric-foot">Input current</span></article><article class="metric-card"><span class="metric-label">POWER</span><strong>-- <small>W</small></strong><span class="metric-foot">Instantaneous power</span></article><article class="metric-card"><span class="metric-label">ENERGY</span><strong>-- <small>Wh</small></strong><span class="metric-foot">Accumulated energy</span></article>
+          </div>
+          <section class="panel chart-panel"><div class="panel-heading"><div><span class="eyebrow">HISTORY</span><h3>Charging power</h3><p>Power collected (W)</p></div><span class="awaiting-tag">NO SAMPLES</span></div><div class="chart-placeholder"><svg viewBox="0 0 900 250" preserveAspectRatio="none" aria-hidden="true"><path d="M0 25H900M0 75H900M0 125H900M0 175H900M0 225H900M90 0V250M270 0V250M450 0V250M630 0V250M810 0V250"/></svg><div class="chart-empty"><span class="empty-icon"><svg viewBox="0 0 24 24"><path d="M3 17 9 11l4 4 8-9M15 6h6v6"/></svg></span><strong>Waiting for telemetry</strong><small>No charging-input source is currently included in the published sensor snapshot.</small></div></div></section>
+          <div class="info-note"><span class="note-icon">i</span><span>The charging UI is ready. Live measurements are not currently published by the HTTP API.</span></div>
+          <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>CHARGING INPUT</span></footer>
+        </section>
+
+        <section class="page" data-page="main-battery" aria-labelledby="main-battery-heading" hidden>
+          <div class="page-intro"><div><div class="eyebrow">ENERGY STORAGE / BATTERY 01</div><h2 id="main-battery-heading">Main Battery</h2><p>Voltage, current, power and stored energy.</p></div><span class="source-status status-na" data-device-status="pzem017"><i></i> WAITING FOR SENSOR</span></div>
+          <div class="battery-hero panel"><div class="battery-level-visual"><div class="battery-ring"><div><strong>--<small>%</small></strong><span>STATE OF CHARGE</span></div></div></div><div class="battery-summary"><span class="eyebrow">MAIN ENERGY STORAGE</span><h3 id="main-battery-summary">Waiting for PZEM-017</h3><p>Live PZEM-017 readings are shown below. State of charge still requires a configured battery-capacity model.</p><div class="battery-meta"><span><i></i> VOLTAGE <b>-- V</b></span><span><i></i> CAPACITY <b>-- Wh</b></span></div></div></div>
+          <div class="metric-grid metric-grid-four"><article class="metric-card"><span class="metric-label">VOLTAGE</span><strong><span data-telemetry-value="pzem017.voltage_v">--</span> <small>V</small></strong><span class="metric-foot">Battery voltage</span></article><article class="metric-card"><span class="metric-label">CURRENT</span><strong><span data-telemetry-value="pzem017.current_a">--</span> <small>A</small></strong><span class="metric-foot">Battery current</span></article><article class="metric-card"><span class="metric-label">POWER</span><strong><span data-telemetry-value="pzem017.power_w">--</span> <small>W</small></strong><span class="metric-foot">Battery power</span></article><article class="metric-card"><span class="metric-label">ENERGY</span><strong><span data-telemetry-value="pzem017.energy_wh">--</span> <small>Wh</small></strong><span class="metric-foot">Stored energy</span></article></div>
+          <section class="panel chart-panel"><div class="panel-heading"><div><span class="eyebrow">FORECAST</span><h3>Battery prediction</h3><p>State of charge (%)</p></div><span class="awaiting-tag">NO SAMPLES</span></div><div class="chart-placeholder"><svg viewBox="0 0 900 250" preserveAspectRatio="none" aria-hidden="true"><path d="M0 25H900M0 75H900M0 125H900M0 175H900M0 225H900M90 0V250M270 0V250M450 0V250M630 0V250M810 0V250"/></svg><div class="chart-empty"><span class="empty-icon"><svg viewBox="0 0 24 24"><path d="M3 17 9 11l4 4 8-9"/></svg></span><strong>No battery history yet</strong><small>The endpoint provides live samples; retained history and a capacity model are not implemented yet.</small></div></div></section>
+          <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>MAIN BATTERY · PZEM-017</span></footer>
+        </section>
+
+        <section class="page" data-page="discharging" aria-labelledby="discharging-heading" hidden>
+          <div class="page-intro"><div><div class="eyebrow">ENERGY FLOW / OUTPUT</div><h2 id="discharging-heading">Discharging</h2><p>Output electrical characteristics and connected load.</p></div><span class="source-status status-na" data-device-status="pzem004t"><i></i> WAITING FOR SENSOR</span></div>
+          <div class="metric-grid metric-grid-three"><article class="metric-card"><span class="metric-label">VOLTAGE</span><strong><span data-telemetry-value="pzem004t.voltage_v">--</span> <small>V</small></strong><span class="metric-foot">Output voltage</span></article><article class="metric-card"><span class="metric-label">CURRENT</span><strong><span data-telemetry-value="pzem004t.current_a">--</span> <small>A</small></strong><span class="metric-foot">Load current</span></article><article class="metric-card"><span class="metric-label">POWER</span><strong><span data-telemetry-value="pzem004t.active_power_w">--</span> <small>W</small></strong><span class="metric-foot">Active power</span></article><article class="metric-card"><span class="metric-label">FREQUENCY</span><strong><span data-telemetry-value="pzem004t.frequency_hz">--</span> <small>Hz</small></strong><span class="metric-foot">Line frequency</span></article><article class="metric-card"><span class="metric-label">POWER FACTOR</span><strong><span data-telemetry-value="pzem004t.power_factor">--</span> <small>PF</small></strong><span class="metric-foot">Load power factor</span></article><article class="metric-card"><span class="metric-label">ENERGY</span><strong><span data-telemetry-value="pzem004t.energy_wh">--</span> <small>Wh</small></strong><span class="metric-foot">Delivered energy</span></article></div>
+          <section class="panel chart-panel"><div class="panel-heading"><div><span class="eyebrow">HISTORY</span><h3>Discharging power</h3><p>Power delivered (W)</p></div><span class="awaiting-tag">NO SAMPLES</span></div><div class="chart-placeholder"><svg viewBox="0 0 900 250" preserveAspectRatio="none" aria-hidden="true"><path d="M0 25H900M0 75H900M0 125H900M0 175H900M0 225H900M90 0V250M270 0V250M450 0V250M630 0V250M810 0V250"/></svg><div class="chart-empty"><span class="empty-icon"><svg viewBox="0 0 24 24"><path d="M3 17 9 11l4 4 8-9"/></svg></span><strong>Waiting for load data</strong><small>Live PZEM-004T values are shown above; retained power history is not implemented yet.</small></div></div></section>
+          <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>OUTPUT LOAD · PZEM-004T</span></footer>
+        </section>
+
+        <section class="page" data-page="mcu-battery" aria-labelledby="mcu-battery-heading" hidden>
+          <div class="page-intro"><div><div class="eyebrow">CONTROLLER / AUXILIARY POWER</div><h2 id="mcu-battery-heading">MCU Battery</h2><p>Monitor the controller supply and auxiliary battery.</p></div><span class="source-status status-na" data-device-status="ina226"><i></i> WAITING FOR SENSOR</span></div>
+          <div class="battery-hero panel mcu-hero"><div class="mcu-chip-art"><svg viewBox="0 0 120 120"><rect x="25" y="25" width="70" height="70" rx="12"/><rect x="39" y="39" width="42" height="42" rx="6"/><path d="M45 51h30M45 60h30M45 69h18M42 8v17m36-17v17M42 95v17m36-17v17M8 42h17m-17 36h17m70-36h17m-17 36h17"/></svg></div><div class="battery-summary"><span class="eyebrow">ESP32-S3 POWER RAIL</span><h3>Live supply measurements</h3><p>Live INA226 measurements are read from the shared Core 0 sensor snapshot.</p><div class="battery-meta"><span><i></i> MONITOR <b>INA226</b></span><span><i></i> DIE TEMP <b><span data-telemetry-value="mcu_temperature.temperature_c">--</span> °C</b></span></div></div></div>
+          <div class="metric-grid metric-grid-four"><article class="metric-card"><span class="metric-label">VOLTAGE</span><strong><span data-telemetry-value="ina226.bus_voltage_v">--</span> <small>V</small></strong><span class="metric-foot">Supply voltage</span></article><article class="metric-card"><span class="metric-label">CURRENT</span><strong><span data-telemetry-value="ina226.current_a">--</span> <small>A</small></strong><span class="metric-foot">Rail current</span></article><article class="metric-card"><span class="metric-label">POWER</span><strong><span data-telemetry-value="ina226.power_w">--</span> <small>W</small></strong><span class="metric-foot">Supply power</span></article><article class="metric-card"><span class="metric-label">SHUNT VOLTAGE</span><strong><span data-telemetry-value="ina226.shunt_voltage_v" data-telemetry-scale="1000">--</span> <small>mV</small></strong><span class="metric-foot">INA226 shunt voltage</span></article></div>
+          <section class="panel chart-panel"><div class="panel-heading"><div><span class="eyebrow">FORECAST</span><h3>MCU supply trend</h3><p>Supply history and forecast</p></div><span class="awaiting-tag">NO SAMPLES</span></div><div class="chart-placeholder"><svg viewBox="0 0 900 250" preserveAspectRatio="none" aria-hidden="true"><path d="M0 25H900M0 75H900M0 125H900M0 175H900M0 225H900M90 0V250M270 0V250M450 0V250M630 0V250M810 0V250"/></svg><div class="chart-empty"><span class="empty-icon"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg></span><strong>Waiting for INA226 data</strong><small>Live INA226 readings are shown above; retained trend history is not implemented yet.</small></div></div></section>
+          <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>MCU BATTERY · INA226</span></footer>
+        </section>
+
+        <section class="page" data-page="files" aria-labelledby="files-heading" hidden>
+          <div class="page-intro"><div><div class="eyebrow">STORAGE / BROWSER</div><h2 id="files-heading">File Lists</h2><p>Browse files and directories available on the board.</p></div><span class="source-status status-na"><i></i> STORAGE API PENDING</span></div>
+          <section class="panel storage-summary"><div class="storage-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><div><span class="eyebrow">SD CARD STORAGE</span><h3>Storage listing not connected</h3><p>The firmware file manager is not currently exposed through HTTP.</p></div><div class="storage-indicator"><i></i> NOT EXPOSED</div></section>
+          <section class="panel file-browser"><div class="file-toolbar"><div class="file-path"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>/</span><b>root</b></div><span class="muted-label">0 ITEMS</span></div><div class="file-table-head"><span>NAME</span><span>TYPE</span><span>SIZE</span></div><div class="file-empty"><div class="empty-file-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><strong>No directory data available</strong><p>Connect an SD-card listing endpoint to populate this browser.</p></div></section>
+          <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>SD CARD · FILE MANAGER</span></footer>
+        </section>
+
+        <section class="page" data-page="users" aria-labelledby="users-heading" hidden>
+          <div class="page-intro"><div><div class="eyebrow">ACCESS / SESSIONS</div><h2 id="users-heading">Logged In Users</h2><p>Review authenticated accounts and active sessions.</p></div><span class="source-status status-na"><i></i> AUTH NOT IMPLEMENTED</span></div>
+          <section class="panel users-summary"><div class="users-avatar-stack"><span>U</span><span>+</span><span>+</span></div><div><span class="eyebrow">SESSION MANAGEMENT</span><h3>No user sessions registered</h3><p>The current web interface has no authentication or user-session service.</p></div><span class="state-tag state-tag-muted">NOT CONFIGURED</span></section>
+          <section class="panel users-table"><div class="panel-heading"><div><span class="eyebrow">ACCOUNT DIRECTORY</span><h3>Users and sessions</h3></div><span class="muted-label">0 ACTIVE</span></div><div class="user-table-head"><span>USER</span><span>ROLE</span><span>SESSION</span></div><div class="file-empty"><div class="empty-file-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1zM16 5.5a3 3 0 0 1 0 5.8M18 14a4 4 0 0 1 3 4v2"/></svg></div><strong>Authentication is not enabled</strong><p>User accounts and session controls will appear when an authentication backend is implemented.</p></div></section>
+          <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>ACCESS CONTROL</span></footer>
+        </section>
+
+        <section class="page" data-page="settings" aria-labelledby="settings-heading" hidden>
+          <div class="page-intro"><div><div class="eyebrow">PREFERENCES / DEVICE</div><h2 id="settings-heading">Settings</h2><p>Interface preferences and current device connection details.</p></div><span class="source-status status-na" id="settings-link-state"><i></i> CHECKING LINK</span></div>
+          <div class="settings-grid">
+            <section class="panel settings-card"><div class="panel-heading"><div><span class="eyebrow">APPEARANCE</span><h3>Interface theme</h3></div><span class="card-icon violet"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2"/></svg></span></div><p>Choose a palette for this browser. Your selection is stored locally on this device.</p><div class="theme-options"><button type="button" class="theme-choice active" data-theme-choice="dark"><span class="theme-swatch swatch-dark"></span><strong>Dark</strong><small>Deep navy</small><i></i></button><button type="button" class="theme-choice" data-theme-choice="light"><span class="theme-swatch swatch-light"></span><strong>Light</strong><small>Soft neutral</small><i></i></button></div></section>
+            <section class="panel settings-card"><div class="panel-heading"><div><span class="eyebrow">NETWORK</span><h3>Wi-Fi station</h3></div><span class="card-icon blue"><svg viewBox="0 0 24 24"><path d="M5 9a11 11 0 0 1 14 0M8 12a6.5 6.5 0 0 1 8 0m-5 4a2 2 0 0 1 2 0m-1 4h.01"/></svg></span></div><div class="detail-list"><div><span>Connection</span><strong id="settings-wifi-state">Unknown</strong></div><div><span>Network name</span><strong id="settings-ssid">—</strong></div><div><span>IPv4 address</span><strong id="settings-ip">—</strong></div></div><p class="settings-hint">Manage Wi-Fi credentials from the device's existing display configuration panel.</p></section>
+            <section class="panel settings-card"><div class="panel-heading"><div><span class="eyebrow">WEB SERVICE</span><h3>HTTP server</h3></div><span class="card-icon green"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg></span></div><div class="detail-list"><div><span>Server status</span><strong id="settings-server-state">Unknown</strong></div><div><span>Listen port</span><strong id="settings-port">—</strong></div><div><span>Board output</span><strong id="settings-output">—</strong></div><div><span>GPIO</span><strong id="settings-gpio">—</strong></div></div></section>
+            <section class="panel settings-card security-card"><div class="panel-heading"><div><span class="eyebrow">SECURITY</span><h3>Local network access</h3></div><span class="card-icon orange"><svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10V6z"/><path d="M12 8v4m0 4h.01"/></svg></span></div><p>This prototype uses unauthenticated HTTP. Anyone on the same reachable network can view this page and change the GPIO output.</p><div class="security-warning"><strong>Trusted LAN only</strong><span>Do not expose or port-forward the device's HTTP port to the public internet.</span></div></section>
+          </div>
+          <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>INTERFACE SETTINGS</span></footer>
+        </section>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      </main>
+    </div>
+  </div>
 </body>
 </html>

@@ -1,0 +1,21 @@
+menu "Local HTTP web server"
+
+    config WEB_SERVER_ENABLE
+        bool "Enable the local HTTP control server"
+        depends on WIFI_MANAGER_ENABLE
+        default y
+        help
+            Start a small HTTP server after the Wi-Fi station receives an IP
+            address. The page exposes a local control for BOARD_OPTO_AND_LED.
+            This prototype has no authentication or TLS and is intended only
+            for use on a trusted local network.
+
+    config WEB_SERVER_PORT
+        int "HTTP server port"
+        depends on WEB_SERVER_ENABLE
+        range 1 65535
+        default 80
+        help
+            TCP port used by the local HTTP control server.
+
+endmenu

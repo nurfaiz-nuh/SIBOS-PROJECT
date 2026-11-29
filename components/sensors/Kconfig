@@ -1,4 +1,4 @@
-menu "Board device drivers"
+menu "Board sensors and peripherals"
 
     config DEVICES_ENABLE
         bool "Enable physical device monitoring"

@@ -1,4 +1,4 @@
-# Board device drivers
+# Board Sensors and Peripheral Drivers
 
 ESP-IDF 6.1 component for the board's INA226, DS3231, SPI3 SD card, PZEM-004T
 (V3.0 TTL) and PZEM-017 (RS485). All board GPIO assignments are read from
