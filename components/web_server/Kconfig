@@ -5,10 +5,11 @@ menu "Local HTTP web server"
         depends on WIFI_MANAGER_ENABLE
         default y
         help
-            Start a small HTTP server after the Wi-Fi station receives an IP
-            address. The page exposes a local control for BOARD_OPTO_AND_LED.
-            This prototype has no authentication or TLS and is intended only
-            for use on a trusted local network.
+            Start a plain HTTP web server after the Wi-Fi station receives
+            an IPv4 address. The dashboard requires an administrator login,
+            but HTTP does not encrypt credentials, cookies or device traffic.
+            Use only on a trusted local network. HTTPS support is retained
+            as a future development path.
 
     config WEB_SERVER_PORT
         int "HTTP server port"
@@ -16,6 +17,7 @@ menu "Local HTTP web server"
         range 1 65535
         default 80
         help
-            TCP port used by the local HTTP control server.
+            TCP port used by the local HTTP control server. The default is
+            port 80; open the dashboard using http://<device-ip>/.
 
 endmenu

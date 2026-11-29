@@ -1,4 +1,5 @@
 #include "web_server.h"
+#include "web_auth.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -152,7 +153,7 @@ static esp_err_t send_embedded_asset(httpd_req_t *request,
     httpd_resp_set_hdr(request, "Content-Security-Policy",
                        "default-src 'self'; style-src 'self'; script-src 'self'; "
                        "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
-                       "base-uri 'self'; frame-ancestors 'none'");
+                       "base-uri 'self'; form-action 'self'; frame-ancestors 'none'");
     return httpd_resp_send(request, (const char *)start,
                            (ssize_t)asset_length);
 }
@@ -226,6 +227,10 @@ static void json_escape_string(const char *input, char *output, size_t output_si
 
 static esp_err_t status_get_handler(httpd_req_t *request)
 {
+    if (web_auth_require_session(request) != ESP_OK) {
+        return ESP_OK;
+    }
+
     web_server_status_t server_status = {0};
     wifi_manager_status_t wifi_status = {0};
     (void)web_server_get_status(&server_status);
@@ -287,6 +292,10 @@ static void json_format_u32(char *buffer, size_t size,
 
 static esp_err_t telemetry_get_handler(httpd_req_t *request)
 {
+    if (web_auth_require_session(request) != ESP_OK) {
+        return ESP_OK;
+    }
+
     device_data_snapshot_t snapshot = {0};
     const esp_err_t error = device_data_get_snapshot(&snapshot, pdMS_TO_TICKS(20));
     if (error == ESP_ERR_NOT_FOUND) {
@@ -474,6 +483,10 @@ static bool sd_relative_path_is_safe(const char *path)
 
 static esp_err_t files_get_handler(httpd_req_t *request)
 {
+    if (web_auth_require_session(request) != ESP_OK) {
+        return ESP_OK;
+    }
+
 #if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
     if (!sd_card_is_mounted()) {
         httpd_resp_set_type(request, "application/json");
@@ -619,6 +632,13 @@ static esp_err_t files_get_handler(httpd_req_t *request)
 
 static esp_err_t output_post_handler(httpd_req_t *request)
 {
+    if (web_auth_require_session(request) != ESP_OK) {
+        return ESP_OK;
+    }
+    if (!web_auth_origin_is_same_site(request)) {
+        return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN,
+                                   "Same-origin HTTP request required.");
+    }
     if (request->content_len != 1) {
         return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
                                    "Send one ASCII character: 1 or 0.");
@@ -651,12 +671,14 @@ static esp_err_t http_server_start(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = CONFIG_WEB_SERVER_PORT;
     config.stack_size = 6144;
-    config.max_uri_handlers = 7;
+    config.max_uri_handlers = 12;
     config.lru_purge_enable = true;
 
     httpd_handle_t server = NULL;
     esp_err_t error = httpd_start(&server, &config);
     if (error != ESP_OK) {
+        ESP_LOGE(TAG, "HTTP listener could not start: %s",
+                 esp_err_to_name(error));
         return error;
     }
 
@@ -676,6 +698,30 @@ static esp_err_t http_server_start(void)
         .uri = "/js/app.js",
         .method = HTTP_GET,
         .handler = javascript_get_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t auth_status_uri = {
+        .uri = "/api/auth/status",
+        .method = HTTP_GET,
+        .handler = web_auth_status_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t auth_setup_uri = {
+        .uri = "/api/auth/setup",
+        .method = HTTP_POST,
+        .handler = web_auth_setup_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t auth_login_uri = {
+        .uri = "/api/auth/login",
+        .method = HTTP_POST,
+        .handler = web_auth_login_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t auth_logout_uri = {
+        .uri = "/api/auth/logout",
+        .method = HTTP_POST,
+        .handler = web_auth_logout_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t status_uri = {
@@ -704,24 +750,16 @@ static esp_err_t http_server_start(void)
     };
 
     error = httpd_register_uri_handler(server, &index_uri);
-    if (error == ESP_OK) {
-        error = httpd_register_uri_handler(server, &stylesheet_uri);
-    }
-    if (error == ESP_OK) {
-        error = httpd_register_uri_handler(server, &javascript_uri);
-    }
-    if (error == ESP_OK) {
-        error = httpd_register_uri_handler(server, &status_uri);
-    }
-    if (error == ESP_OK) {
-        error = httpd_register_uri_handler(server, &telemetry_uri);
-    }
-    if (error == ESP_OK) {
-        error = httpd_register_uri_handler(server, &files_uri);
-    }
-    if (error == ESP_OK) {
-        error = httpd_register_uri_handler(server, &output_uri);
-    }
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &stylesheet_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &javascript_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_status_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_setup_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_login_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_logout_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &status_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &output_uri);
 
     if (error != ESP_OK) {
         (void)httpd_stop(server);
@@ -849,6 +887,19 @@ esp_err_t web_server_init(void)
         status_set(WEB_SERVER_STATE_ERROR, ESP_ERR_NO_MEM, NULL);
         return ESP_ERR_NO_MEM;
     }
+
+    error = web_auth_init();
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "Authentication storage initialization failed: %s",
+                 esp_err_to_name(error));
+        vSemaphoreDelete(s_output_mutex);
+        s_output_mutex = NULL;
+        status_set(WEB_SERVER_STATE_ERROR, error, NULL);
+        return error;
+    }
+
+    ESP_LOGI(TAG, "Administrator account %s",
+             web_auth_is_configured() ? "is configured" : "requires first-time setup");
 
     portENTER_CRITICAL(&s_status_lock);
     s_status.output_on = false;

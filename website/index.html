@@ -6,11 +6,38 @@
   <meta name="theme-color" content="#0b1220">
   <meta name="description" content="ESP32-S3 energy monitoring and board control dashboard.">
   <title>Energy Monitor · Yotta</title>
-  <link rel="stylesheet" href="/css/style.css?v=20261129-2">
-  <script src="/js/app.js?v=20261129-2" defer></script>
+  <link rel="stylesheet" href="/css/style.css?v=20261130-http1">
+  <script src="/js/app.js?v=20261130-http1" defer></script>
 </head>
 <body>
-  <div class="app-shell">
+  <section class="auth-gate" id="auth-gate" aria-labelledby="auth-title">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="auth-brand-mark" aria-hidden="true">Y</span>
+        <span><strong>YOTTA</strong><small>ENERGY MONITOR</small></span>
+      </div>
+      <div class="eyebrow" id="auth-eyebrow">DEVICE ACCESS</div>
+      <h1 id="auth-title">Sign in to your device</h1>
+      <p class="auth-intro" id="auth-description">Use your administrator account to access telemetry and board controls.</p>
+      <form id="auth-form" autocomplete="on">
+        <label for="auth-username">Username</label>
+        <input id="auth-username" name="username" type="text" minlength="3" maxlength="32"
+          pattern="[A-Za-z0-9_.-]+" autocomplete="username" required>
+        <label for="auth-password">Password</label>
+        <input id="auth-password" name="password" type="password" minlength="12" maxlength="128"
+          autocomplete="current-password" required>
+        <div class="auth-confirm-wrap" id="auth-confirm-wrap" hidden>
+          <label for="auth-confirm">Confirm password</label>
+          <input id="auth-confirm" name="confirm" type="password" minlength="12" maxlength="128"
+            autocomplete="new-password">
+        </div>
+        <p class="auth-feedback" id="auth-feedback" role="status" aria-live="polite"></p>
+        <button class="auth-submit" id="auth-submit" type="submit">Sign in</button>
+      </form>
+      <p class="auth-security-note"><span></span> Administrator login · HTTP traffic is not encrypted</p>
+    </div>
+  </section>
+  <div class="app-shell" id="app-shell" hidden>
     <aside class="sidebar" id="sidebar" aria-label="Main navigation">
       <div class="brand-row">
         <div class="brand-mark" aria-hidden="true">
@@ -50,6 +77,8 @@
         <div class="topbar-actions">
           <div class="topbar-connect" id="topbar-connect" data-state="offline"><span class="status-pulse"></span><span id="topbar-connect-text">OFFLINE</span></div>
           <div class="topbar-time"><strong id="clock">--:--</strong><span id="date-label">LOCAL TIME</span></div>
+          <span class="auth-user-chip" id="auth-user-chip" hidden><span>USER</span><strong id="auth-user-name">admin</strong></span>
+          <button class="icon-button logout-button" id="logout-button" type="button" aria-label="Sign out" title="Sign out" hidden><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3m9-9h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-6"/></svg></button>
           <button class="icon-button theme-button" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch theme">
             <svg class="theme-icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
             <svg class="theme-icon-moon" viewBox="0 0 24 24"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2Z"/></svg>
@@ -142,9 +171,10 @@
         </section>
 
         <section class="page" data-page="users" aria-labelledby="users-heading" hidden>
-          <div class="page-intro"><div><div class="eyebrow">ACCESS / SESSIONS</div><h2 id="users-heading">Logged In Users</h2><p>Review the authentication service status and access-control boundary.</p></div><span class="source-status status-na"><i></i> AUTH NOT IMPLEMENTED</span></div>
-          <section class="panel users-summary"><div class="users-avatar-stack"><span>U</span><span>+</span><span>+</span></div><div><span class="eyebrow">SESSION MANAGEMENT</span><h3>No user sessions registered</h3><p>No authentication provider or user-session store is connected to this firmware.</p></div><span class="state-tag state-tag-muted">NOT CONFIGURED</span></section>
-          <section class="panel users-table"><div class="panel-heading"><div><span class="eyebrow">ACCOUNT DIRECTORY</span><h3>Users and sessions</h3></div><span class="muted-label">0 ACTIVE</span></div><div class="user-table-head"><span>USER</span><span>ROLE</span><span>SESSION</span></div><div class="file-empty"><div class="empty-file-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1zM16 5.5a3 3 0 0 1 0 5.8M18 14a4 4 0 0 1 3 4v2"/></svg></div><strong>Authentication service unavailable</strong><p>This interface currently uses unauthenticated local HTTP. No user accounts or sessions can be listed or managed.</p></div></section>
+          <div class="page-intro"><div><div class="eyebrow">ACCESS / SESSIONS</div><h2 id="users-heading">Logged In Users</h2><p>Review the authentication service status and access-control boundary.</p></div><span class="source-status status-na"><i></i> LOCAL AUTHENTICATION</span></div>
+          <section class="panel users-summary"><div class="users-avatar-stack"><span>A</span></div><div><span class="eyebrow">ADMINISTRATOR ACCOUNT</span><h3 id="users-account-name">Signed in</h3><p>The local administrator account controls access to device telemetry, storage listing and GPIO output.</p></div><span class="state-tag online">AUTHENTICATED</span></section>
+          <section class="panel users-table"><div class="panel-heading"><div><span class="eyebrow">ACCOUNT SECURITY</span><h3>Current session</h3></div><span class="muted-label">HTTP</span></div><div class="auth-account-details"><div><span>Account</span><strong id="users-account-detail">—</strong></div><div><span>Role</span><strong>Administrator</strong></div><div><span>Session</span><strong>HttpOnly session cookie · 8-hour sliding expiry</strong></div><div><span>Credential storage</span><strong>Salted PBKDF2-SHA256 verifier in NVS</strong></div></div><div class="account-actions"><button class="action-button action-off" id="users-logout-button" type="button">SIGN OUT</button></div></section>
+          <div class="info-note"><span class="note-icon">i</span><span>This first authentication version supports one local administrator account. Multiple users, roles and account recovery are not yet implemented. A factory reset or explicit NVS credential reset is required to repeat first-time setup.</span></div>
           <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>ACCESS CONTROL</span></footer>
         </section>
 
@@ -153,8 +183,8 @@
           <div class="settings-grid">
             <section class="panel settings-card"><div class="panel-heading"><div><span class="eyebrow">APPEARANCE</span><h3>Interface theme</h3></div><span class="card-icon violet"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2"/></svg></span></div><p>Choose a palette for this browser. Your selection is stored locally on this device.</p><div class="theme-options"><button type="button" class="theme-choice active" data-theme-choice="dark"><span class="theme-swatch swatch-dark"></span><strong>Dark</strong><small>Deep navy</small><i></i></button><button type="button" class="theme-choice" data-theme-choice="light"><span class="theme-swatch swatch-light"></span><strong>Light</strong><small>Soft neutral</small><i></i></button></div></section>
             <section class="panel settings-card"><div class="panel-heading"><div><span class="eyebrow">NETWORK</span><h3>Wi-Fi station</h3></div><span class="card-icon blue"><svg viewBox="0 0 24 24"><path d="M5 9a11 11 0 0 1 14 0M8 12a6.5 6.5 0 0 1 8 0m-5 4a2 2 0 0 1 2 0m-1 4h.01"/></svg></span></div><div class="detail-list"><div><span>Connection</span><strong id="settings-wifi-state">Unknown</strong></div><div><span>Network name</span><strong id="settings-ssid">—</strong></div><div><span>IPv4 address</span><strong id="settings-ip">—</strong></div></div><p class="settings-hint">Manage Wi-Fi credentials from the device's existing display configuration panel.</p></section>
-            <section class="panel settings-card"><div class="panel-heading"><div><span class="eyebrow">WEB SERVICE</span><h3>HTTP server</h3></div><span class="card-icon green"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg></span></div><div class="detail-list"><div><span>Server status</span><strong id="settings-server-state">Unknown</strong></div><div><span>Listen port</span><strong id="settings-port">—</strong></div><div><span>Board output</span><strong id="settings-output">—</strong></div><div><span>GPIO</span><strong id="settings-gpio">—</strong></div></div></section>
-            <section class="panel settings-card security-card"><div class="panel-heading"><div><span class="eyebrow">SECURITY</span><h3>Local network access</h3></div><span class="card-icon orange"><svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10V6z"/><path d="M12 8v4m0 4h.01"/></svg></span></div><p>This prototype uses unauthenticated HTTP. Anyone on the same reachable network can view this page and change the GPIO output.</p><div class="security-warning"><strong>Trusted LAN only</strong><span>Do not expose or port-forward the device's HTTP port to the public internet.</span></div></section>
+            <section class="panel settings-card"><div class="panel-heading"><div><span class="eyebrow">LOCAL WEB SERVICE</span><h3>HTTP server</h3></div><span class="card-icon green"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg></span></div><div class="detail-list"><div><span>Server status</span><strong id="settings-server-state">Unknown</strong></div><div><span>Listen port</span><strong id="settings-port">—</strong></div><div><span>Board output</span><strong id="settings-output">—</strong></div><div><span>GPIO</span><strong id="settings-gpio">—</strong></div></div></section>
+            <section class="panel settings-card security-card"><div class="panel-heading"><div><span class="eyebrow">SECURITY</span><h3>Local network access</h3></div><span class="card-icon orange"><svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10V6z"/><path d="M12 8v4m0 4h.01"/></svg></span></div><p>Device APIs require an authenticated administrator session. This HTTP connection does not encrypt passwords, session cookies, sensor data or control requests.</p><div class="security-warning"><strong>Trusted LAN only</strong><span>Use this prototype only on a trusted local network. Do not use public Wi-Fi or expose this HTTP service to the internet. HTTPS is planned for a future domain-based version.</span></div></section>
           </div>
           <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>INTERFACE SETTINGS</span></footer>
         </section>

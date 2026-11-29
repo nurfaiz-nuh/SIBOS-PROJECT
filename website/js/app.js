@@ -5,6 +5,7 @@
     telemetry: null, telemetryPending: false,
     filesPending: false, files: null, filesPath: "/",
     activePage: "home", toastTimer: null,
+    auth: { configured: false, authenticated: false, username: "", setupMode: false, busy: false },
     lastHistorySequence: null,
     history: {
       "pzem017.voltage_v": [],
@@ -99,7 +100,11 @@
       cache:"no-store",credentials:"same-origin",...options,
       headers:{Accept:"application/json",...(options.headers||{})}
     });
-    if (!response.ok) throw new Error("HTTP " + response.status);
+    if (!response.ok) {
+      const error = new Error("HTTP " + response.status);
+      error.status = response.status;
+      throw error;
+    }
     return response.json();
   }
 
@@ -208,11 +213,16 @@
   }
 
   async function refreshStatus() {
+    if (!state.auth.authenticated) return;
     try {
       const data = await requestJson("/api/status");
       if (!data || typeof data !== "object" || typeof data.output !== "boolean") throw new Error("Invalid device status response");
       updateConnection(data);
-    } catch (_) {
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
       if (state.apiAvailable) showToast("Lost connection to the device.");
       setConnectionUnavailable();
     }
@@ -482,7 +492,7 @@
   }
 
   async function refreshFiles() {
-    if (state.filesPending) return;
+    if (!state.auth.authenticated || state.filesPending) return;
     state.filesPending = true;
     const button = $("#file-refresh");
     if (button) button.disabled = true;
@@ -491,7 +501,11 @@
       const relativePath = state.filesPath === "/" ? "" : state.filesPath.slice(1);
       const data = await requestJson("/api/files?path=" + encodeURIComponent(relativePath));
       renderFiles(data);
-    } catch (_) {
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
       renderFiles({ available: false, reason: "error" });
     } finally {
       state.filesPending = false;
@@ -500,12 +514,16 @@
   }
 
   async function refreshTelemetry() {
-    if (state.telemetryPending) return;
+    if (!state.auth.authenticated || state.telemetryPending) return;
     state.telemetryPending = true;
     try {
       const data = await requestJson("/api/telemetry");
       updateTelemetry(data);
-    } catch (_) {
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
       setTelemetryUnavailable("TELEMETRY API UNAVAILABLE");
     } finally {
       state.telemetryPending = false;
@@ -523,12 +541,20 @@
         method:"POST",cache:"no-store",credentials:"same-origin",
         headers:{"Content-Type":"text/plain","Accept":"application/json"},body:String(value)
       });
-      if (!response.ok) throw new Error("Command rejected (HTTP " + response.status + ")");
+      if (!response.ok) {
+        const error = new Error("Command rejected (HTTP " + response.status + ")");
+        error.status = response.status;
+        throw error;
+      }
       const data = await response.json();
       updateConnection(data);
       $("#output-feedback").textContent = value === "1" ? "GPIO output switched ON." : "GPIO output switched OFF.";
       showToast(value === "1" ? "Board output enabled." : "Board output disabled.");
     } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
       $("#output-feedback").textContent = error.message || "Could not update the board output.";
       showToast("Output command failed. Check the connection.");
     } finally {
@@ -537,7 +563,141 @@
     }
   }
 
+  function showAuthGate(configured, message = "") {
+    state.auth.configured = configured === true;
+    state.auth.authenticated = false;
+    state.auth.username = "";
+    state.auth.setupMode = !state.auth.configured;
+    state.apiAvailable = false;
+    state.status = null;
+    $("#app-shell").hidden = true;
+    $("#auth-gate").hidden = false;
+    $("#auth-eyebrow").textContent = state.auth.setupMode ? "FIRST-TIME SETUP" : "DEVICE ACCESS";
+    $("#auth-title").textContent = state.auth.setupMode ? "Create administrator account" : "Sign in to your device";
+    $("#auth-description").textContent = state.auth.setupMode
+      ? "Create the one local administrator account. This account controls telemetry, storage and GPIO."
+      : "Use your administrator account to access the device dashboard.";
+    $("#auth-confirm-wrap").hidden = !state.auth.setupMode;
+    $("#auth-confirm").required = state.auth.setupMode;
+    $("#auth-password").setAttribute("autocomplete", state.auth.setupMode ? "new-password" : "current-password");
+    $("#auth-submit").textContent = state.auth.setupMode ? "CREATE ACCOUNT" : "SIGN IN";
+    $("#auth-feedback").textContent = message;
+    $("#auth-user-chip").hidden = true;
+    $("#logout-button").hidden = true;
+  }
+
+  function showAuthenticatedApp(username) {
+    state.auth.configured = true;
+    state.auth.authenticated = true;
+    state.auth.setupMode = false;
+    state.auth.username = username || "admin";
+    $("#auth-gate").hidden = true;
+    $("#app-shell").hidden = false;
+    $("#auth-user-name").textContent = state.auth.username;
+    $("#auth-user-chip").hidden = false;
+    $("#logout-button").hidden = false;
+    $("#users-account-name").textContent = state.auth.username;
+    $("#users-account-detail").textContent = state.auth.username;
+    showPage(pageMeta[window.location.hash.slice(1)] ? window.location.hash.slice(1) : "home");
+    setConnectionUnavailable();
+    refreshStatus();
+    refreshTelemetry();
+  }
+
+  async function loadAuthStatus() {
+    try {
+      const auth = await requestJson("/api/auth/status");
+      state.auth.configured = auth.configured === true;
+      if (auth.authenticated === true) {
+        showAuthenticatedApp(auth.username);
+      } else {
+        showAuthGate(state.auth.configured);
+      }
+    } catch (_) {
+      showAuthGate(true, "Could not reach the authentication service. Check the HTTP connection and reload.");
+    }
+  }
+
+  async function submitAuthentication(event) {
+    event.preventDefault();
+    if (state.auth.busy) return;
+
+    const username = $("#auth-username").value.trim();
+    const password = $("#auth-password").value;
+    const confirmation = $("#auth-confirm").value;
+    if (state.auth.setupMode && password !== confirmation) {
+      $("#auth-feedback").textContent = "The passwords do not match.";
+      return;
+    }
+    if (password.length < 12 || password.length > 128) {
+      $("#auth-feedback").textContent = "Use a password between 12 and 128 characters.";
+      return;
+    }
+
+    state.auth.busy = true;
+    $("#auth-submit").disabled = true;
+    $("#auth-submit").textContent = state.auth.setupMode ? "CREATING…" : "SIGNING IN…";
+    $("#auth-feedback").textContent = "";
+
+    try {
+      const endpoint = state.auth.setupMode ? "/api/auth/setup" : "/api/auth/login";
+      const body = new URLSearchParams({ username, password });
+      const response = await fetch(endpoint, {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          "Accept": "application/json"
+        },
+        body: body.toString()
+      });
+      let data = {};
+      try { data = await response.json(); } catch (_) {}
+      if (!response.ok || data.ok !== true) {
+        const messages = {
+          invalid_credentials: "Username or password is incorrect.",
+          login_temporarily_locked: "Too many failed attempts. Wait 30 seconds and try again.",
+          already_configured: "An administrator account already exists. Reload and sign in."
+        };
+        throw new Error(messages[data.error] || "Authentication failed (HTTP " + response.status + ").");
+      }
+
+      $("#auth-password").value = "";
+      $("#auth-confirm").value = "";
+      showAuthenticatedApp(username);
+    } catch (error) {
+      $("#auth-feedback").textContent = error.message || "Could not authenticate.";
+    } finally {
+      state.auth.busy = false;
+      $("#auth-submit").disabled = false;
+      $("#auth-submit").textContent = state.auth.setupMode ? "CREATE ACCOUNT" : "SIGN IN";
+    }
+  }
+
+  async function logout() {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: { "Accept": "application/json" }
+      });
+    } catch (_) {}
+    $("#auth-password").value = "";
+    $("#auth-confirm").value = "";
+    showAuthGate(true, "You have signed out.");
+  }
+
+  function handleAuthenticationExpired() {
+    if (!state.auth.authenticated) return;
+    showAuthGate(true, "Your session expired. Sign in again to continue.");
+  }
+
   function bindEvents() {
+    $("#auth-form").addEventListener("submit", submitAuthentication);
+    $("#logout-button").addEventListener("click", logout);
+    $("#users-logout-button").addEventListener("click", logout);
     $$("[data-page-target]").forEach((button) => button.addEventListener("click",() => showPage(button.dataset.pageTarget)));
     $("#menu-button").addEventListener("click",() => $("#sidebar").classList.contains("is-open") ? closeSidebar() : openSidebar());
     $("#sidebar-close").addEventListener("click",closeSidebar);
@@ -566,11 +726,7 @@
     bindEvents();
     formatClock();
     window.setInterval(formatClock,30000);
-    const initial = window.location.hash.slice(1);
-    showPage(pageMeta[initial] ? initial : "home");
-    setConnectionUnavailable();
-    refreshStatus();
-    refreshTelemetry();
+    loadAuthStatus();
     window.setInterval(refreshStatus,2500);
     window.setInterval(refreshTelemetry,2500);
     window.setInterval(() => { if (state.activePage === "files") refreshFiles(); },15000);
