@@ -1,6 +1,17 @@
 (() => {
   "use strict";
-  const state = { status: null, apiAvailable: false, pending: false, telemetry: null, telemetryPending: false, activePage: "home", toastTimer: null };
+  const state = {
+    status: null, apiAvailable: false, pending: false,
+    telemetry: null, telemetryPending: false,
+    filesPending: false, files: null, filesPath: "/",
+    activePage: "home", toastTimer: null,
+    lastHistorySequence: null,
+    history: {
+      "pzem017.voltage_v": [],
+      "pzem004t.active_power_w": [],
+      "ina226.power_w": []
+    }
+  };
   const pageMeta = {
     home:{title:"Device overview",breadcrumb:"HOME"},
     charging:{title:"Charging input",breadcrumb:"CHARGING"},
@@ -23,6 +34,9 @@
     const toggle = $("#theme-toggle");
     toggle.setAttribute("aria-label", selected === "dark" ? "Switch to light theme" : "Switch to dark theme");
     toggle.setAttribute("title", selected === "dark" ? "Switch to light theme" : "Switch to dark theme");
+    toggle.setAttribute("aria-pressed", String(selected === "light"));
+    const themeColor = $('meta[name="theme-color"]');
+    if (themeColor) themeColor.setAttribute("content", selected === "dark" ? "#0b1220" : "#f4f7fb");
     $$("[data-theme-choice]").forEach((button) => {
       const active = button.dataset.themeChoice === selected;
       button.classList.toggle("active", active);
@@ -57,6 +71,7 @@
     $("#breadcrumb-current").textContent = pageMeta[name].breadcrumb;
     document.title = pageMeta[name].title + " · Yotta Energy Monitor";
     closeSidebar();
+    if (name === "files") refreshFiles();
     window.scrollTo({top:0,behavior:"smooth"});
     if (window.location.hash !== "#" + name) history.replaceState(null,"","#" + name);
   }
@@ -291,11 +306,196 @@
       indicator.textContent = "LIVE SNAPSHOT · #" + (Number(data.sequence) || 0) +
         (Number.isFinite(age) ? " · " + age + " ms old" : "");
     }
+    recordTelemetrySample(data);
+    const batteryAlarm = $("#pzem017-alarm-state");
+    if (batteryAlarm) {
+      if (!data.pzem017 || data.pzem017.valid !== true) {
+        batteryAlarm.textContent = "UNKNOWN";
+      } else if (data.pzem017.high_voltage_alarm && data.pzem017.low_voltage_alarm) {
+        batteryAlarm.textContent = "HIGH + LOW";
+      } else if (data.pzem017.high_voltage_alarm) {
+        batteryAlarm.textContent = "HIGH VOLTAGE";
+      } else if (data.pzem017.low_voltage_alarm) {
+        batteryAlarm.textContent = "LOW VOLTAGE";
+      } else {
+        batteryAlarm.textContent = "CLEAR";
+      }
+    }
+    const outputAlarm = $("#pzem004t-alarm-state");
+    if (outputAlarm) {
+      outputAlarm.textContent = !data.pzem004t || data.pzem004t.valid !== true
+        ? "Waiting for PZEM-004T"
+        : (data.pzem004t.alarm ? "Meter alarm asserted" : "No meter alarm");
+    }
     const summary = $("#main-battery-summary");
     if (summary) {
       summary.textContent = data.pzem017 && data.pzem017.valid
         ? "PZEM-017 data received"
         : "Waiting for PZEM-017 data";
+    }
+  }
+
+  function recordTelemetrySample(data) {
+    const sequence = Number(data.sequence);
+    if (!Number.isFinite(sequence) || sequence === state.lastHistorySequence) return;
+    state.lastHistorySequence = sequence;
+    const sources = {
+      "pzem017.voltage_v": data.pzem017,
+      "pzem004t.active_power_w": data.pzem004t,
+      "ina226.power_w": data.ina226
+    };
+    Object.entries(sources).forEach(([key, source]) => {
+      if (!source || source.valid !== true) return;
+      const field = key.slice(key.lastIndexOf(".") + 1);
+      const value = Number(source[field]);
+      if (!Number.isFinite(value)) return;
+      const samples = state.history[key];
+      samples.push({ sequence: sequence, value: value });
+      if (samples.length > 96) samples.shift();
+    });
+    renderCharts();
+  }
+
+  function renderCharts() {
+    Object.entries(state.history).forEach(([key, samples]) => {
+      const line = $('[data-chart-line="' + key + '"]');
+      const empty = $('[data-chart-empty="' + key + '"]');
+      const status = $('[data-chart-status="' + key + '"]');
+      if (!line) return;
+      if (samples.length < 2) {
+        line.setAttribute("d", "");
+        if (empty) empty.hidden = false;
+        if (status) status.textContent = samples.length === 1 ? "1 SAMPLE · COLLECTING" : "COLLECTING";
+        return;
+      }
+      const values = samples.map((sample) => sample.value);
+      let min = Math.min.apply(null, values);
+      let max = Math.max.apply(null, values);
+      if (max === min) {
+        const padding = Math.max(Math.abs(max) * 0.05, 0.5);
+        min -= padding;
+        max += padding;
+      }
+      const range = max - min;
+      const path = samples.map((sample, index) => {
+        const x = (index / (samples.length - 1)) * 900;
+        const y = 230 - ((sample.value - min) / range) * 200;
+        return (index === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
+      }).join(" ");
+      line.setAttribute("d", path);
+      if (empty) empty.hidden = true;
+      if (status) status.textContent = "LIVE · " + samples.length + " SAMPLES";
+    });
+  }
+
+  function updateFileState(text, tone) {
+    const stateBadge = $("#files-state");
+    const indicator = $("#storage-indicator");
+    if (stateBadge) {
+      stateBadge.className = "source-status " + (tone === "online" ? "status-live" : tone === "error" ? "status-error" : "status-na");
+      stateBadge.innerHTML = "<i></i> " + text;
+    }
+    if (indicator) {
+      indicator.className = "storage-indicator " + (tone || "");
+      indicator.innerHTML = "<i></i> " + text;
+    }
+  }
+
+  function setFileMessage(title, description, countLabel) {
+    $("#file-empty-title").textContent = title;
+    $("#file-empty-description").textContent = description;
+    $("#file-count").textContent = countLabel || "0 ITEMS";
+    $("#file-empty").hidden = false;
+    $("#file-rows").hidden = true;
+    $("#file-rows").replaceChildren();
+  }
+
+  function formatFileSize(bytes) {
+    const value = Number(bytes);
+    if (!Number.isFinite(value) || value < 0) return "—";
+    if (value < 1024) return value + " B";
+    if (value < 1024 * 1024) return (value / 1024).toFixed(1) + " KB";
+    if (value < 1024 * 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + " MB";
+    return (value / (1024 * 1024 * 1024)).toFixed(1) + " GB";
+  }
+
+  function renderFiles(data) {
+    state.files = data;
+    if (!data || data.available !== true || !Array.isArray(data.items)) {
+      const reason = data && data.reason;
+      if (reason === "disabled") {
+        updateFileState("DISABLED", "");
+        $("#storage-summary-title").textContent = "SD-card support is disabled";
+        setFileMessage("Storage feature not included", "Enable CONFIG_DEVICES_ENABLE_SD_CARD in this firmware build to use the browser file list.");
+      } else if (reason === "not_mounted") {
+        updateFileState("NOT MOUNTED", "");
+        $("#storage-summary-title").textContent = "SD card is not mounted";
+        setFileMessage("No mounted SD card", "Mount the SD card using the existing device initialization or terminal check flow, then refresh this page.");
+      } else {
+        updateFileState("UNAVAILABLE", "error");
+        $("#storage-summary-title").textContent = "Storage listing unavailable";
+        setFileMessage("Could not retrieve directory listing", "Check the device connection and SD-card state, then refresh.");
+      }
+      $("#storage-summary-description").textContent = "The browser only reads the existing mount; it does not mount or format the card.";
+      return;
+    }
+
+    state.filesPath = typeof data.path === "string" && data.path.startsWith("/") ? data.path : "/";
+    $("#file-path-label").textContent = state.filesPath;
+    $("#file-up").disabled = state.filesPath === "/";
+    const rows = $("#file-rows");
+    rows.replaceChildren();
+    data.items.forEach((entry) => {
+      const isDirectory = entry.type === "directory";
+      const row = document.createElement(isDirectory ? "button" : "div");
+      if (isDirectory) row.type = "button";
+      row.className = isDirectory ? "file-row file-row-folder" : "file-row";
+      const name = document.createElement("span");
+      name.className = "file-row-name";
+      name.textContent = (isDirectory ? "▰ " : "▤ ") + entry.name;
+      const type = document.createElement("span");
+      type.textContent = isDirectory ? "Folder" : "File";
+      const size = document.createElement("span");
+      size.textContent = isDirectory ? "—" : formatFileSize(entry.size_bytes);
+      row.append(name, type, size);
+      if (isDirectory) {
+        row.setAttribute("aria-label", "Open folder " + entry.name);
+        row.addEventListener("click", () => {
+          state.filesPath = (state.filesPath === "/" ? "" : state.filesPath) + "/" + entry.name;
+          refreshFiles();
+        });
+      }
+      rows.append(row);
+    });
+
+    const count = Number(data.count) || data.items.length;
+    $("#file-count").textContent = String(count) + (data.truncated ? "+" : "") + " ITEMS";
+    $("#file-empty").hidden = data.items.length > 0;
+    rows.hidden = data.items.length === 0;
+    $("#file-empty-title").textContent = "This directory is empty";
+    $("#file-empty-description").textContent = "No files or folders were found in the SD-card root.";
+    $("#storage-summary-title").textContent = "SD card is mounted";
+    $("#storage-summary-description").textContent = data.truncated
+      ? "Showing the first " + count + " entries. The list is capped to keep responses bounded."
+      : "Read-only listing of the mounted SD-card root.";
+    updateFileState("MOUNTED", "online");
+  }
+
+  async function refreshFiles() {
+    if (state.filesPending) return;
+    state.filesPending = true;
+    const button = $("#file-refresh");
+    if (button) button.disabled = true;
+    updateFileState("REFRESHING", "");
+    try {
+      const relativePath = state.filesPath === "/" ? "" : state.filesPath.slice(1);
+      const data = await requestJson("/api/files?path=" + encodeURIComponent(relativePath));
+      renderFiles(data);
+    } catch (_) {
+      renderFiles({ available: false, reason: "error" });
+    } finally {
+      state.filesPending = false;
+      if (button) button.disabled = false;
     }
   }
 
@@ -342,6 +542,13 @@
     $("#menu-button").addEventListener("click",() => $("#sidebar").classList.contains("is-open") ? closeSidebar() : openSidebar());
     $("#sidebar-close").addEventListener("click",closeSidebar);
     $("#sidebar-backdrop").addEventListener("click",closeSidebar);
+    $("#file-refresh").addEventListener("click",refreshFiles);
+    $("#file-up").addEventListener("click",() => {
+      const parts = state.filesPath.split("/").filter(Boolean);
+      parts.pop();
+      state.filesPath = parts.length ? "/" + parts.join("/") : "/";
+      refreshFiles();
+    });
     $("#theme-toggle").addEventListener("click",() => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
     $$("[data-theme-choice]").forEach((button) => button.addEventListener("click",() => applyTheme(button.dataset.themeChoice)));
     $$("[data-output]").forEach((button) => button.addEventListener("click",() => setOutput(button.dataset.output)));
@@ -353,7 +560,9 @@
   }
 
   function init() {
-    applyTheme(storageGet("yotta-theme") || "dark");
+    const savedTheme = storageGet("yotta-theme");
+    const systemPrefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+    applyTheme(savedTheme || (systemPrefersLight ? "light" : "dark"));
     bindEvents();
     formatClock();
     window.setInterval(formatClock,30000);
@@ -364,6 +573,7 @@
     refreshTelemetry();
     window.setInterval(refreshStatus,2500);
     window.setInterval(refreshTelemetry,2500);
+    window.setInterval(() => { if (state.activePage === "files") refreshFiles(); },15000);
   }
 
   document.addEventListener("DOMContentLoaded",init,{once:true});

@@ -55,3 +55,32 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 @media(max-width:800px){:root{--sidebar-width:252px;--topbar-height:72px}.sidebar{transform:translateX(-102%);box-shadow:16px 0 50px #0005}.sidebar.is-open{transform:translateX(0)}.sidebar-close,.menu-button{display:grid!important}.sidebar-backdrop{position:fixed;z-index:35;inset:0;display:block;background:#03071299;border:0;opacity:0;pointer-events:none;transition:opacity .2s}.sidebar-backdrop.is-visible{opacity:1;pointer-events:auto}.main-shell{margin-left:0}.topbar{padding:10px 20px}.content-area{padding-top:22px}.overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.output-summary{grid-column:span 2}}
 @media(max-width:590px){:root{--topbar-height:66px}.topbar{padding:9px 14px}.topbar-heading{gap:9px}.topbar-heading h1{font-size:14px}.topbar-actions{gap:8px}.topbar-connect{min-height:26px;padding:0 7px;font-size:7px}.topbar-time{display:none}.icon-button{width:33px;height:33px;border-radius:9px}.content-area{padding:19px 14px 20px}.page-intro{align-items:flex-start;flex-direction:column;gap:9px;margin-bottom:16px}.page-intro h2{font-size:24px}.page-intro p{max-width:330px;font-size:10px}.page-date{display:none}.welcome-banner{min-height:204px;padding:22px 20px;border-radius:13px}.welcome-copy{max-width:76%}.welcome-copy h3{font-size:28px}.welcome-copy p{max-width:235px;font-size:9px}.welcome-art{right:-64px;width:52%;opacity:.5}.welcome-chip{width:88px;height:88px;border-radius:23px}.welcome-chip svg{width:56px;height:56px}.orbit{width:180px;height:100px}.welcome-chip-label{right:14px;bottom:13px;font-size:6px}.overview-grid{grid-template-columns:minmax(0,1fr);gap:9px}.info-card{min-height:142px}.output-summary{grid-column:auto}.section-heading{align-items:flex-start;flex-direction:column;gap:7px;margin:22px 0 12px}.section-heading h3{font-size:15px}.dashboard-columns{gap:10px;margin-top:11px}.panel{padding:14px;border-radius:12px}.panel-heading h3{font-size:14px}.output-control{align-items:flex-start;flex-direction:column;gap:13px;padding:18px 2px 14px}.output-visual{width:88px;height:88px;align-self:center}.output-visual-inner svg{width:26px;height:26px}.output-control-copy{width:100%}.output-actions{display:grid;grid-template-columns:1fr 1fr}.action-button{width:100%;min-height:40px}.component-row{min-height:46px}.component-state{font-size:6px}.metric-grid,.metric-grid-four,.metric-grid-three{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.metric-card{padding:13px 12px}.metric-label{font-size:7px}.metric-card>strong{margin-top:9px;font-size:22px}.metric-foot{font-size:8px}.battery-hero{align-items:center;flex-direction:column;gap:14px;padding:18px;text-align:center}.battery-level-visual{width:120px;height:120px}.battery-ring{width:112px;height:112px}.battery-summary h3{font-size:15px}.battery-summary p{font-size:9px}.battery-meta{justify-content:center;gap:11px}.mcu-chip-art{width:105px;height:105px}.mcu-chip-art svg{width:70px;height:70px}.chart-placeholder{min-height:220px}.storage-summary,.users-summary{align-items:flex-start;flex-wrap:wrap;gap:11px}.storage-summary>div:nth-child(2),.users-summary>div:nth-child(2){flex:1;min-width:170px}.storage-indicator,.state-tag-muted{margin-left:59px}.file-table-head,.user-table-head{grid-template-columns:1fr 75px 55px;padding:10px 12px;font-size:7px}.file-toolbar{padding:0 12px}.file-empty{min-height:180px;padding:20px 16px}.settings-grid{grid-template-columns:minmax(0,1fr);gap:10px}.source-status{font-size:7px}.page-footer{font-size:7px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Browser-session trend lines and read-only storage listing. */
+.chart-series{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 2px 3px color-mix(in srgb,var(--accent) 24%,transparent))}
+.file-toolbar-actions{display:flex;align-items:center;gap:14px}
+.file-toolbar-actions .text-button:disabled{opacity:.5;cursor:wait}
+.file-rows{display:flex;flex-direction:column}
+.file-row{display:grid;grid-template-columns:minmax(0,1fr) 150px 100px;align-items:center;gap:12px;min-height:42px;padding:9px 17px;color:var(--muted);border-bottom:1px solid color-mix(in srgb,var(--border) 72%,transparent);font-size:10px}
+.file-row:last-child{border-bottom:0}
+.file-row-name{overflow:hidden;color:var(--text);font-weight:650;text-overflow:ellipsis;white-space:nowrap}
+.storage-indicator.online{color:var(--green)}
+.storage-indicator.online i{background:var(--green)}
+.storage-indicator.error{color:var(--red)}
+.storage-indicator.error i{background:var(--red)}
+/* Keep theme transitions coherent across panels without animating layout. */
+body,.sidebar,.topbar,.panel,.info-card,.metric-card,.nav-link,.icon-button,.state-tag,.component-row,.file-row,.settings-card,.theme-choice{transition:background-color .18s ease,color .18s ease,border-color .18s ease,box-shadow .18s ease}
+@media(max-width:590px){
+  .file-row{grid-template-columns:minmax(0,1fr) 75px 55px;padding:9px 12px;font-size:9px}
+  .file-toolbar-actions{gap:8px}
+  .file-toolbar-actions .text-button{font-size:9px}
+}
+@media(prefers-reduced-motion:reduce){
+  body,.sidebar,.topbar,.panel,.info-card,.metric-card,.nav-link,.icon-button,.state-tag,.component-row,.file-row,.settings-card,.theme-choice{transition:none!important}
+}
+
+.file-row-folder{width:100%;font:inherit;text-align:left;background:transparent;border:0;cursor:pointer}
+.file-row-folder:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.file-row-folder:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.file-toolbar-actions .text-button:disabled{color:var(--muted);opacity:.45;cursor:not-allowed}
+.file-path b{max-width:min(55vw,520px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

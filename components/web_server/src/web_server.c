@@ -4,6 +4,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#include <dirent.h>
+#include <sys/stat.h>
+#include "sd_card.h"
+#endif
 
 #include "board_config.h"
 #include "device_data.h"
@@ -130,6 +135,16 @@ static esp_err_t send_embedded_asset(httpd_req_t *request,
                                    "Static asset is unavailable.");
     }
 
+    /*
+     * ESP-IDF EMBED_TXTFILES appends a NUL terminator before the *_end
+     * symbol. It is useful for C-string access, but must not be sent as
+     * part of the HTTP asset (it is an invalid trailing token in JavaScript).
+     */
+    size_t asset_length = (size_t)(end - start);
+    if (asset_length > 0U && start[asset_length - 1U] == '\0') {
+        asset_length--;
+    }
+
     httpd_resp_set_type(request, content_type);
     httpd_resp_set_hdr(request, "Cache-Control", cache_control);
     httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
@@ -139,7 +154,7 @@ static esp_err_t send_embedded_asset(httpd_req_t *request,
                        "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
                        "base-uri 'self'; frame-ancestors 'none'");
     return httpd_resp_send(request, (const char *)start,
-                           (ssize_t)(end - start));
+                           (ssize_t)asset_length);
 }
 
 static esp_err_t index_get_handler(httpd_req_t *request)
@@ -151,14 +166,14 @@ static esp_err_t index_get_handler(httpd_req_t *request)
 static esp_err_t stylesheet_get_handler(httpd_req_t *request)
 {
     return send_embedded_asset(request, style_css_start, style_css_end,
-                               "text/css; charset=utf-8", "public, max-age=3600");
+                               "text/css; charset=utf-8", "no-cache");
 }
 
 static esp_err_t javascript_get_handler(httpd_req_t *request)
 {
     return send_embedded_asset(request, app_js_start, app_js_end,
                                "application/javascript; charset=utf-8",
-                               "public, max-age=3600");
+                               "no-cache");
 }
 
 static const char *wifi_state_name(wifi_manager_state_t state)
@@ -411,6 +426,197 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
     return httpd_resp_send(request, response, length);
 }
 
+
+#define WEB_SERVER_FILE_LIST_LIMIT 64U
+
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+static bool sd_relative_path_is_safe(const char *path)
+{
+    if (path == NULL || path[0] == '/') {
+        return false;
+    }
+
+    const size_t length = strlen(path);
+    if (length >= 128U) {
+        return false;
+    }
+    if (length == 0U) {
+        return true;
+    }
+
+    const char *component = path;
+    for (const unsigned char *cursor = (const unsigned char *)path; ; ++cursor) {
+        const unsigned char value = *cursor;
+        if (value == '\\' || value == ':' || value == '?' || value == '#' ||
+            value == '*' || value == '"' || value == '<' || value == '>' ||
+            value == '|' || value < 0x20U || value == 0x7fU) {
+            return false;
+        }
+
+        if (value == '/' || value == '\0') {
+            const size_t component_length =
+                (size_t)((const char *)cursor - component);
+            if (component_length == 0U ||
+                (component_length == 1U && component[0] == '.') ||
+                (component_length == 2U && component[0] == '.' &&
+                 component[1] == '.')) {
+                return false;
+            }
+            if (value == '\0') {
+                break;
+            }
+            component = (const char *)cursor + 1;
+        }
+    }
+    return true;
+}
+#endif
+
+static esp_err_t files_get_handler(httpd_req_t *request)
+{
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+    if (!sd_card_is_mounted()) {
+        httpd_resp_set_type(request, "application/json");
+        httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+        return httpd_resp_sendstr(request,
+                                  "{\"available\":false,\"reason\":\"not_mounted\"}");
+    }
+
+    char relative_path[128] = {0};
+    const size_t query_length = httpd_req_get_url_query_len(request);
+    if (query_length > 0U) {
+        char query[400] = {0};
+        if (query_length >= sizeof(query) ||
+            httpd_req_get_url_query_str(request, query, sizeof(query)) != ESP_OK) {
+            return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                       "Invalid file-list query.");
+        }
+        if (httpd_query_key_value(query, "path", relative_path,
+                                  sizeof(relative_path)) != ESP_OK) {
+            relative_path[0] = '\0';
+        }
+    }
+
+    if (!sd_relative_path_is_safe(relative_path)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "The requested path is not a safe relative SD-card path.");
+    }
+
+    char directory_path[160] = {0};
+    const int directory_length = snprintf(
+        directory_path, sizeof(directory_path), "/sdcard%s%s",
+        relative_path[0] == '\0' ? "" : "/", relative_path);
+    if (directory_length < 0 ||
+        (size_t)directory_length >= sizeof(directory_path)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "The requested path is too long.");
+    }
+
+    DIR *directory = opendir(directory_path);
+    if (directory == NULL) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND,
+                                   "The requested directory was not found.");
+    }
+
+    char display_path[130] = {0};
+    char escaped_path[130U * 6U + 1U] = {0};
+    (void)snprintf(display_path, sizeof(display_path), "/%s", relative_path);
+    json_escape_string(display_path, escaped_path, sizeof(escaped_path));
+
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+
+    char response_header[900] = {0};
+    const int header_length = snprintf(
+        response_header, sizeof(response_header),
+        "{\"available\":true,\"path\":\"%s\",\"items\":[", escaped_path);
+    if (header_length < 0 || (size_t)header_length >= sizeof(response_header)) {
+        closedir(directory);
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Could not build the directory response.");
+    }
+
+    esp_err_t error = httpd_resp_send_chunk(request, response_header, header_length);
+    size_t count = 0U;
+    while (error == ESP_OK && count < WEB_SERVER_FILE_LIST_LIMIT) {
+        struct dirent *entry = readdir(directory);
+        if (entry == NULL) {
+            break;
+        }
+        if (strcmp(entry->d_name, ".") == 0 ||
+            strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+
+        char full_path[416] = {0};
+        const int path_length = snprintf(
+            full_path, sizeof(full_path), "%s/%s",
+            directory_path, entry->d_name);
+        if (path_length < 0 || (size_t)path_length >= sizeof(full_path)) {
+            continue;
+        }
+
+        struct stat info = {0};
+        if (stat(full_path, &info) != 0) {
+            continue;
+        }
+
+        char escaped_name[256U * 6U + 1U] = {0};
+        char item_json[1800] = {0};
+        json_escape_string(entry->d_name, escaped_name, sizeof(escaped_name));
+        const bool is_directory = S_ISDIR(info.st_mode);
+        const int item_length = snprintf(
+            item_json, sizeof(item_json),
+            "%s{\"name\":\"%s\",\"type\":\"%s\",\"size_bytes\":%llu}",
+            count == 0U ? "" : ",", escaped_name,
+            is_directory ? "directory" : "file",
+            is_directory ? 0ULL : (unsigned long long)info.st_size);
+        if (item_length < 0 || (size_t)item_length >= sizeof(item_json)) {
+            continue;
+        }
+
+        error = httpd_resp_send_chunk(request, item_json, item_length);
+        if (error == ESP_OK) {
+            count++;
+        }
+    }
+
+    bool truncated = false;
+    if (error == ESP_OK && count == WEB_SERVER_FILE_LIST_LIMIT) {
+        struct dirent *entry;
+        while ((entry = readdir(directory)) != NULL) {
+            if (strcmp(entry->d_name, ".") != 0 &&
+                strcmp(entry->d_name, "..") != 0) {
+                truncated = true;
+                break;
+            }
+        }
+    }
+    closedir(directory);
+
+    if (error == ESP_OK) {
+        char closing[96];
+        const int closing_length = snprintf(
+            closing, sizeof(closing),
+            "],\"count\":%u,\"truncated\":%s}",
+            (unsigned)count, truncated ? "true" : "false");
+        error = (closing_length > 0 && (size_t)closing_length < sizeof(closing))
+                    ? httpd_resp_send_chunk(request, closing, closing_length)
+                    : ESP_FAIL;
+    }
+    if (error == ESP_OK) {
+        error = httpd_resp_send_chunk(request, NULL, 0);
+    }
+    return error;
+#else
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(request,
+                              "{\"available\":false,\"reason\":\"disabled\"}");
+#endif
+}
+
 static esp_err_t output_post_handler(httpd_req_t *request)
 {
     if (request->content_len != 1) {
@@ -445,7 +651,7 @@ static esp_err_t http_server_start(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = CONFIG_WEB_SERVER_PORT;
     config.stack_size = 6144;
-    config.max_uri_handlers = 6;
+    config.max_uri_handlers = 7;
     config.lru_purge_enable = true;
 
     httpd_handle_t server = NULL;
@@ -484,6 +690,12 @@ static esp_err_t http_server_start(void)
         .handler = telemetry_get_handler,
         .user_ctx = NULL,
     };
+    static const httpd_uri_t files_uri = {
+        .uri = "/api/files",
+        .method = HTTP_GET,
+        .handler = files_get_handler,
+        .user_ctx = NULL,
+    };
     static const httpd_uri_t output_uri = {
         .uri = "/api/output",
         .method = HTTP_POST,
@@ -503,6 +715,9 @@ static esp_err_t http_server_start(void)
     }
     if (error == ESP_OK) {
         error = httpd_register_uri_handler(server, &telemetry_uri);
+    }
+    if (error == ESP_OK) {
+        error = httpd_register_uri_handler(server, &files_uri);
     }
     if (error == ESP_OK) {
         error = httpd_register_uri_handler(server, &output_uri);

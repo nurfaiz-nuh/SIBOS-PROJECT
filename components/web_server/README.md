@@ -1,54 +1,43 @@
 # Web Server
 
-The ESP32-S3 local HTTP interface serves the responsive browser application from the project-level `website/` directory. It uses ESP-IDF's synchronous `esp_http_server`; sensor readings are obtained from the shared `device_data` snapshot, not by calling hardware drivers in HTTP handlers.
+The ESP32-S3 local HTTP interface serves the responsive browser application from the project-level `website/` directory. It uses ESP-IDF's synchronous `esp_http_server`; sensor readings are copied from the shared `device_data` snapshot rather than read directly from hardware drivers inside HTTP handlers.
 
 ## Static website
 
-The editable source files are `website/index.html`, `website/css/style.css` and `website/js/app.js`. When `CONFIG_WEB_SERVER_ENABLE` is on, `EMBED_TXTFILES` packages them into the firmware image. They are served at `/`, `/css/style.css` and `/js/app.js` without mounting a filesystem.
+The editable source files are `website/index.html`, `website/css/style.css` and `website/js/app.js`. When `CONFIG_WEB_SERVER_ENABLE` is on, `EMBED_TXTFILES` packages them into the firmware image. They are served at `/`, `/css/style.css` and `/js/app.js` without a runtime filesystem mount.
 
-Preview from the repository root with:
+Preview from the repository root:
 
     python3 -m http.server 8080 --directory website
 
-Open http://localhost:8080. This static preview has no ESP32 API, so device values remain unavailable and GPIO controls are disabled.
+Open http://localhost:8080. This static preview does not provide device APIs.
 
 ## Lifecycle
 
-- `web_server_init()` configures `BOARD_OPTO_AND_LED` as an active-high output and initializes it LOW (OFF).
-- When enabled, the service waits for the Wi-Fi STA manager to report a DHCP IPv4 address, then listens on `CONFIG_WEB_SERVER_PORT` (default 80).
+- `web_server_init()` configures `BOARD_OPTO_AND_LED` as active-high and initializes it LOW (OFF).
+- The service waits for the Wi-Fi STA manager to receive a DHCP IPv4 address, then listens on `CONFIG_WEB_SERVER_PORT` (default 80).
 - A STA disconnect stops the HTTP listener; a later IP event starts it again.
 - `web_server_start()` and `web_server_stop()` change the requested service state.
-- `web_server_get_status()` copies the thread-safe server/output state.
+- `web_server_get_status()` copies thread-safe server/output state.
 
 ## HTTP API
 
-Open `http://<STA-IP>/` from a device on the same trusted Wi-Fi network.
-
-- `GET /` — browser application HTML.
+- `GET /` — browser application.
 - `GET /css/style.css` — responsive styling and dark/light palettes.
 - `GET /js/app.js` — browser application logic.
-- `GET /api/status` — server state, port, output state/GPIO and Wi-Fi state, SSID and IPv4 address.
-- `GET /api/telemetry` — the latest published `device_data_snapshot_t` from `device_data_get_snapshot()`.
-- `POST /api/output` — accepts exactly one ASCII character, `1` (HIGH/ON) or `0` (LOW/OFF), and returns the updated status JSON.
+- `GET /api/status` — server state, port, output/GPIO and Wi-Fi state, SSID and IPv4 address.
+- `GET /api/telemetry` — latest published `device_data_snapshot_t` from `device_data_get_snapshot()`. Includes snapshot sequence/sample age; DS3231 date/time and temperature; ESP32-S3 die temperature; INA226 bus/shunt voltage, current and power; PZEM-004T and PZEM-017 values/alarms; and device state/error/retry counters. Invalid measurements are JSON `null` and paired with validity flags.
+- `GET /api/files` — bounded, read-only listing of up to 64 entries in the requested directory from `/sdcard` when `CONFIG_DEVICES_ENABLE_SD_CARD` is enabled and `sd_card_is_mounted()` is already true. The handler never mounts, unmounts, formats, deletes or writes files. If support is disabled or the card is not mounted, it returns `available:false` with a reason.
+- `POST /api/output` — accepts exactly one ASCII character: `1` (HIGH/ON) or `0` (LOW/OFF), and returns updated status JSON.
 
-### Telemetry response
+The telemetry API only copies the shared snapshot and does not call I²C/UART drivers. Snapshot values are point-in-time data, not a retained time series. The browser keeps up to 96 samples per chart in memory for the current browser session.
 
-A successful response includes:
+## Browser pages and remaining integrations
 
-- Snapshot metadata: `available`, `sequence`, `sampled_at_us` (ESP timer monotonic timebase) and `sample_age_ms`.
-- RTC: lifecycle status, validity flags, RTC date/time text (no timezone suffix), temperature and last error/init/failure counters.
-- MCU temperature: ESP32-S3 internal die temperature, validity and last error.
-- INA226: bus voltage, shunt voltage, current and power.
-- PZEM-004T: voltage, current, active power, energy, frequency, power factor and alarm.
-- PZEM-017: voltage, current, power, energy and high/low-voltage alarm flags.
-- Each monitored peripheral includes its lifecycle status, measurement validity, last error code/name, init attempts and consecutive failures.
+Home, Main Battery, Discharging and MCU Battery consume published sensor values. Charging is left unavailable because the current snapshot has no dedicated charging-input source. Battery state-of-charge needs a configured capacity model. SD-card browsing needs the SD feature enabled and the card mounted by the existing device flow; the HTTP handler intentionally does not trigger hardware initialization. The Users page remains informational because authentication and session management are not implemented.
 
-A measurement that is not valid is represented as JSON `null`; do not interpret its previous underlying numeric storage as a fresh measurement. If Core 0 has not published its first snapshot yet, the endpoint returns `{\"available\":false,\"reason\":\"no_snapshot\"}`. The handler only copies the published snapshot under the data mutex and does not invoke I²C/UART drivers.
+The theme is selected in the browser, saved to local storage, and shared by the header toggle and Settings palette controls. It is not persisted on the ESP32.
 
-The browser polls `/api/status` and `/api/telemetry` independently. Snapshot values are live point-in-time values, not a historical time series. Battery state-of-charge, retained chart history, charging input (no corresponding source is currently published), SD-card listing and user authentication/session data remain future integrations.
+## Security
 
-The output is initialized OFF on each boot and is not persisted.
-
-## Security and scope
-
-This is an unauthenticated, unencrypted HTTP prototype intended for a trusted local Wi-Fi network only. Any device on that LAN that can reach the ESP32 can read the interface and switch the output. Do not expose or port-forward this port to the public internet. Authentication, TLS and additional service controls are separate future stages.
+This is an unauthenticated, unencrypted HTTP prototype intended for a trusted local Wi-Fi network only. Any reachable device on that LAN can read the interface and switch the output. Do not expose or port-forward this port to the public internet.
