@@ -1,6 +1,6 @@
 #include "pzem004t.h"
 #include "pzem_common.h"
-#include "main.h"
+#include "board_config.h"
 #include "driver/uart.h"
 
 static pzem004t_config_t s_cfg;

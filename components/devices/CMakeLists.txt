@@ -42,6 +42,7 @@ idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "header"
     REQUIRES
+        common
         freertos
         esp_driver_uart
         esp_driver_i2c
@@ -53,7 +54,3 @@ idf_component_register(
         esp_driver_sdspi
         fatfs
 )
-
-# main.h is the board's single source of truth. Components cannot depend on
-# the special ESP-IDF main component, so expose its include path privately.
-target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_SOURCE_DIR}/main/include")

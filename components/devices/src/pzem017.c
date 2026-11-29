@@ -1,6 +1,6 @@
 #include "pzem017.h"
 #include "pzem_common.h"
-#include "main.h"
+#include "board_config.h"
 #include "driver/uart.h"
 
 static pzem017_config_t s_cfg;

@@ -29,5 +29,5 @@ list(TRANSFORM widgets PREPEND "src/widgets/")
 idf_component_register(
     SRCS ${master} ${screens} ${widgets}
     INCLUDE_DIRS "include"
-    REQUIRES lvgl
+    REQUIRES lvgl devices wifi_manager
 )

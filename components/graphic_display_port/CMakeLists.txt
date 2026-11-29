@@ -18,7 +18,7 @@ endif()
 idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "include"
-    REQUIRES lvgl
+    REQUIRES lvgl common
     PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb esp_driver_uart LovyanGFX
 )
 
@@ -37,14 +37,14 @@ if(CONFIG_DISPLAY_PORT_BACKEND_LGFX)
     idf_component_get_property(lvgl_lib "lvgl__lvgl" COMPONENT_LIB)
     idf_component_get_property(lgfx_lib "LovyanGFX" COMPONENT_LIB)
 
-    # main.h is the board pin source of truth. Components cannot depend on the
-    # special `main` component, so make its include directory visible here.
-    set(board_include_dir "${CMAKE_SOURCE_DIR}/main/include")
-    target_include_directories(${COMPONENT_LIB} PRIVATE "${board_include_dir}")
+    # The LVGL LovyanGFX translation unit includes lgfx_config.hpp, which
+    # consumes board_config.h from the shared common component.
+    set(board_config_include_dir "${CMAKE_SOURCE_DIR}/components/common/include")
+    target_include_directories(${COMPONENT_LIB} PRIVATE "${board_config_include_dir}")
 
     if(lvgl_lib)
         target_include_directories(${lvgl_lib} PUBLIC "${CMAKE_CURRENT_LIST_DIR}/include")
-        target_include_directories(${lvgl_lib} PRIVATE "${board_include_dir}")
+        target_include_directories(${lvgl_lib} PRIVATE "${board_config_include_dir}")
 
         if(lgfx_lib)
             target_link_libraries(${lvgl_lib} PUBLIC ${lgfx_lib})

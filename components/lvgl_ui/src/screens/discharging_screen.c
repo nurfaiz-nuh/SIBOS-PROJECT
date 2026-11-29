@@ -17,7 +17,7 @@ lv_obj_t *discharging_screen_create(lv_obj_t *parent)
         return NULL;
     }
 
-    ui_page_add_header(page, "Discharging", "Output electrical characteristics and load");
+    ui_page_add_header(page, "Discharging", "Output electrical characteristics and load", UI_DEVICE_SOURCE_PZEM004T);
 
     lv_obj_t *metrics = lv_obj_create(page);
     lv_obj_set_size(metrics, lv_pct(100), 190);

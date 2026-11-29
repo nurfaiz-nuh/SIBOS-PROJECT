@@ -32,7 +32,8 @@ lv_obj_t *battery_screen_create(lv_obj_t *parent, lvgl_battery_id_t battery)
     const bool is_main = battery == LVGL_BATTERY_MAIN;
     ui_page_add_header(page,
                        is_main ? "Main Battery" : "MCU Battery",
-                       "Voltage, current, power and stored energy");
+                       "Voltage, current, power and stored energy",
+                       is_main ? UI_DEVICE_SOURCE_PZEM017 : UI_DEVICE_SOURCE_INA226);
 
     lv_obj_t *metrics = lv_obj_create(page);
     lv_obj_set_size(metrics, lv_pct(100), 127);

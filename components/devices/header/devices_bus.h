@@ -6,7 +6,10 @@
 extern "C" {
 #endif
 
-/** Create the shared I2C0 master bus using the pin map in main/include/main.h. */
+/**
+ * Create the shared I2C0 master bus using the pin map from
+ * components/common/include/board_config.h.
+ */
 esp_err_t devices_i2c_init(void);
 esp_err_t devices_i2c_deinit(void);
 i2c_master_bus_handle_t devices_i2c_get_handle(void);

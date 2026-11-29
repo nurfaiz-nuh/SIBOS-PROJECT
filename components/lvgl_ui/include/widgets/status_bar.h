@@ -11,6 +11,7 @@ extern "C" {
 void status_bar_create(lv_obj_t *parent);
 void status_bar_update(const lvgl_master_status_t *status);
 void status_bar_set_theme(bool dark);
+void status_bar_set_wifi_state(bool connected, bool connecting);
 
 #ifdef __cplusplus
 }

@@ -62,7 +62,7 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
         return NULL;
     }
 
-    ui_page_add_header(page, "File Lists", "Browse files available to the device");
+    ui_page_add_header(page, "File Lists", "Browse files available to the device", UI_DEVICE_SOURCE_SD_CARD);
 
     lv_obj_t *path_card = lv_obj_create(page);
     lv_obj_set_size(path_card, lv_pct(100), 34);

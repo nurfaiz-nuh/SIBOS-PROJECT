@@ -3,6 +3,7 @@
 
 #include "lvgl.h"
 #include "lvgl_ui_types.h"
+#include "device_data.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,6 +24,9 @@ lvgl_master_page_t lvgl_master_get_active_page(void);
 
 /** Update the persistent status bar and Home welcome panel. */
 void lvgl_master_set_status(const lvgl_master_status_t *status);
+
+/** Update page indicators from the latest shared hardware snapshot. */
+void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot);
 
 /** Update either battery page. */
 void lvgl_master_set_battery_data(lvgl_battery_id_t battery, const lvgl_master_battery_data_t *data);

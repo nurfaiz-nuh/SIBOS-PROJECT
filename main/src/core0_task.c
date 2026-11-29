@@ -4,6 +4,7 @@
 #include "device_monitor.h"
 #include "terminal_command.h"
 #include "terminal_tests.h"
+#include "wifi_manager.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -21,6 +22,12 @@ void core0_task(void *arg)
         ESP_LOGE(TAG, "Device data initialization failed: %s", esp_err_to_name(err));
         vTaskDelete(NULL);
         return;
+    }
+
+    /* Wi-Fi owns its own event task; initialize it on Core 0, not LVGL Core 1. */
+    err = wifi_manager_init();
+    if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGW(TAG, "Wi-Fi station is unavailable: %s", esp_err_to_name(err));
     }
 
 #if defined(CONFIG_TERMINAL_COMMAND_ENABLE) && CONFIG_TERMINAL_COMMAND_ENABLE

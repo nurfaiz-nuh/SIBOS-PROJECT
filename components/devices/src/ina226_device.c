@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <math.h>
 #include "devices_bus.h"
-#include "main.h"
+#include "board_config.h"
 #include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_log.h"

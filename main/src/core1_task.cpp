@@ -29,7 +29,7 @@ static const char *TAG = "core1_task";
 #define DISPLAY_PORT_V_RES CONFIG_DISPLAY_PORT_V_RES
 #define DISPLAY_PORT_BUFFER_COUNT 3
 #define DISPLAY_PORT_BUFFER_LINES 40
-#define DISPLAY_PORT_BUFFER_MEMORY DISPLAY_PORT_BUFFER_MEMORY_INTERNAL
+#define DISPLAY_PORT_BUFFER_MEMORY DISPLAY_PORT_BUFFER_MEMORY_PSRAM
 #define DISPLAY_PORT_RENDER_MODE DISPLAY_PORT_RENDER_MODE_PARTIAL
 #define DISPLAY_PORT_ROTATION 0
 #define DISPLAY_PORT_ENABLE_TOUCH true
@@ -90,9 +90,15 @@ void core1_task(void *arg)
      */
     device_data_snapshot_t queued_snapshot = {};
     while (true) {
+        bool received_snapshot = false;
         while (device_data_receive(&queued_snapshot, 0) == ESP_OK) {
-            /* Latest queued values are available here for UI model updates. */
+            received_snapshot = true;
         }
+#if !defined(CONFIG_GRAPHICS_TESTS_AUTO_START) || !CONFIG_GRAPHICS_TESTS_AUTO_START
+        if (received_snapshot) {
+            lvgl_master_set_device_snapshot(&queued_snapshot);
+        }
+#endif
 
         /* Core 1 owns Display/LVGL and services optional Core 1 data requests. */
         terminal_command_core1_poll(true, DISPLAY_PORT_H_RES, DISPLAY_PORT_V_RES);

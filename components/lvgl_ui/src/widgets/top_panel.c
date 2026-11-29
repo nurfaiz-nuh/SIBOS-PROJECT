@@ -3,8 +3,10 @@
 #include "widgets/status_bar.h"
 #include "widgets/ui_components.h"
 #include "widgets/ui_theme.h"
+#include "wifi_manager.h"
 
 #include <stdint.h>
+#include <stdio.h>
 
 #define TOP_PANEL_HEIGHT      200
 #define PULL_UP_THRESHOLD     (-40)
@@ -13,7 +15,7 @@
 
 #define SETTINGS_CARD_MARGIN  16
 #define SETTINGS_CARD_GAP     8
-#define SETTINGS_CARD_Y       137
+#define SETTINGS_CARD_Y       151
 #define SETTINGS_CARD_HEIGHT  43
 #define SETTINGS_SWITCH_W     40
 #define SETTINGS_SWITCH_H     22
@@ -22,6 +24,68 @@ static lv_obj_t *ui_top_panel = NULL;
 static lv_obj_t *s_theme_switch = NULL;
 static lv_obj_t *s_theme_mode_label = NULL;
 static bool s_strip_press_started = false;
+static lv_timer_t *s_wifi_status_timer = NULL;
+
+/* Submit credentials from the form; network events are consumed by the timer. */
+static void top_panel_connect_requested(const char *ssid, const char *password)
+{
+    esp_err_t error = wifi_manager_connect(ssid, password);
+    if (error == ESP_ERR_INVALID_STATE) {
+        simple_ui_set_wifi_status("A Wi-Fi connection is already in progress.",
+                                  SIMPLE_UI_WIFI_BUSY);
+    } else if (error != ESP_OK) {
+        simple_ui_set_wifi_status("Could not start the Wi-Fi connection.",
+                                  SIMPLE_UI_WIFI_ERROR);
+    }
+}
+
+/* Runs in the LVGL timer context, never in the ESP-IDF Wi-Fi event task. */
+static void top_panel_wifi_status_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+
+    wifi_manager_status_t status = {0};
+    if (wifi_manager_get_status(&status) != ESP_OK) {
+        simple_ui_set_wifi_status("Wi-Fi status is unavailable.",
+                                  SIMPLE_UI_WIFI_ERROR);
+        status_bar_set_wifi_state(false, false);
+        return;
+    }
+
+    const char *message = wifi_manager_status_message(&status);
+    char connected_message[WIFI_MANAGER_IP_TEXT_LEN + 32];
+
+    switch (status.state) {
+    case WIFI_MANAGER_STATE_CONNECTED:
+        if (status.ip_address[0] != '\0') {
+            (void)snprintf(connected_message, sizeof(connected_message),
+                           "Connected. IP: %s", status.ip_address);
+            message = connected_message;
+        }
+        simple_ui_set_wifi_status(message, SIMPLE_UI_WIFI_CONNECTED);
+        status_bar_set_wifi_state(true, false);
+        break;
+
+    case WIFI_MANAGER_STATE_CONNECTING:
+    case WIFI_MANAGER_STATE_OBTAINING_IP:
+        simple_ui_set_wifi_status(message, SIMPLE_UI_WIFI_BUSY);
+        status_bar_set_wifi_state(false, true);
+        break;
+
+    case WIFI_MANAGER_STATE_FAILED:
+    case WIFI_MANAGER_STATE_DISABLED:
+        simple_ui_set_wifi_status(message, SIMPLE_UI_WIFI_ERROR);
+        status_bar_set_wifi_state(false, false);
+        break;
+
+    case WIFI_MANAGER_STATE_UNINITIALIZED:
+    case WIFI_MANAGER_STATE_DISCONNECTED:
+    default:
+        simple_ui_set_wifi_status(message, SIMPLE_UI_WIFI_IDLE);
+        status_bar_set_wifi_state(false, false);
+        break;
+    }
+}
 
 /* Animation callback to set the Y position. */
 static void set_obj_y_anim_cb(void *obj, int32_t value)
@@ -266,8 +330,13 @@ static void show_top_panel(void)
         lv_obj_set_scrollable(ui_top_panel, false);
         lv_obj_set_gesture_bubble(ui_top_panel, false);
 
-        simple_ui_create(ui_top_panel);
+        simple_ui_create(ui_top_panel, top_panel_connect_requested);
         create_panel_settings();
+
+        if (s_wifi_status_timer == NULL) {
+            s_wifi_status_timer = lv_timer_create(top_panel_wifi_status_timer_cb, 250, NULL);
+        }
+        top_panel_wifi_status_timer_cb(s_wifi_status_timer);
 
         lv_obj_add_event_cb(ui_top_panel, panel_drag_event_cb, LV_EVENT_PRESSING, NULL);
         lv_obj_add_event_cb(ui_top_panel, panel_drag_event_cb, LV_EVENT_RELEASED, NULL);

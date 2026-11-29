@@ -1,4 +1,3 @@
-
 #ifndef KEYBOARD_UI_H
 #define KEYBOARD_UI_H
 
@@ -8,23 +7,25 @@
 extern "C" {
 #endif
 
-/**
- * Create a simple UI containing a textbox
- * and an initially hidden on-screen keyboard.
- *
- * @param parent Parent LVGL object.
- *               Pass NULL to use the active screen.
- */
-void simple_ui_create(lv_obj_t *parent);
+typedef enum {
+    SIMPLE_UI_WIFI_IDLE = 0,
+    SIMPLE_UI_WIFI_BUSY,
+    SIMPLE_UI_WIFI_CONNECTED,
+    SIMPLE_UI_WIFI_ERROR,
+} simple_ui_wifi_status_t;
+
+typedef void (*simple_ui_connect_cb_t)(const char *ssid, const char *password);
 
 /**
- * Get the upper textbox object.
+ * Create the top-panel STA credentials form and its initially hidden keyboard.
  */
+void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb);
+
+/** Update the connection message, spinner and status color from the Wi-Fi state. */
+void simple_ui_set_wifi_status(const char *message, simple_ui_wifi_status_t status);
+
+/** Get the SSID and password text areas. */
 lv_obj_t *simple_ui_get_textarea(void);
-
-/**
- * Get the bottom textbox object
- */
 lv_obj_t *simple_ui_get_password_textarea(void);
 
 #ifdef __cplusplus

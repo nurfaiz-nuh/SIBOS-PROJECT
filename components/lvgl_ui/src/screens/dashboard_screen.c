@@ -140,7 +140,7 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
         return NULL;
     }
 
-    ui_page_add_header(page, "Home", "Your device at a glance");
+    ui_page_add_header(page, "Home", "Your device at a glance", UI_DEVICE_SOURCE_DS3231);
 
     lv_obj_t *welcome = lv_obj_create(page);
     lv_obj_set_size(welcome, lv_pct(100), 70);

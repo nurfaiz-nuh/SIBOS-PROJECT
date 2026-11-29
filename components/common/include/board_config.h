@@ -1,8 +1,8 @@
-#ifndef BOARD_MAIN_H
-#define BOARD_MAIN_H
+#ifndef BOARD_CONFIG_H
+#define BOARD_CONFIG_H
 
 /**
- * @file main.h
+ * @file board_config.h
  * @brief Board pin map - single source of truth for external wiring.
  *
  * Target board: Goouuu Tech ESP32-S3 (ESP32-S3-WROOM-1)
@@ -102,4 +102,4 @@
 #define BOARD_OPTO_AND_LED GPIO_NUM_16
 #define BOARD_SWITCH_INPUT GPIO_NUM_17
 
-#endif /* BOARD_MAIN_H */
+#endif /* BOARD_CONFIG_H */

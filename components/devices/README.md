@@ -2,7 +2,7 @@
 
 ESP-IDF 6.1 component for the board's INA226, DS3231, SPI3 SD card, PZEM-004T
 (V3.0 TTL) and PZEM-017 (RS485). All board GPIO assignments are read from
-`main/include/main.h`; this component does not duplicate GPIO numbers.
+`components/common/include/board_config.h`; this component does not duplicate GPIO numbers.
 
 ## Public headers
 
@@ -20,7 +20,7 @@ ESP-IDF 6.1 component for the board's INA226, DS3231, SPI3 SD card, PZEM-004T
    The current sdkconfig enables ESP32-S3 USB Serial/JTAG, which also uses
    GPIO19/GPIO20. `pzem004t_init()` therefore rejects those pins while that
    console is enabled. Assign UART1 to two genuinely unused board pins in
-   `main.h` before connecting the TTL PZEM-004T.
+   `board_config.h` before connecting the TTL PZEM-004T.
 2. **MAX485 direction:** `BOARD_UART_RTS` is currently NC. Assign a free GPIO
    before calling `pzem017_init()`. Connect MAX485 DE and /RE together to that
    RTS GPIO; connect MAX485 DI/RO to UART2 TX/RX as appropriate. The driver
@@ -37,7 +37,7 @@ ESP-IDF 6.1 component for the board's INA226, DS3231, SPI3 SD card, PZEM-004T
 6. **DS3231 SQW:** `ds3231_device_init(true)` selects/enables 1 Hz SQW.
    DS3231 INT/SQW is shared with alarm output; enabling SQW disables alarm
    interrupts on that pin.
-7. **SPI3:** SPI3 and SD CS pins must be wired as declared in `main.h`.
+7. **SPI3:** SPI3 and SD CS pins must be wired as declared in `board_config.h`.
    Mounting uses the mount path supplied to `sd_card_mount()`. Verify the SD
    breakout's signal levels are 3.3 V compatible.
 
@@ -80,7 +80,7 @@ ESP_ERROR_CHECK(ds3231_device_init(true)); // 1 Hz SQW
 ESP_ERROR_CHECK(sd_card_mount("/sdcard", false));
 
 pzem004t_config_t ac_cfg = pzem004t_default_config();
-// Replace TX/RX with the valid UART1 GPIO assignments in main.h.
+// Replace TX/RX with the valid UART1 GPIO assignments in board_config.h.
 ESP_ERROR_CHECK(pzem004t_init(&ac_cfg));
 
 pzem017_config_t dc_cfg = pzem017_default_config();

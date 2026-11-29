@@ -1,0 +1,12 @@
+menu "Wi-Fi manager"
+
+    config WIFI_MANAGER_ENABLE
+        bool "Enable Wi-Fi station connectivity"
+        default y if DISPLAY_PORT_BACKEND_LGFX
+        default n
+        help
+            Initialize the ESP32-S3 Wi-Fi station interface and allow the
+            top-panel form to connect to an access point. This is disabled
+            for virtual/QEMU display presets. Soft-AP mode is not enabled.
+
+endmenu

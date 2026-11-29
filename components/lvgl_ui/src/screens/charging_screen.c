@@ -15,7 +15,8 @@ lv_obj_t *charging_screen_create(lv_obj_t *parent)
         return NULL;
     }
 
-    ui_page_add_header(page, "Charging", "Live electrical input and energy accumulation");
+    /* Charging source is reserved for future integration: keep RED. */
+    ui_page_add_header(page, "Charging", "Live electrical input and energy accumulation", UI_DEVICE_SOURCE_NONE);
 
     lv_obj_t *metrics = lv_obj_create(page);
     lv_obj_set_size(metrics, lv_pct(100), 127);

@@ -47,7 +47,7 @@ static const char *s_page_symbols[LVGL_MASTER_PAGE_COUNT] = {
     NULL,
     LV_SYMBOL_UPLOAD,
     LV_SYMBOL_BATTERY_EMPTY,
-    LV_SYMBOL_SD_CARD,
+    LV_SYMBOL_DRIVE,
     LV_SYMBOL_ENVELOPE
 };
 

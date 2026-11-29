@@ -5,6 +5,12 @@
 
 #define UI_CHART_POINT_COUNT 12U
 
+#define UI_STATUS_RED   0xFF0000
+#define UI_STATUS_BLUE  0x0000FF
+#define UI_STATUS_GREEN 0x00FF00
+
+static lv_obj_t *s_device_status_dots[UI_DEVICE_SOURCE_COUNT];
+
 static void set_label_font(lv_obj_t *label, const lv_font_t *font, uint32_t color)
 {
     lv_obj_set_style_text_font(label, font, LV_PART_MAIN);
@@ -30,7 +36,8 @@ lv_obj_t *ui_page_create(lv_obj_t *parent)
     return page;
 }
 
-void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle)
+void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
+                        ui_device_source_t source)
 {
     if (page == NULL) return;
 
@@ -43,13 +50,59 @@ void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle)
 
     lv_obj_t *title_label = lv_label_create(header);
     lv_label_set_text(title_label, title != NULL ? title : "Screen");
+    lv_obj_set_width(title_label, lv_pct(88));
+    lv_label_set_long_mode(title_label, LV_LABEL_LONG_DOT);
     set_label_font(title_label, &lv_font_montserrat_16, UI_COLOR_TEXT);
     lv_obj_align(title_label, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t *subtitle_label = lv_label_create(header);
     lv_label_set_text(subtitle_label, subtitle != NULL ? subtitle : "");
+    lv_obj_set_width(subtitle_label, lv_pct(100));
+    lv_label_set_long_mode(subtitle_label, LV_LABEL_LONG_DOT);
     set_label_font(subtitle_label, &lv_font_montserrat_10, UI_COLOR_MUTED);
     lv_obj_align(subtitle_label, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+
+    /* Every page gets a dot. Pages without an implemented device source
+     * keep the default RED state until their integration is added. */
+    lv_obj_t *dot = lv_obj_create(header);
+    lv_obj_set_size(dot, 9, 9);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(UI_STATUS_RED), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(dot, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(dot, false);
+    lv_obj_align(dot, LV_ALIGN_TOP_RIGHT, -1, 4);
+    if (source > UI_DEVICE_SOURCE_NONE && source < UI_DEVICE_SOURCE_COUNT) {
+        s_device_status_dots[source] = dot;
+    }
+
+    /* File Lists represents two independent storage devices: SD is the
+     * primary live indicator; NVS is a separate RED placeholder for now. */
+    if (source == UI_DEVICE_SOURCE_SD_CARD) {
+        lv_obj_t *nvs_dot = lv_obj_create(header);
+        lv_obj_set_size(nvs_dot, 8, 8);
+        lv_obj_set_style_bg_color(nvs_dot, lv_color_hex(UI_STATUS_RED), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(nvs_dot, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_width(nvs_dot, 0, LV_PART_MAIN);
+        lv_obj_set_style_radius(nvs_dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(nvs_dot, 0, LV_PART_MAIN);
+        lv_obj_set_scrollable(nvs_dot, false);
+        lv_obj_align(nvs_dot, LV_ALIGN_TOP_RIGHT, -15, 4);
+        s_device_status_dots[UI_DEVICE_SOURCE_NVS_FLASH] = nvs_dot;
+    }
+}
+
+void ui_page_set_device_status(ui_device_source_t source, ui_device_status_t status)
+{
+    if (source <= UI_DEVICE_SOURCE_NONE || source >= UI_DEVICE_SOURCE_COUNT) return;
+    lv_obj_t *dot = s_device_status_dots[source];
+    if (dot == NULL) return;
+
+    uint32_t color = UI_STATUS_RED;
+    if (status == UI_DEVICE_STATUS_BLUE) color = UI_STATUS_BLUE;
+    else if (status == UI_DEVICE_STATUS_GREEN) color = UI_STATUS_GREEN;
+    lv_obj_set_style_bg_color(dot, lv_color_hex(color), LV_PART_MAIN);
 }
 
 void ui_metric_card_create(lv_obj_t *parent, const char *title,

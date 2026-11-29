@@ -62,7 +62,8 @@ lv_obj_t *logged_users_screen_create(lv_obj_t *parent)
         return NULL;
     }
 
-    ui_page_add_header(page, "Logged In Users", "Active accounts and session information");
+    /* Wi-Fi login/session monitoring is not integrated yet: keep RED. */
+    ui_page_add_header(page, "Logged In Users", "Active accounts and session information", UI_DEVICE_SOURCE_NONE);
 
     s_users_container = lv_obj_create(page);
     lv_obj_set_size(s_users_container, lv_pct(100), LV_SIZE_CONTENT);

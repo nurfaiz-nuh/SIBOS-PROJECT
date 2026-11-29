@@ -10,6 +10,11 @@
 #include "widgets/status_bar.h"
 #include "widgets/top_panel.h"
 #include "widgets/ui_components.h"
+#include "device_data.h"
+#include "sdkconfig.h"
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#include "sd_card.h"
+#endif
 #include "widgets/ui_theme.h"
 
 #include <stddef.h>
@@ -22,6 +27,9 @@ static lv_obj_t *s_page_area;
 static lv_obj_t *s_pages[LVGL_MASTER_PAGE_COUNT];
 static navigation_sidebar_t s_sidebar;
 static lvgl_master_page_t s_active_page = LVGL_MASTER_PAGE_HOME;
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+static bool s_sd_data_retrieved;
+#endif
 
 static void master_navigation_cb(lvgl_master_page_t page, void *user_data)
 {
@@ -124,6 +132,58 @@ void lvgl_master_set_status(const lvgl_master_status_t *status)
     ui_theme_refresh();
 }
 
+static ui_device_status_t map_device_status(device_status_t status,
+                                             bool data_valid,
+                                             uint32_t init_attempts)
+{
+    if (status == DEVICE_STATUS_READY && data_valid)
+        return UI_DEVICE_STATUS_GREEN;
+    /* READY means the communication interface initialized successfully.
+     * Until a valid sample is retrieved, show BLUE. RECOVERING means the
+     * last communication attempt failed, so it must return to RED. */
+    (void)init_attempts;
+    if (status == DEVICE_STATUS_READY)
+        return UI_DEVICE_STATUS_BLUE;
+    return UI_DEVICE_STATUS_RED;
+}
+
+void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot)
+{
+    if (snapshot == NULL) return;
+
+    ui_page_set_device_status(
+        UI_DEVICE_SOURCE_DS3231,
+        map_device_status(snapshot->rtc_status,
+                          snapshot->rtc_time_valid && snapshot->rtc_temperature_valid,
+                          snapshot->rtc_init_attempts));
+    ui_page_set_device_status(
+        UI_DEVICE_SOURCE_PZEM017,
+        map_device_status(snapshot->pzem017_status, snapshot->pzem017_valid,
+                          snapshot->pzem017_init_attempts));
+    ui_page_set_device_status(
+        UI_DEVICE_SOURCE_PZEM004T,
+        map_device_status(snapshot->pzem004t_status, snapshot->pzem004t_valid,
+                          snapshot->pzem004t_init_attempts));
+    ui_page_set_device_status(
+        UI_DEVICE_SOURCE_INA226,
+        map_device_status(snapshot->ina226_status, snapshot->ina226_valid,
+                          snapshot->ina226_init_attempts));
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+    /* Mounted means the storage interface is reachable; a file-list update
+     * promotes it to GREEN once data has actually been retrieved. */
+    ui_page_set_device_status(UI_DEVICE_SOURCE_SD_CARD,
+                              !sd_card_is_mounted()
+                                  ? UI_DEVICE_STATUS_RED
+                                  : (s_sd_data_retrieved
+                                         ? UI_DEVICE_STATUS_GREEN
+                                         : UI_DEVICE_STATUS_BLUE));
+#else
+    ui_page_set_device_status(UI_DEVICE_SOURCE_SD_CARD, UI_DEVICE_STATUS_RED);
+#endif
+    /* NVS Flash remains a RED placeholder until its integration exists.
+     * The File Lists indicator currently represents the SD Card only. */
+}
+
 void lvgl_master_set_battery_data(lvgl_battery_id_t battery,
                                   const lvgl_master_battery_data_t *data)
 {
@@ -155,6 +215,17 @@ void lvgl_master_set_discharging_data(const lvgl_master_power_data_t *data)
 void lvgl_master_set_file_entries(const lvgl_master_file_entry_t *entries, size_t count)
 {
     file_manager_screen_set_entries(entries, count);
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+    s_sd_data_retrieved = (entries != NULL);
+    ui_page_set_device_status(UI_DEVICE_SOURCE_SD_CARD,
+                              !sd_card_is_mounted()
+                                  ? UI_DEVICE_STATUS_RED
+                                  : (s_sd_data_retrieved
+                                         ? UI_DEVICE_STATUS_GREEN
+                                         : UI_DEVICE_STATUS_BLUE));
+#else
+    ui_page_set_device_status(UI_DEVICE_SOURCE_SD_CARD, UI_DEVICE_STATUS_RED);
+#endif
     ui_theme_refresh();
 }
 

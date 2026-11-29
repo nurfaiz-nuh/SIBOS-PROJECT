@@ -34,12 +34,12 @@
 #define LGFX_USE_V1
 #include <LovyanGFX.hpp>
 
-#include "main.h"
+#include "board_config.h"
 
 // ============================================================
 // Display & touch hardware configuration
 //
-// Pin assignments come from main/include/main.h (board pin map).
+// Pin assignments come from components/common/include/board_config.h (board pin map).
 // The ILI9341 panel and XPT2046 touch controller share the 80 MHz SPI2 bus.
 // ============================================================
 

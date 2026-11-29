@@ -8,6 +8,8 @@ static lv_obj_t *s_wifi_label;
 static lv_obj_t *s_wifi_icon_label;
 static lv_obj_t *s_temperature_label;
 static lv_obj_t *s_theme_label;
+static bool s_wifi_connected;
+static bool s_wifi_connecting;
 
 static void configure_status_group(lv_obj_t *group, int32_t width)
 {
@@ -114,6 +116,28 @@ void status_bar_set_theme(bool dark)
     }
 }
 
+void status_bar_set_wifi_state(bool connected, bool connecting)
+{
+    s_wifi_connected = connected;
+    s_wifi_connecting = connecting && !connected;
+
+    if (s_wifi_label == NULL || s_wifi_icon_label == NULL) {
+        return;
+    }
+
+    const char *text = connected ? "Wi-Fi STA"
+                       : connecting ? "Wi-Fi..."
+                                    : "Wi-Fi off";
+    const uint32_t color = connected ? UI_COLOR_GREEN
+                           : connecting ? UI_COLOR_ACCENT
+                                        : UI_COLOR_MUTED;
+    const lv_color_t text_color = lv_color_hex(color);
+
+    lv_label_set_text(s_wifi_label, text);
+    lv_obj_set_style_text_color(s_wifi_label, text_color, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_wifi_icon_label, text_color, LV_PART_MAIN);
+}
+
 void status_bar_update(const lvgl_master_status_t *status)
 {
     if (s_datetime_label == NULL || s_wifi_label == NULL ||
@@ -131,14 +155,18 @@ void status_bar_update(const lvgl_master_status_t *status)
     (void)snprintf(datetime, sizeof(datetime), "%s  %s", time_text, date_text);
 
     const bool wifi_ap = status != NULL && status->wifi_ap_mode;
-    const bool wifi_sta = status != NULL && status->wifi_connected && !wifi_ap;
+    const bool wifi_sta = (s_wifi_connected ||
+                           (status != NULL && status->wifi_connected)) && !wifi_ap;
+    const bool wifi_connecting = s_wifi_connecting && !wifi_ap && !wifi_sta;
 
     const char *wifi_mode_text = wifi_ap ? "Wi-Fi AP"
                                 : wifi_sta ? "Wi-Fi STA"
-                                           : "Wi-Fi off";
+                                : wifi_connecting ? "Wi-Fi..."
+                                                  : "Wi-Fi off";
     const uint32_t wifi_color = wifi_ap ? 0x38BDF8
                               : wifi_sta ? UI_COLOR_GREEN
-                                         : UI_COLOR_MUTED;
+                              : wifi_connecting ? UI_COLOR_ACCENT
+                                                : UI_COLOR_MUTED;
 
     if (status != NULL && status->temperature_valid) {
         (void)snprintf(temperature, sizeof(temperature), "%.1f°C",

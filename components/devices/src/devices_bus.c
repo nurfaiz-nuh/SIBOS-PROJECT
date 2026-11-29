@@ -1,5 +1,5 @@
 #include "devices_bus.h"
-#include "main.h"
+#include "board_config.h"
 #include "driver/i2c_master.h"
 
 static i2c_master_bus_handle_t s_i2c_bus;

@@ -10,7 +10,9 @@ idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "include"
     REQUIRES
+        common
         devices
+        wifi_manager
         graphics
         terminal
         lvgl_ui

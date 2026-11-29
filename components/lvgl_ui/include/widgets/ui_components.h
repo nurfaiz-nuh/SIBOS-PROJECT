@@ -36,8 +36,27 @@ typedef struct {
     bool has_forecast;
 } ui_trend_chart_t;
 
+typedef enum {
+    UI_DEVICE_SOURCE_NONE = 0,
+    UI_DEVICE_SOURCE_DS3231,
+    UI_DEVICE_SOURCE_PZEM017,
+    UI_DEVICE_SOURCE_PZEM004T,
+    UI_DEVICE_SOURCE_INA226,
+    UI_DEVICE_SOURCE_SD_CARD,
+    UI_DEVICE_SOURCE_NVS_FLASH,
+    UI_DEVICE_SOURCE_COUNT
+} ui_device_source_t;
+
+typedef enum {
+    UI_DEVICE_STATUS_RED = 0,   /* No communication / unavailable */
+    UI_DEVICE_STATUS_BLUE,      /* Communication initialized; no valid data */
+    UI_DEVICE_STATUS_GREEN      /* Valid data is being retrieved */
+} ui_device_status_t;
+
 lv_obj_t *ui_page_create(lv_obj_t *parent);
-void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle);
+void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
+                        ui_device_source_t source);
+void ui_page_set_device_status(ui_device_source_t source, ui_device_status_t status);
 
 void ui_metric_card_create(lv_obj_t *parent,
                            const char *title,
