@@ -34,7 +34,7 @@
         <p class="auth-feedback" id="auth-feedback" role="status" aria-live="polite"></p>
         <button class="auth-submit" id="auth-submit" type="submit">Sign in</button>
       </form>
-      <p class="auth-security-note"><span></span> Administrator login · HTTP traffic is not encrypted</p>
+      <p class="auth-security-note"><span></span> Local account login · HTTP traffic is not encrypted</p>
     </div>
   </section>
   <div class="app-shell" id="app-shell" hidden>
@@ -77,7 +77,7 @@
         <div class="topbar-actions">
           <div class="topbar-connect" id="topbar-connect" data-state="offline"><span class="status-pulse"></span><span id="topbar-connect-text">OFFLINE</span></div>
           <div class="topbar-time"><strong id="clock">--:--</strong><span id="date-label">LOCAL TIME</span></div>
-          <span class="auth-user-chip" id="auth-user-chip" hidden><span>USER</span><strong id="auth-user-name">admin</strong></span>
+          <span class="auth-user-chip" id="auth-user-chip" hidden><span id="auth-user-role">USER</span><strong id="auth-user-name">admin</strong></span>
           <button class="icon-button logout-button" id="logout-button" type="button" aria-label="Sign out" title="Sign out" hidden><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3m9-9h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-6"/></svg></button>
           <button class="icon-button theme-button" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch theme">
             <svg class="theme-icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
@@ -165,21 +165,53 @@
 
         <section class="page" data-page="files" aria-labelledby="files-heading" hidden>
           <div class="page-intro"><div><div class="eyebrow">STORAGE / BROWSER</div><h2 id="files-heading">File Lists</h2><p>Browse files and directories available on the board.</p></div><span class="source-status status-na" id="files-state"><i></i> CHECKING STORAGE</span></div>
-          <section class="panel storage-summary"><div class="storage-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><div><span class="eyebrow">SD CARD STORAGE</span><h3 id="storage-summary-title">Checking SD card</h3><p id="storage-summary-description">Reading the mounted card state from the device API.</p></div><div class="storage-indicator" id="storage-indicator"><i></i> CHECKING</div></section>
-          <section class="panel file-browser"><div class="file-toolbar"><div class="file-path"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>SD</span><b id="file-path-label">/</b></div><div class="file-toolbar-actions"><button class="text-button" id="file-up" type="button" disabled>↑ Up</button><span class="muted-label" id="file-count">0 ITEMS</span><button class="text-button" id="file-refresh" type="button">Refresh ↻</button></div></div><div class="file-table-head"><span>NAME</span><span>TYPE</span><span>SIZE</span></div><div class="file-empty" id="file-empty"><div class="empty-file-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><strong id="file-empty-title">Waiting for storage data</strong><p id="file-empty-description">The page lists the SD-card root when the card is enabled and already mounted.</p></div><div class="file-rows" id="file-rows" hidden></div></section>
-          <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>SD CARD · FILE MANAGER</span></footer>
+          <section class="panel storage-summary"><div class="storage-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><div><span class="eyebrow">DEVICE STORAGE</span><h3 id="storage-summary-title">Checking storage</h3><p id="storage-summary-description">Browse the SD card and inspect NVS Flash through administrator-only read access.</p></div><div class="storage-indicator" id="storage-indicator"><i></i> CHECKING</div></section>
+          <section class="panel file-browser">
+            <div class="file-source-tabs" role="group" aria-label="Storage source">
+              <button class="storage-source active" id="storage-source-sd" data-storage-source="sd" type="button" aria-pressed="true">SD CARD</button>
+              <button class="storage-source" id="storage-source-nvs" data-storage-source="nvs" type="button" aria-pressed="false">NVS FLASH <small>ADMIN</small></button>
+            </div>
+            <div class="file-toolbar"><div class="file-path"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span id="file-source-label">SD CARD</span><b id="file-path-label">/</b></div><div class="file-toolbar-actions"><button class="text-button" id="file-up" type="button" disabled>↑ Up</button><span class="muted-label" id="file-count">0 ITEMS</span><button class="text-button" id="file-refresh" type="button">Refresh ↻</button></div></div>
+            <div class="file-table-head"><span>NAME</span><span>TYPE</span><span>SIZE</span></div>
+            <div class="file-empty" id="file-empty"><div class="empty-file-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><strong id="file-empty-title">Waiting for storage data</strong><p id="file-empty-description">Choose SD Card or NVS Flash to browse device storage.</p></div>
+            <div class="file-rows" id="file-rows" hidden></div>
+          </section>
+          <div class="storage-dialog-backdrop" id="storage-file-dialog" hidden>
+            <section class="storage-dialog" role="dialog" aria-modal="true" aria-labelledby="storage-dialog-title">
+              <div class="storage-dialog-heading">
+                <div><span class="eyebrow">FILE PREVIEW</span><h3 id="storage-dialog-title">File details</h3><p id="storage-dialog-meta"></p></div>
+                <button class="icon-button" id="storage-dialog-close" type="button" aria-label="Close file preview">×</button>
+              </div>
+              <pre class="storage-dialog-content" id="storage-dialog-content"></pre>
+              <div class="storage-dialog-footer"><span>READ ONLY · NO FILE CHANGES</span><button class="action-button action-off" id="storage-dialog-done" type="button">CLOSE</button></div>
+            </section>
+          </div>
+          <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>SD CARD · NVS FLASH · READ ONLY</span></footer>
         </section>
 
         <section class="page" data-page="users" aria-labelledby="users-heading" hidden>
           <div class="page-intro"><div><div class="eyebrow">ACCESS / SESSIONS</div><h2 id="users-heading">Web Clients</h2><p>See visitors who contacted the HTTP server and identify authenticated sessions.</p></div><span class="source-status status-na"><i></i> LOCAL AUTHENTICATION</span></div>
-          <section class="panel users-summary"><div class="users-avatar-stack"><span>A</span></div><div><span class="eyebrow">ADMINISTRATOR ACCOUNT</span><h3 id="users-account-name">Signed in</h3><p>The local administrator account controls access to device telemetry, storage listing and GPIO output.</p></div><span class="state-tag online">AUTHENTICATED</span></section>
-          <section class="panel users-table">
+          <section class="panel users-summary"><div class="users-avatar-stack"><span id="users-account-initial">U</span></div><div><span class="eyebrow" id="users-account-kicker">SIGNED-IN ACCOUNT</span><h3 id="users-account-name">Signed in</h3><p id="users-account-description">Your account provides access to the device dashboard.</p></div><span class="state-tag online" id="users-role-tag">USER</span></section>
+          <section class="panel users-table account-management" id="users-account-management" hidden>
+            <div class="panel-heading"><div><span class="eyebrow">ACCOUNT MANAGEMENT</span><h3>Registered user accounts</h3><p>Create accounts for additional dashboard users.</p></div><span class="muted-label" id="users-account-count">1 ACCOUNT</span></div>
+            <form class="account-create-form" id="user-create-form">
+              <div class="account-create-fields">
+                <label>USERNAME<input id="new-user-username" name="username" type="text" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]+" autocomplete="off" required></label>
+                <label>PASSWORD<input id="new-user-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+                <label>CONFIRM PASSWORD<input id="new-user-confirm" name="confirm" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
+              </div>
+              <div class="account-create-actions"><small>3–32 characters for username · 12–128 for password</small><button class="action-button action-on" id="user-create-submit" type="submit">CREATE USER</button></div>
+              <p class="account-create-feedback" id="user-create-feedback" role="status"></p>
+            </form>
+            <div class="registered-user-list" id="registered-user-list"><div class="client-empty">Loading accounts…</div></div>
+          </section>
+          <section class="panel users-table" id="users-client-panel">
             <div class="panel-heading"><div><span class="eyebrow">HTTP CLIENT MONITOR</span><h3>Recently observed clients</h3></div><span class="muted-label" id="users-client-count">0 CLIENTS</span></div>
             <div class="client-list" id="users-client-list"><div class="client-empty">Waiting for web requests…</div></div>
-            <p class="client-footnote">Clients are detected when they send an HTTP request. Active means seen within 60 seconds; records expire after 10 minutes.</p>
+            <p class="client-footnote">Authenticated accounts are listed separately, even when they share an IP address and browser family. Unauthenticated visitors are grouped by IP and browser. Active means seen within 60 seconds; records expire after 10 minutes.</p>
           </section>
-          <section class="panel users-table account-security"><div class="panel-heading"><div><span class="eyebrow">ACCOUNT SECURITY</span><h3>Administrator session</h3></div><span class="muted-label">HTTP</span></div><div class="account-security-content"><div class="auth-account-details"><div><span>Account</span><strong id="users-account-detail">—</strong></div><div><span>Role</span><strong>Administrator</strong></div><div><span>Session</span><strong>HttpOnly session cookie · 8-hour sliding expiry</strong></div><div><span>Credential storage</span><strong>Salted PBKDF2-SHA256 verifier in NVS</strong></div></div><div class="account-actions"><button class="action-button action-off" id="users-logout-button" type="button">SIGN OUT</button></div></div></section>
-          <div class="info-note"><span class="note-icon">i</span><span>Client records identify an IP address and browser family, not a guaranteed physical device. Multiple devices behind the same router may share one IP address. Only a valid administrator session is marked logged in.</span></div>
+          <section class="panel users-table account-security"><div class="panel-heading"><div><span class="eyebrow">ACCOUNT SECURITY</span><h3>Current session</h3></div><span class="muted-label">HTTP</span></div><div class="account-security-content"><div class="auth-account-details"><div><span>Account</span><strong id="users-account-detail">—</strong></div><div><span>Role</span><strong id="users-account-role">User</strong></div><div><span>Session</span><strong>HttpOnly session cookie · 8-hour sliding expiry</strong></div><div><span>Credential storage</span><strong>Salted PBKDF2-SHA256 verifier in NVS</strong></div></div><div class="account-actions"><button class="action-button action-off" id="users-logout-button" type="button">SIGN OUT</button></div></div></section>
+          <div class="info-note"><span class="note-icon">i</span><span>Client records identify an IP address and browser family, not a guaranteed physical device. Multiple devices behind the same router may share one IP address. Authenticated entries display their account name and role.</span></div>
           <footer class="page-footer"><span>YOTTA ENERGY MONITOR</span><span>ACCESS CONTROL</span></footer>
         </section>
 

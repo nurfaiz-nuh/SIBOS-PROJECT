@@ -77,8 +77,8 @@ void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
         s_device_status_dots[source] = dot;
     }
 
-    /* File Lists represents two independent storage devices: SD is the
-     * primary live indicator; NVS is a separate RED placeholder for now. */
+    /* File Manager reports SD-card readiness and the protected NVS state
+     * through separate status indicators. */
     if (source == UI_DEVICE_SOURCE_SD_CARD) {
         lv_obj_t *nvs_dot = lv_obj_create(header);
         lv_obj_set_size(nvs_dot, 8, 8);

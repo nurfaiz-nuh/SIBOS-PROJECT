@@ -3,6 +3,7 @@
 #include "lgfx_config.hpp"
 
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
@@ -10,6 +11,20 @@
 static const char *TAG = "lvgl_port";
 
 LGFX lcd;
+
+static lvgl_port_perf_stats_t s_perf_stats;
+
+void lvgl_port_perf_reset(void)
+{
+    s_perf_stats = {};
+}
+
+void lvgl_port_perf_get_stats(lvgl_port_perf_stats_t *stats)
+{
+    if (stats != nullptr) {
+        *stats = s_perf_stats;
+    }
+}
 
 #if CONFIG_DISPLAY_PORT_COLOR_CALIBRATION_ENABLE && \
     ((CONFIG_DISPLAY_PORT_COLOR_RED_GAIN != 100) || \
@@ -142,9 +157,14 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     const uint32_t w = static_cast<uint32_t>(area->x2 - area->x1 + 1);
     const uint32_t h = static_cast<uint32_t>(area->y2 - area->y1 + 1);
     const uint32_t pixel_count = w * h;
+    const int64_t flush_started_us = esp_timer_get_time();
+    int64_t convert_elapsed_us = 0;
+    int64_t write_elapsed_us = 0;
 
     lcd.startWrite();
     lcd.setAddrWindow(area->x1, area->y1, w, h);
+    const int64_t setup_elapsed_us =
+        esp_timer_get_time() - flush_started_us;
 
 #if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 
@@ -159,17 +179,21 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
             chunk_count = COLOR_CALIBRATION_CHUNK_PIXELS;
         }
 
+        const int64_t convert_started_us = esp_timer_get_time();
         for (uint32_t i = 0; i < chunk_count; ++i) {
             convert_rgb888_bgr_to_ili9341_rgb666(
                 source + ((offset + i) * 3U),
                 s_rgb666_chunk + (i * 3U));
         }
+        convert_elapsed_us += esp_timer_get_time() - convert_started_us;
 
         // s_rgb666_chunk is R,G,B in memory and matches LovyanGFX's
         // rgb888_3Byte destination representation. No channel conversion
         // is requested here; the bytes go to the ILI9341 in RGB666 mode.
+        const int64_t write_started_us = esp_timer_get_time();
         lcd.writePixels(static_cast<const void *>(s_rgb666_chunk),
                         chunk_count, false);
+        write_elapsed_us += esp_timer_get_time() - write_started_us;
         offset += chunk_count;
     }
 
@@ -186,21 +210,56 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
             chunk_count = COLOR_CALIBRATION_CHUNK_PIXELS;
         }
 
+        const int64_t convert_started_us = esp_timer_get_time();
         for (uint32_t i = 0; i < chunk_count; ++i) {
             s_color_calibration_chunk[i] =
                 calibrate_rgb565_swapped(source[offset + i]);
         }
+        convert_elapsed_us += esp_timer_get_time() - convert_started_us;
 
+        const int64_t write_started_us = esp_timer_get_time();
         lcd.writePixels(s_color_calibration_chunk, chunk_count);
+        write_elapsed_us += esp_timer_get_time() - write_started_us;
         offset += chunk_count;
     }
 #else
+    const int64_t write_started_us = esp_timer_get_time();
     lcd.writePixels(reinterpret_cast<uint16_t *>(px_map), pixel_count);
+    write_elapsed_us += esp_timer_get_time() - write_started_us;
 #endif
 
 #endif // CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 
+    const int64_t end_write_started_us = esp_timer_get_time();
     lcd.endWrite();
+    const int64_t end_write_elapsed_us =
+        esp_timer_get_time() - end_write_started_us;
+    const int64_t flush_elapsed_us =
+        esp_timer_get_time() - flush_started_us;
+
+    s_perf_stats.flush_count++;
+    s_perf_stats.flush_pixels += pixel_count;
+    s_perf_stats.flush_total_us += (uint64_t)flush_elapsed_us;
+    s_perf_stats.convert_total_us += (uint64_t)convert_elapsed_us;
+    s_perf_stats.write_total_us += (uint64_t)write_elapsed_us;
+    s_perf_stats.end_write_total_us += (uint64_t)end_write_elapsed_us;
+    if ((uint64_t)flush_elapsed_us > s_perf_stats.flush_max_us) {
+        s_perf_stats.flush_max_us = (uint64_t)flush_elapsed_us;
+    }
+
+    if (flush_elapsed_us >= 20000) {
+        ESP_LOGW(TAG,
+                 "Slow LCD flush: %lld ms area=(%d,%d %ux%u) pixels=%lu "
+                 "setup=%lld us convert=%lld us write=%lld us end=%lld us",
+                 (long long)(flush_elapsed_us / 1000LL),
+                 (int)area->x1, (int)area->y1,
+                 (unsigned)w, (unsigned)h,
+                 (unsigned long)pixel_count,
+                 (long long)setup_elapsed_us,
+                 (long long)convert_elapsed_us,
+                 (long long)write_elapsed_us,
+                 (long long)end_write_elapsed_us);
+    }
 
 #if CONFIG_DISPLAY_PORT_LEGACY_FPS_CAP
     // Cap framerate to ~13 FPS to mimic old test-lvgl baseline
@@ -220,7 +279,21 @@ static void my_touchpad_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
     uint_fast16_t touchX, touchY;
+    const int64_t touch_started_us = esp_timer_get_time();
     bool touched = lcd.getTouch(&touchX, &touchY);
+    const int64_t touch_elapsed_us =
+        esp_timer_get_time() - touch_started_us;
+
+    s_perf_stats.touch_read_count++;
+    s_perf_stats.touch_total_us += (uint64_t)touch_elapsed_us;
+    if ((uint64_t)touch_elapsed_us > s_perf_stats.touch_max_us) {
+        s_perf_stats.touch_max_us = (uint64_t)touch_elapsed_us;
+    }
+
+    if (touch_elapsed_us >= 20000) {
+        ESP_LOGW(TAG, "Slow XPT2046 touch read: %lld us",
+                 (long long)touch_elapsed_us);
+    }
 
     if (!touched) {
         data->state = LV_INDEV_STATE_RELEASED;

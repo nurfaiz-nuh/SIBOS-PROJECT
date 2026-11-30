@@ -2,6 +2,7 @@
 #include "widgets/ui_components.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #define STATUS_BAR_HEIGHT       25
 #define STATUS_BAR_WIFI_AP_BLUE  0x60A5FA
@@ -31,6 +32,20 @@ static float s_temperature_override_c;
 
 static uint8_t s_pull_tab_mask[LV_CANVAS_BUF_SIZE(PULL_TAB_WIDTH,
                                                    PULL_TAB_HEIGHT, 8, 1)];
+
+static void status_bar_set_label_text_if_changed(lv_obj_t *label,
+                                                 const char *text)
+{
+    if (label == NULL) {
+        return;
+    }
+
+    const char *current = lv_label_get_text(label);
+    const char *next = text != NULL ? text : "";
+    if (current == NULL || strcmp(current, next) != 0) {
+        lv_label_set_text(label, next);
+    }
+}
 
 static void configure_status_group(lv_obj_t *group, int32_t width)
 {
@@ -263,7 +278,7 @@ void status_bar_set_datetime(const char *time_text, const char *date_text)
         char datetime[48];
         (void)snprintf(datetime, sizeof(datetime), "%s  %s",
                        s_datetime_time_override, s_datetime_date_override);
-        lv_label_set_text(s_datetime_label, datetime);
+        status_bar_set_label_text_if_changed(s_datetime_label, datetime);
     }
 }
 
@@ -275,7 +290,7 @@ void status_bar_clear_datetime_override(void)
         char datetime[48];
         (void)snprintf(datetime, sizeof(datetime), "%s  %s",
                        s_datetime_fallback_time, s_datetime_fallback_date);
-        lv_label_set_text(s_datetime_label, datetime);
+        status_bar_set_label_text_if_changed(s_datetime_label, datetime);
     }
 }
 
@@ -297,7 +312,7 @@ void status_bar_set_temperature(bool valid, float temperature_c)
             lv_obj_set_style_text_color(s_temperature_label,
                                         lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
         }
-        lv_label_set_text(s_temperature_label, temperature);
+        status_bar_set_label_text_if_changed(s_temperature_label, temperature);
     }
 }
 
@@ -307,17 +322,19 @@ static void status_bar_apply_wifi_mode(bool connected, bool connecting, bool ap_
         return;
     }
 
-    const char *mode = ap_mode ? "AP"
-                      : connected ? "STA"
+    /* In AP+STA mode the recovery AP remains active while STA is online.
+     * Show the usable STA connection first; AP is the fallback state. */
+    const char *mode = connected ? "STA"
+                      : ap_mode ? "AP"
                       : connecting ? "..."
                                    : "OFF";
-    const uint32_t color = ap_mode ? STATUS_BAR_WIFI_AP_BLUE
-                           : connected ? 0x00FF00
+    const uint32_t color = connected ? 0x00FF00
+                           : ap_mode ? STATUS_BAR_WIFI_AP_BLUE
                            : connecting ? UI_COLOR_ACCENT
                                         : UI_COLOR_MUTED;
     const lv_color_t text_color = lv_color_hex(color);
 
-    lv_label_set_text(s_wifi_label, mode);
+    status_bar_set_label_text_if_changed(s_wifi_label, mode);
     lv_obj_set_style_text_color(s_wifi_label, text_color, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_wifi_icon_label, text_color, LV_PART_MAIN);
 }
@@ -364,11 +381,8 @@ void status_bar_update(const lvgl_master_status_t *status)
 
     if (status != NULL) {
         s_wifi_ap_mode = status->wifi_ap_mode;
-        if (s_wifi_ap_mode) {
-            s_wifi_connected = false;
-            s_wifi_connecting = false;
-        } else if (status->wifi_connected) {
-            s_wifi_connected = true;
+        s_wifi_connected = status->wifi_connected;
+        if (s_wifi_connected) {
             s_wifi_connecting = false;
         }
     }
@@ -386,8 +400,8 @@ void status_bar_update(const lvgl_master_status_t *status)
         (void)snprintf(temperature, sizeof(temperature), "--.-°C");
     }
 
-    lv_label_set_text(s_datetime_label, datetime);
-    lv_label_set_text(s_temperature_label, temperature);
+    status_bar_set_label_text_if_changed(s_datetime_label, datetime);
+    status_bar_set_label_text_if_changed(s_temperature_label, temperature);
 
     if (temperature_valid) {
         lv_obj_set_style_text_color(s_temperature_label,

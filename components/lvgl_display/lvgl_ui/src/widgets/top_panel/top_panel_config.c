@@ -7,6 +7,7 @@
 
 #include "sdkconfig.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "wifi_manager.h"
 #include "web_server.h"
 #include "device_data.h"
@@ -17,6 +18,8 @@
 #include "widgets/ui_theme.h"
 #include "widgets/ui_time_format.h"
 #include "widgets/ui_components.h"
+
+static const char *TAG = "top_panel_config";
 
 #ifndef CONFIG_DEVICES_ENABLE_DS3231
 #define CONFIG_DEVICES_ENABLE_DS3231 0
@@ -102,11 +105,42 @@ static uint32_t s_last_network_time_generation_applied;
 
 static lv_timer_t *s_refresh_timer;
 static bool s_created;
+static uint32_t s_refresh_stats_count;
+static uint64_t s_refresh_stats_total_us;
+static uint64_t s_refresh_stats_max_us;
+static uint64_t s_refresh_stats_wifi_us;
+static uint64_t s_refresh_stats_rtc_us;
+static uint64_t s_refresh_stats_network_time_us;
+static uint64_t s_refresh_stats_temperature_us;
+static uint64_t s_refresh_stats_page_us;
 
 static void config_close_saved_network_popup(void);
 static void config_close_network_time_popup(void);
 static void config_update_network_time_popup(void);
 static void config_refresh_saved_network_count(void);
+
+static void config_label_set_text_if_changed(lv_obj_t *label, const char *text)
+{
+    if (label == NULL) {
+        return;
+    }
+
+    const char *current = lv_label_get_text(label);
+    const char *next = text != NULL ? text : "";
+    if (current == NULL || strcmp(current, next) != 0) {
+        lv_label_set_text(label, next);
+    }
+}
+
+static bool config_page_is_visible(lv_obj_t *page)
+{
+    if (page == NULL || lv_obj_is_hidden(page)) {
+        return false;
+    }
+
+    lv_obj_t *panel = lv_obj_get_parent(page);
+    return panel != NULL && !lv_obj_is_hidden(panel);
+}
 
 static void config_page_style(lv_obj_t *page)
 {
@@ -179,11 +213,9 @@ static void config_show_page(config_page_t page)
     lv_obj_set_hidden(s_rtc_page, page != CONFIG_PAGE_RTC);
     lv_obj_set_hidden(s_temperature_page, page != CONFIG_PAGE_TEMPERATURE);
 
-    if (page == CONFIG_PAGE_RTC) {
-        rtc_editor_refresh();
-    } else if (page == CONFIG_PAGE_MAIN) {
-        top_panel_config_refresh();
-    }
+    /* Refresh only the newly visible page, while the shared status bar is
+     * refreshed on every call regardless of the drawer's visibility. */
+    top_panel_config_refresh();
 }
 
 void top_panel_config_show_main(void)
@@ -509,27 +541,27 @@ static void config_update_web_server_page(void)
         wifi_status.state == WIFI_MANAGER_STATE_CONNECTED;
 
     if (wifi_error != ESP_OK) {
-        lv_label_set_text(s_web_server_ssid_label, "Wi-Fi status unavailable");
-        lv_label_set_text(s_web_server_ip_label, "IP address unavailable");
+        config_label_set_text_if_changed(s_web_server_ssid_label, "Wi-Fi status unavailable");
+        config_label_set_text_if_changed(s_web_server_ip_label, "IP address unavailable");
     } else {
         if (wifi_connected && wifi_status.ssid[0] != '\0') {
-            lv_label_set_text(s_web_server_ssid_label, wifi_status.ssid);
+            config_label_set_text_if_changed(s_web_server_ssid_label, wifi_status.ssid);
         } else if (wifi_status.state == WIFI_MANAGER_STATE_CONNECTING ||
                    wifi_status.state == WIFI_MANAGER_STATE_OBTAINING_IP) {
-            lv_label_set_text(s_web_server_ssid_label, "Connecting to Wi-Fi...");
+            config_label_set_text_if_changed(s_web_server_ssid_label, "Connecting to Wi-Fi...");
         } else if (wifi_status.state == WIFI_MANAGER_STATE_DISABLED) {
-            lv_label_set_text(s_web_server_ssid_label, "Wi-Fi disabled");
+            config_label_set_text_if_changed(s_web_server_ssid_label, "Wi-Fi disabled");
         } else {
-            lv_label_set_text(s_web_server_ssid_label, "Not connected");
+            config_label_set_text_if_changed(s_web_server_ssid_label, "Not connected");
         }
 
         if (wifi_connected && wifi_status.ip_address[0] != '\0') {
-            lv_label_set_text(s_web_server_ip_label, wifi_status.ip_address);
+            config_label_set_text_if_changed(s_web_server_ip_label, wifi_status.ip_address);
         } else if (wifi_status.state == WIFI_MANAGER_STATE_CONNECTING ||
                    wifi_status.state == WIFI_MANAGER_STATE_OBTAINING_IP) {
-            lv_label_set_text(s_web_server_ip_label, "Waiting for IP address...");
+            config_label_set_text_if_changed(s_web_server_ip_label, "Waiting for IP address...");
         } else {
-            lv_label_set_text(s_web_server_ip_label, "Connect Wi-Fi to obtain an IP");
+            config_label_set_text_if_changed(s_web_server_ip_label, "Connect Wi-Fi to obtain an IP");
         }
     }
 
@@ -566,10 +598,10 @@ static void config_update_web_server_page(void)
         char port_text[8];
         (void)snprintf(port_text, sizeof(port_text), "%u",
                        (unsigned)server_status.port);
-        lv_label_set_text(s_web_server_port_label, port_text);
+        config_label_set_text_if_changed(s_web_server_port_label, port_text);
 
         if (server_status.state == WEB_SERVER_STATE_DISABLED) {
-            lv_label_set_text(s_web_server_output_label, "GPIO 16: N/A");
+            config_label_set_text_if_changed(s_web_server_output_label, "GPIO 16: N/A");
             lv_obj_set_style_text_color(s_web_server_output_label,
                                         ui_theme_get_color(UI_THEME_COLOR_MUTED),
                                         LV_PART_MAIN);
@@ -578,7 +610,7 @@ static void config_update_web_server_page(void)
             (void)snprintf(output_text, sizeof(output_text), "GPIO %d: %s",
                            server_status.gpio_num,
                            server_status.output_on ? "ON" : "OFF");
-            lv_label_set_text(s_web_server_output_label, output_text);
+            config_label_set_text_if_changed(s_web_server_output_label, output_text);
             lv_obj_set_style_text_color(
                 s_web_server_output_label,
                 server_status.output_on ? lv_color_hex(0x00C853)
@@ -586,14 +618,14 @@ static void config_update_web_server_page(void)
                 LV_PART_MAIN);
         }
     } else {
-        lv_label_set_text(s_web_server_port_label, "--");
-        lv_label_set_text(s_web_server_output_label, "GPIO 16: --");
+        config_label_set_text_if_changed(s_web_server_port_label, "--");
+        config_label_set_text_if_changed(s_web_server_output_label, "GPIO 16: --");
         lv_obj_set_style_text_color(s_web_server_output_label,
                                     ui_theme_get_color(UI_THEME_COLOR_MUTED),
                                     LV_PART_MAIN);
     }
 
-    lv_label_set_text(s_web_server_status_label, server_text);
+    config_label_set_text_if_changed(s_web_server_status_label, server_text);
     lv_obj_set_style_text_color(s_web_server_status_label,
                                 server_color, LV_PART_MAIN);
 
@@ -608,18 +640,21 @@ static void config_update_web_server_page(void)
             (void)snprintf(url_text, sizeof(url_text), "BROWSER: http://%s:%u",
                            server_status.ip_address, (unsigned)server_status.port);
         }
-        lv_label_set_text(s_web_server_note_label, url_text);
+        config_label_set_text_if_changed(s_web_server_note_label, url_text);
     } else if (server_error == ESP_OK &&
                server_status.state == WEB_SERVER_STATE_WAITING_FOR_WIFI) {
-        lv_label_set_text(s_web_server_note_label,
-                          "CONNECT WI-FI --- HTTP AUTO-STARTS AFTER DHCP");
+        config_label_set_text_if_changed(
+            s_web_server_note_label,
+            "CONNECT WI-FI --- HTTP AUTO-STARTS AFTER DHCP");
     } else if (server_error == ESP_OK &&
                server_status.state == WEB_SERVER_STATE_STOPPED) {
-        lv_label_set_text(s_web_server_note_label,
-                          "SERVER STOPPED --- RESTART VIA API");
+        config_label_set_text_if_changed(
+            s_web_server_note_label,
+            "SERVER STOPPED --- RESTART VIA API");
     } else {
-        lv_label_set_text(s_web_server_note_label,
-                          "HTTP CONTROLS ARE AVAILABLE ON THE LOCAL WI-FI");
+        config_label_set_text_if_changed(
+            s_web_server_note_label,
+            "HTTP CONTROLS ARE AVAILABLE ON THE LOCAL WI-FI");
     }
 }
 
@@ -1251,7 +1286,7 @@ static void config_refresh_saved_network_count(void)
     char label[32];
     (void)snprintf(label, sizeof(label), "SAVED NETWORKS: %u",
                    (unsigned)count);
-    lv_label_set_text(s_saved_network_button_label, label);
+    config_label_set_text_if_changed(s_saved_network_button_label, label);
 }
 
 static void config_refresh_network_time_button(void)
@@ -1261,11 +1296,12 @@ static void config_refresh_network_time_button(void)
     bool enabled = false;
     const bool available =
         wifi_manager_get_network_time_enabled(&enabled) == ESP_OK;
-    lv_label_set_text(s_network_time_button_label,
-                      available
-                          ? (enabled ? "USE NETWORK TIME: true"
-                                     : "USE NETWORK TIME: false")
-                          : "USE NETWORK TIME: N/A");
+    config_label_set_text_if_changed(
+        s_network_time_button_label,
+        available
+            ? (enabled ? "USE NETWORK TIME: true"
+                       : "USE NETWORK TIME: false")
+            : "USE NETWORK TIME: N/A");
 }
 
 static void config_saved_networks_open_event_cb(lv_event_t *event);
@@ -1353,16 +1389,18 @@ static void config_update_temperature_page(void)
     top_panel_temperature_source_set(previous);
 
     if (s_temperature_rtc_state != NULL) {
-        lv_label_set_text(s_temperature_rtc_state,
-                          selected == TOP_PANEL_TEMPERATURE_RTC_DS3231
-                              ? "Selected"
-                              : (rtc_available ? "Available" : "Unavailable"));
+        config_label_set_text_if_changed(
+            s_temperature_rtc_state,
+            selected == TOP_PANEL_TEMPERATURE_RTC_DS3231
+                ? "Selected"
+                : (rtc_available ? "Available" : "Unavailable"));
     }
     if (s_temperature_esp_state != NULL) {
-        lv_label_set_text(s_temperature_esp_state,
-                          selected == TOP_PANEL_TEMPERATURE_ESP32_S3
-                              ? "Selected"
-                              : (esp_available ? "Available" : "Unavailable"));
+        config_label_set_text_if_changed(
+            s_temperature_esp_state,
+            selected == TOP_PANEL_TEMPERATURE_ESP32_S3
+                ? "Selected"
+                : (esp_available ? "Available" : "Unavailable"));
     }
 
     if (s_temperature_rtc_option != NULL) {
@@ -1409,6 +1447,22 @@ void top_panel_config_refresh(void)
         return;
     }
 
+    const int64_t refresh_started_us = esp_timer_get_time();
+    uint64_t wifi_elapsed_us = 0U;
+    uint64_t rtc_elapsed_us = 0U;
+    uint64_t temperature_elapsed_us = 0U;
+    uint64_t page_elapsed_us = 0U;
+
+    /* Configuration-page widgets are siblings under the drawer. Keep the
+     * compact status bar live while the drawer is closed, but do not poll or
+     * redraw hidden page content. */
+    const bool main_page_visible = config_page_is_visible(s_main_page);
+    const bool wifi_page_visible = config_page_is_visible(s_wifi_page);
+    const bool web_server_page_visible = config_page_is_visible(s_web_server_page);
+    const bool rtc_page_visible = config_page_is_visible(s_rtc_page);
+    const bool temperature_page_visible = config_page_is_visible(s_temperature_page);
+
+    const int64_t wifi_started_us = esp_timer_get_time();
     wifi_manager_status_t wifi_status = {0};
     const esp_err_t wifi_error = wifi_manager_get_status(&wifi_status);
     if (wifi_error == ESP_OK) {
@@ -1417,80 +1471,97 @@ void top_panel_config_refresh(void)
             wifi_status.state == WIFI_MANAGER_STATE_CONNECTING ||
             wifi_status.state == WIFI_MANAGER_STATE_OBTAINING_IP;
 
-        char wifi_text[WIFI_MANAGER_SSID_MAX_LEN + WIFI_MANAGER_IP_TEXT_LEN + 8];
-        if (connected && wifi_status.ssid[0] != '\0') {
-            (void)snprintf(wifi_text, sizeof(wifi_text), "%s", wifi_status.ssid);
-        } else if (connecting) {
-            (void)snprintf(wifi_text, sizeof(wifi_text), "Connecting...");
-        } else if (wifi_status.ap_active) {
-            (void)snprintf(wifi_text, sizeof(wifi_text), "Recovery AP");
-        } else {
-            (void)snprintf(wifi_text, sizeof(wifi_text), "Not connected");
-        }
-        if (s_wifi_value_label != NULL) {
-            lv_label_set_text(s_wifi_value_label, wifi_text);
-        }
-
-        char wifi_message[96];
-        if (connected && wifi_status.ip_address[0] != '\0') {
-            (void)snprintf(wifi_message, sizeof(wifi_message),
-                           "Connected: %s", wifi_status.ip_address);
-        } else {
-            (void)snprintf(wifi_message, sizeof(wifi_message), "%s",
-                           wifi_manager_status_message(&wifi_status));
-        }
-
-        simple_ui_wifi_status_t ui_status = SIMPLE_UI_WIFI_IDLE;
-        if (connected) {
-            ui_status = SIMPLE_UI_WIFI_CONNECTED;
-        } else if (connecting) {
-            ui_status = SIMPLE_UI_WIFI_BUSY;
-        } else if (wifi_status.state == WIFI_MANAGER_STATE_FAILED ||
-                   wifi_status.state == WIFI_MANAGER_STATE_DISABLED) {
-            ui_status = SIMPLE_UI_WIFI_ERROR;
-        }
         status_bar_set_wifi_mode(connected, connecting, wifi_status.ap_active);
-        simple_ui_set_wifi_status(wifi_message, ui_status);
 
-        if (s_saved_network_rows != NULL) {
-            const char *active_ssid = connected ? wifi_status.ssid : "";
-            if (!s_saved_network_rows_status_valid ||
-                s_saved_network_rows_connected != connected ||
-                strcmp(s_saved_network_rows_connected_ssid, active_ssid) != 0) {
-                config_saved_networks_refresh_rows();
+        if (main_page_visible) {
+            char wifi_text[WIFI_MANAGER_SSID_MAX_LEN + WIFI_MANAGER_IP_TEXT_LEN + 8];
+            if (connected && wifi_status.ssid[0] != '\0') {
+                (void)snprintf(wifi_text, sizeof(wifi_text), "%s", wifi_status.ssid);
+            } else if (connecting) {
+                (void)snprintf(wifi_text, sizeof(wifi_text), "Connecting...");
+            } else if (wifi_status.ap_active) {
+                (void)snprintf(wifi_text, sizeof(wifi_text), "Recovery AP");
+            } else {
+                (void)snprintf(wifi_text, sizeof(wifi_text), "Not connected");
             }
+            config_label_set_text_if_changed(s_wifi_value_label, wifi_text);
         }
 
-        wifi_manager_ap_info_t ap_info = {0};
-        if (s_wifi_ap_info_label != NULL) {
-            if (wifi_manager_get_ap_info(&ap_info) == ESP_OK && ap_info.active) {
-                char ap_text[128];
-                (void)snprintf(ap_text, sizeof(ap_text), "AP: %s  PW: %s  %s",
-                               ap_info.ssid, ap_info.password,
-                               ap_info.ip_address);
-                lv_label_set_text(s_wifi_ap_info_label, ap_text);
-                lv_obj_set_style_text_color(s_wifi_ap_info_label,
-                                            lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+        if (wifi_page_visible) {
+            char wifi_message[96];
+            if (connected && wifi_status.ip_address[0] != '\0') {
+                (void)snprintf(wifi_message, sizeof(wifi_message),
+                               "Connected: %s", wifi_status.ip_address);
             } else {
-                lv_label_set_text(s_wifi_ap_info_label, "RECOVERY AP: OFF");
-                lv_obj_set_style_text_color(s_wifi_ap_info_label,
-                                            ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
+                (void)snprintf(wifi_message, sizeof(wifi_message), "%s",
+                               wifi_manager_status_message(&wifi_status));
+            }
+
+            simple_ui_wifi_status_t ui_status = SIMPLE_UI_WIFI_IDLE;
+            if (connected) {
+                ui_status = SIMPLE_UI_WIFI_CONNECTED;
+            } else if (connecting) {
+                ui_status = SIMPLE_UI_WIFI_BUSY;
+            } else if (wifi_status.state == WIFI_MANAGER_STATE_FAILED ||
+                       wifi_status.state == WIFI_MANAGER_STATE_DISABLED) {
+                ui_status = SIMPLE_UI_WIFI_ERROR;
+            }
+            simple_ui_set_wifi_status(wifi_message, ui_status);
+        }
+
+        if (wifi_page_visible) {
+            if (s_saved_network_rows != NULL &&
+                s_saved_network_overlay != NULL &&
+                !lv_obj_is_hidden(s_saved_network_overlay)) {
+                const char *active_ssid = connected ? wifi_status.ssid : "";
+                if (!s_saved_network_rows_status_valid ||
+                    s_saved_network_rows_connected != connected ||
+                    strcmp(s_saved_network_rows_connected_ssid, active_ssid) != 0) {
+                    config_saved_networks_refresh_rows();
+                }
+            }
+
+            if (s_wifi_ap_info_label != NULL) {
+                wifi_manager_ap_info_t ap_info = {0};
+                if (wifi_manager_get_ap_info(&ap_info) == ESP_OK && ap_info.active) {
+                    char ap_text[128];
+                    (void)snprintf(ap_text, sizeof(ap_text), "AP: %s  PW: %s  %s",
+                                   ap_info.ssid, ap_info.password,
+                                   ap_info.ip_address);
+                    config_label_set_text_if_changed(s_wifi_ap_info_label, ap_text);
+                    lv_obj_set_style_text_color(s_wifi_ap_info_label,
+                                                lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+                } else {
+                    config_label_set_text_if_changed(s_wifi_ap_info_label,
+                                                     "RECOVERY AP: OFF");
+                    lv_obj_set_style_text_color(
+                        s_wifi_ap_info_label,
+                        ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
+                }
             }
         }
     } else {
-        if (s_wifi_value_label != NULL) {
-            lv_label_set_text(s_wifi_value_label, "Unavailable");
-        }
-        simple_ui_set_wifi_status("Wi-Fi status is unavailable.",
-                                  SIMPLE_UI_WIFI_ERROR);
         status_bar_set_wifi_mode(false, false, false);
-        if (s_wifi_ap_info_label != NULL) {
-            lv_label_set_text(s_wifi_ap_info_label, "RECOVERY AP: UNAVAILABLE");
+        if (main_page_visible) {
+            config_label_set_text_if_changed(s_wifi_value_label, "Unavailable");
+        }
+        if (wifi_page_visible) {
+            simple_ui_set_wifi_status("Wi-Fi status is unavailable.",
+                                      SIMPLE_UI_WIFI_ERROR);
+            config_label_set_text_if_changed(s_wifi_ap_info_label,
+                                             "RECOVERY AP: UNAVAILABLE");
         }
     }
+    wifi_elapsed_us = (uint64_t)(esp_timer_get_time() - wifi_started_us);
 
+    /* This check is intentionally independent of drawer visibility: a newly
+     * synchronized network-time generation must still be applied to the RTC. */
+    const int64_t network_time_started_us = esp_timer_get_time();
     config_apply_network_time_if_enabled();
+    const uint64_t network_time_elapsed_us =
+        (uint64_t)(esp_timer_get_time() - network_time_started_us);
 
+    const int64_t rtc_started_us = esp_timer_get_time();
     struct tm rtc_time = {0};
     const esp_err_t rtc_error = rtc_editor_get_current_time(&rtc_time);
     if (rtc_error == ESP_OK) {
@@ -1501,55 +1572,123 @@ void top_panel_config_refresh(void)
             (void)snprintf(time_text, sizeof(time_text), "--:--");
         }
         (void)strftime(date_text, sizeof(date_text), "%d/%m/%Y", &rtc_time);
-        if (s_rtc_value_label != NULL) {
+        if (main_page_visible && s_rtc_value_label != NULL) {
             char summary[40];
             char formatted_time[16];
             if (ui_time_format_format(formatted_time, sizeof(formatted_time),
                                       &rtc_time, true)) {
                 (void)snprintf(summary, sizeof(summary), "%s  %s",
                                formatted_time, date_text);
-                lv_label_set_text(s_rtc_value_label, summary);
+                config_label_set_text_if_changed(s_rtc_value_label, summary);
             }
         }
         status_bar_set_datetime(time_text, date_text);
     } else {
-        if (s_rtc_value_label != NULL) {
-            lv_label_set_text(s_rtc_value_label, "RTC unavailable");
+        if (main_page_visible) {
+            config_label_set_text_if_changed(s_rtc_value_label, "RTC unavailable");
         }
         status_bar_clear_datetime_override();
     }
+    rtc_elapsed_us = (uint64_t)(esp_timer_get_time() - rtc_started_us);
 
+    const int64_t temperature_started_us = esp_timer_get_time();
     float temperature = 0.0f;
     const esp_err_t temperature_error = top_panel_temperature_read(&temperature);
     if (temperature_error == ESP_OK) {
-        char summary[40];
-        (void)snprintf(summary, sizeof(summary), "%s  %.1f°C",
-                       top_panel_temperature_source_name(
-                           top_panel_temperature_source_get()),
-                       (double)temperature);
-        if (s_temperature_value_label != NULL) {
-            lv_label_set_text(s_temperature_value_label, summary);
+        if (main_page_visible && s_temperature_value_label != NULL) {
+            char summary[40];
+            (void)snprintf(summary, sizeof(summary), "%s  %.1f°C",
+                           top_panel_temperature_source_name(
+                               top_panel_temperature_source_get()),
+                           (double)temperature);
+            config_label_set_text_if_changed(s_temperature_value_label, summary);
         }
         status_bar_set_temperature(true, temperature);
     } else {
-        if (s_temperature_value_label != NULL) {
+        if (main_page_visible && s_temperature_value_label != NULL) {
             char summary[40];
             (void)snprintf(summary, sizeof(summary), "%s unavailable",
                            top_panel_temperature_source_name(
                                top_panel_temperature_source_get()));
-            lv_label_set_text(s_temperature_value_label, summary);
+            config_label_set_text_if_changed(s_temperature_value_label, summary);
         }
         status_bar_set_temperature(false, 0.0f);
     }
+    temperature_elapsed_us =
+        (uint64_t)(esp_timer_get_time() - temperature_started_us);
 
-    config_refresh_saved_network_count();
-    config_refresh_network_time_button();
-    config_update_network_time_popup();
-    config_update_temperature_page();
-    config_update_web_server_page();
-
-    if (s_rtc_page != NULL && !lv_obj_is_hidden(s_rtc_page)) {
+    const int64_t page_started_us = esp_timer_get_time();
+    if (wifi_page_visible) {
+        config_refresh_saved_network_count();
+        config_refresh_network_time_button();
+        if (s_network_time_overlay != NULL) {
+            config_update_network_time_popup();
+        }
+    }
+    if (temperature_page_visible) {
+        config_update_temperature_page();
+    }
+    if (web_server_page_visible) {
+        config_update_web_server_page();
+    }
+    if (rtc_page_visible) {
         rtc_editor_refresh();
+    }
+    page_elapsed_us = (uint64_t)(esp_timer_get_time() - page_started_us);
+
+    const uint64_t total_elapsed_us =
+        (uint64_t)(esp_timer_get_time() - refresh_started_us);
+
+    s_refresh_stats_count++;
+    s_refresh_stats_total_us += total_elapsed_us;
+    s_refresh_stats_wifi_us += wifi_elapsed_us;
+    s_refresh_stats_rtc_us += rtc_elapsed_us;
+    s_refresh_stats_network_time_us += network_time_elapsed_us;
+    s_refresh_stats_temperature_us += temperature_elapsed_us;
+    s_refresh_stats_page_us += page_elapsed_us;
+    if (total_elapsed_us > s_refresh_stats_max_us) {
+        s_refresh_stats_max_us = total_elapsed_us;
+    }
+
+    if (s_refresh_stats_count >= 5U) {
+        ESP_LOGI(TAG,
+                 "Top-panel refresh stats: samples=%lu avg=%llu us max=%llu us "
+                 "wifi=%llu us rtc=%llu us network_time=%llu us "
+                 "temperature=%llu us pages=%llu us",
+                 (unsigned long)s_refresh_stats_count,
+                 (unsigned long long)(s_refresh_stats_total_us / s_refresh_stats_count),
+                 (unsigned long long)s_refresh_stats_max_us,
+                 (unsigned long long)(s_refresh_stats_wifi_us / s_refresh_stats_count),
+                 (unsigned long long)(s_refresh_stats_rtc_us / s_refresh_stats_count),
+                 (unsigned long long)(s_refresh_stats_network_time_us / s_refresh_stats_count),
+                 (unsigned long long)(s_refresh_stats_temperature_us / s_refresh_stats_count),
+                 (unsigned long long)(s_refresh_stats_page_us / s_refresh_stats_count));
+        s_refresh_stats_count = 0U;
+        s_refresh_stats_total_us = 0U;
+        s_refresh_stats_max_us = 0U;
+        s_refresh_stats_wifi_us = 0U;
+        s_refresh_stats_rtc_us = 0U;
+        s_refresh_stats_network_time_us = 0U;
+        s_refresh_stats_temperature_us = 0U;
+        s_refresh_stats_page_us = 0U;
+    }
+
+    if (total_elapsed_us >= 5000U) {
+        ESP_LOGW(TAG,
+                 "Slow top-panel refresh: total=%llu us wifi=%llu us "
+                 "network_time=%llu us rtc=%llu us temperature=%llu us "
+                 "page=%llu us visible=%u%u%u%u%u",
+                 (unsigned long long)total_elapsed_us,
+                 (unsigned long long)wifi_elapsed_us,
+                 (unsigned long long)network_time_elapsed_us,
+                 (unsigned long long)rtc_elapsed_us,
+                 (unsigned long long)temperature_elapsed_us,
+                 (unsigned long long)page_elapsed_us,
+                 main_page_visible ? 1U : 0U,
+                 wifi_page_visible ? 1U : 0U,
+                 web_server_page_visible ? 1U : 0U,
+                 rtc_page_visible ? 1U : 0U,
+                 temperature_page_visible ? 1U : 0U);
     }
 }
 

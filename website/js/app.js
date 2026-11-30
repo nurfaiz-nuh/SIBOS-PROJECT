@@ -3,10 +3,11 @@
   const state = {
     status: null, apiAvailable: false, pending: false,
     telemetry: null, telemetryPending: false,
-    filesPending: false, files: null, filesPath: "/",
-    clientsPending: false,
+    filesPending: false, files: null, filesPath: "/", filesSource: "sd",
+    filesNamespace: "", filePreviewPending: false,
+    clientsPending: false, accountsPending: false, accountCreatePending: false,
     activePage: "home", toastTimer: null,
-    auth: { configured: false, authenticated: false, username: "", setupMode: false, busy: false },
+    auth: { configured: false, authenticated: false, username: "", role: "user", setupMode: false, busy: false },
     lastHistorySequence: null,
     history: {
       "pzem017.voltage_v": [],
@@ -57,6 +58,7 @@
 
   function showPage(name) {
     if (!pageMeta[name]) name = "home";
+    if (name === "users" && state.auth.role !== "admin") name = "home";
     state.activePage = name;
     $$(".page").forEach((page) => {
       const active = page.dataset.page === name;
@@ -74,7 +76,10 @@
     document.title = pageMeta[name].title + " · Yotta Energy Monitor";
     closeSidebar();
     if (name === "files") refreshFiles();
-    if (name === "users") refreshClients();
+    if (name === "users" && state.auth.role === "admin") {
+      refreshClients();
+      refreshUserAccounts();
+    }
     window.scrollTo({top:0,behavior:"smooth"});
     if (window.location.hash !== "#" + name) history.replaceState(null,"","#" + name);
   }
@@ -420,6 +425,7 @@
     $("#file-empty").hidden = false;
     $("#file-rows").hidden = true;
     $("#file-rows").replaceChildren();
+    closeStorageDialog();
   }
 
   function formatFileSize(bytes) {
@@ -431,8 +437,92 @@
     return (value / (1024 * 1024 * 1024)).toFixed(1) + " GB";
   }
 
+  function updateStorageSourceTabs() {
+    const isNvs = state.filesSource === "nvs";
+    const sd = $("#storage-source-sd");
+    const nvs = $("#storage-source-nvs");
+    sd.classList.toggle("active", !isNvs);
+    nvs.classList.toggle("active", isNvs);
+    sd.setAttribute("aria-pressed", String(!isNvs));
+    nvs.setAttribute("aria-pressed", String(isNvs));
+    $("#file-source-label").textContent = isNvs ? "NVS FLASH" : "SD CARD";
+  }
+
+  function createStorageRow(rows, nameText, typeText, sizeText, className, onClick, ariaLabel) {
+    const row = document.createElement(onClick ? "button" : "div");
+    if (onClick) row.type = "button";
+    row.className = "file-row" + (className ? " " + className : "");
+    const isFolder = typeText === "Folder" || typeText === "Namespace";
+    const name = document.createElement("span");
+    name.className = "file-row-name";
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    icon.classList.add("storage-entry-icon");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", isFolder
+      ? "M2.75 7.25A2.25 2.25 0 0 1 5 5h5l2 2h7A2.25 2.25 0 0 1 21.25 9.25v8.5A2.25 2.25 0 0 1 19 20H5a2.25 2.25 0 0 1-2.25-2.25z"
+      : "M6 2.75h7l5 5v13.5H6z");
+    icon.append(path);
+    if (!isFolder) {
+      const fold = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      fold.setAttribute("d", "M13 2.75v5h5M8.5 12h7M8.5 15.5h7");
+      icon.append(fold);
+    }
+    const label = document.createElement("span");
+    label.textContent = nameText;
+    name.append(icon, label);
+    const type = document.createElement("span");
+    type.textContent = typeText;
+    const size = document.createElement("span");
+    size.textContent = sizeText;
+    row.append(name, type, size);
+    if (onClick) {
+      if (ariaLabel) row.setAttribute("aria-label", ariaLabel);
+      row.addEventListener("click", onClick);
+    }
+    rows.append(row);
+  }
+
+  function showStorageDialog(title, meta, content) {
+    $("#storage-dialog-title").textContent = title || "File preview";
+    $("#storage-dialog-meta").textContent = meta || "";
+    $("#storage-dialog-content").textContent = content || "";
+    $("#storage-file-dialog").hidden = false;
+    $("#storage-dialog-close").focus();
+  }
+
+  function closeStorageDialog() {
+    const dialog = $("#storage-file-dialog");
+    if (dialog) dialog.hidden = true;
+  }
+
+  async function openSdFile(relativePath, displayName) {
+    if (!state.auth.authenticated || state.filePreviewPending || state.filesSource !== "sd") return;
+    state.filePreviewPending = true;
+    try {
+      const data = await requestJson("/api/files/read?path=" + encodeURIComponent(relativePath));
+      if (data.available !== true) {
+        showToast(data.reason === "not_mounted" ? "The SD card is not mounted." : "File preview is unavailable.");
+        return;
+      }
+      const metadata = formatFileSize(data.size_bytes) +
+        (data.binary ? " · Binary file" : data.truncated ? " · Preview truncated to 1 KB" : " · Text file");
+      showStorageDialog(data.name || displayName, metadata, data.preview || "");
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
+      showToast("Could not open that file.");
+    } finally {
+      state.filePreviewPending = false;
+    }
+  }
+
   function renderFiles(data) {
     state.files = data;
+    updateStorageSourceTabs();
     if (!data || data.available !== true || !Array.isArray(data.items)) {
       const reason = data && data.reason;
       if (reason === "disabled") {
@@ -448,7 +538,7 @@
         $("#storage-summary-title").textContent = "Storage listing unavailable";
         setFileMessage("Could not retrieve directory listing", "Check the device connection and SD-card state, then refresh.");
       }
-      $("#storage-summary-description").textContent = "The browser only reads the existing mount; it does not mount or format the card.";
+      $("#storage-summary-description").textContent = "The browser only reads the existing SD-card mount; it does not mount or format the card.";
       return;
     }
 
@@ -459,25 +549,20 @@
     rows.replaceChildren();
     data.items.forEach((entry) => {
       const isDirectory = entry.type === "directory";
-      const row = document.createElement(isDirectory ? "button" : "div");
-      if (isDirectory) row.type = "button";
-      row.className = isDirectory ? "file-row file-row-folder" : "file-row";
-      const name = document.createElement("span");
-      name.className = "file-row-name";
-      name.textContent = (isDirectory ? "▰ " : "▤ ") + entry.name;
-      const type = document.createElement("span");
-      type.textContent = isDirectory ? "Folder" : "File";
-      const size = document.createElement("span");
-      size.textContent = isDirectory ? "—" : formatFileSize(entry.size_bytes);
-      row.append(name, type, size);
-      if (isDirectory) {
-        row.setAttribute("aria-label", "Open folder " + entry.name);
-        row.addEventListener("click", () => {
+      const relativePath = state.filesPath === "/"
+        ? entry.name : state.filesPath.slice(1) + "/" + entry.name;
+      createStorageRow(
+        rows,
+        entry.name,
+        isDirectory ? "Folder" : "File",
+        isDirectory ? "—" : formatFileSize(entry.size_bytes),
+        isDirectory ? "file-row-folder" : "file-row-key",
+        isDirectory ? () => {
           state.filesPath = (state.filesPath === "/" ? "" : state.filesPath) + "/" + entry.name;
           refreshFiles();
-        });
-      }
-      rows.append(row);
+        } : () => openSdFile(relativePath, entry.name),
+        isDirectory ? "Open folder " + entry.name : "Open file " + entry.name
+      );
     });
 
     const count = Number(data.count) || data.items.length;
@@ -485,12 +570,110 @@
     $("#file-empty").hidden = data.items.length > 0;
     rows.hidden = data.items.length === 0;
     $("#file-empty-title").textContent = "This directory is empty";
-    $("#file-empty-description").textContent = "No files or folders were found in the SD-card root.";
+    $("#file-empty-description").textContent = "No files or folders were found in this SD-card directory.";
     $("#storage-summary-title").textContent = "SD card is mounted";
     $("#storage-summary-description").textContent = data.truncated
       ? "Showing the first " + count + " entries. The list is capped to keep responses bounded."
-      : "Read-only listing of the mounted SD-card root.";
+      : "Read-only listing of the mounted SD-card directory.";
     updateFileState("MOUNTED", "online");
+  }
+
+  function renderNvs(data) {
+    state.files = data;
+    updateStorageSourceTabs();
+    if (!data || data.available !== true || !Array.isArray(data.items)) {
+      updateFileState("UNAVAILABLE", "error");
+      $("#storage-summary-title").textContent = "NVS Flash is unavailable";
+      $("#storage-summary-description").textContent = "The authenticated administrator session could not read the default NVS partition.";
+      setFileMessage("Could not retrieve NVS entries", "Check the device firmware and administrator session, then refresh.");
+      return;
+    }
+
+    const isNamespaceList = data.kind === "namespaces";
+    if (!isNamespaceList && data.kind !== "keys") {
+      updateFileState("UNAVAILABLE", "error");
+      setFileMessage("Unexpected NVS response", "The device returned an unsupported NVS listing format.");
+      return;
+    }
+
+    const nextNamespace = isNamespaceList ? "" : String(data.namespace || "");
+    if (isNamespaceList || nextNamespace !== state.filesNamespace) {
+      closeStorageDialog();
+    }
+    state.filesNamespace = nextNamespace;
+    $("#file-path-label").textContent = isNamespaceList ? "/" : "/" + state.filesNamespace;
+    $("#file-up").disabled = isNamespaceList;
+    const rows = $("#file-rows");
+    rows.replaceChildren();
+
+    data.items.forEach((entry) => {
+      if (isNamespaceList) {
+        createStorageRow(
+          rows, entry.name, "Namespace", "—", "file-row-folder",
+          () => {
+            state.filesNamespace = entry.name;
+            closeStorageDialog();
+            refreshFiles();
+          },
+          "Open NVS namespace " + entry.name
+        );
+      } else {
+        createStorageRow(
+          rows, entry.name, entry.type || "Key",
+          formatFileSize(entry.size_bytes), "file-row-key",
+          () => openNvsValue(entry.name),
+          "Preview NVS key " + entry.name
+        );
+      }
+    });
+
+    const count = Number(data.count) || data.items.length;
+    $("#file-count").textContent = String(count) + (data.truncated ? "+" : "") +
+      (isNamespaceList ? " NAMESPACES" : " KEYS");
+    $("#file-empty").hidden = data.items.length > 0;
+    rows.hidden = data.items.length === 0;
+    $("#file-empty-title").textContent = isNamespaceList
+      ? "No NVS namespaces found" : "This namespace is empty";
+    $("#file-empty-description").textContent = isNamespaceList
+      ? "No keys are currently enumerated in the default NVS partition."
+      : "No keys were found in this namespace.";
+
+    if (isNamespaceList) {
+      const stats = data.stats || {};
+      const used = Number(stats.used_entries) || 0;
+      const total = Number(stats.total_entries) || 0;
+      const namespaces = Number(stats.namespace_count) || data.items.length;
+      $("#storage-summary-title").textContent = "NVS Flash is available";
+      $("#storage-summary-description").textContent =
+        namespaces + " namespaces · " + used + "/" + total +
+        " entries used. Administrator-only, read-only inspection.";
+    } else {
+      $("#storage-summary-title").textContent = "NVS namespace · " + state.filesNamespace;
+      $("#storage-summary-description").textContent =
+        "Read-only key listing. Select a key to preview its value; binary blobs are shown as metadata only.";
+    }
+    updateFileState("NVS READY", "online");
+  }
+
+  async function openNvsValue(key) {
+    if (!state.auth.authenticated || state.filePreviewPending || !state.filesNamespace) return;
+    state.filePreviewPending = true;
+    try {
+      const url = "/api/nvs/value?namespace=" + encodeURIComponent(state.filesNamespace) +
+        "&key=" + encodeURIComponent(key);
+      const data = await requestJson(url);
+      const metadata = String(data.namespace || state.filesNamespace) + " · " +
+        String(data.type || "NVS") + " · " + formatFileSize(data.size_bytes);
+      showStorageDialog(data.key || key, metadata, data.value || "");
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
+      showToast("Could not read that NVS value.");
+    } finally {
+      state.filePreviewPending = false;
+    }
   }
 
   async function refreshFiles() {
@@ -499,19 +682,38 @@
     const button = $("#file-refresh");
     if (button) button.disabled = true;
     updateFileState("REFRESHING", "");
+    const source = state.filesSource;
+    const path = state.filesPath;
+    const namespace = state.filesNamespace;
+    let selectionChanged = false;
     try {
-      const relativePath = state.filesPath === "/" ? "" : state.filesPath.slice(1);
-      const data = await requestJson("/api/files?path=" + encodeURIComponent(relativePath));
-      renderFiles(data);
+      let url;
+      if (source === "nvs") {
+        url = namespace
+          ? "/api/nvs/keys?namespace=" + encodeURIComponent(namespace)
+          : "/api/nvs";
+      } else {
+        const relativePath = path === "/" ? "" : path.slice(1);
+        url = "/api/files?path=" + encodeURIComponent(relativePath);
+      }
+      const data = await requestJson(url);
+      selectionChanged = source !== state.filesSource ||
+        (source === "nvs" ? namespace !== state.filesNamespace : path !== state.filesPath);
+      if (!selectionChanged) {
+        if (source === "nvs") renderNvs(data);
+        else renderFiles(data);
+      }
     } catch (error) {
       if (error && error.status === 401) {
         handleAuthenticationExpired();
         return;
       }
-      renderFiles({ available: false, reason: "error" });
+      if (source === "nvs") renderNvs({ available: false, reason: "error" });
+      else renderFiles({ available: false, reason: "error" });
     } finally {
       state.filesPending = false;
       if (button) button.disabled = false;
+      if (selectionChanged && state.activePage === "files") refreshFiles();
     }
   }
 
@@ -543,8 +745,12 @@
       const details = document.createElement("div");
       details.className = "client-details";
       const stateTag = document.createElement("span");
-      stateTag.className = "client-state " + (client.authenticated ? "is-authenticated" : "is-visitor");
-      stateTag.textContent = client.authenticated ? "LOGGED IN" : "VISITOR";
+      stateTag.className = "client-state " + (client.authenticated
+        ? (client.administrator ? "is-authenticated is-admin" : "is-authenticated")
+        : "is-visitor");
+      stateTag.textContent = client.authenticated
+        ? (client.administrator ? "ADMINISTRATOR" : "USER")
+        : "VISITOR";
       const activity = document.createElement("span");
       const age = Math.max(0, Number(client.last_seen_seconds) || 0);
       activity.textContent = (client.active ? "Active" : "Inactive") + " · " +
@@ -576,6 +782,132 @@
       }
     } finally {
       state.clientsPending = false;
+    }
+  }
+
+  async function refreshUserAccounts() {
+    if (!state.auth.authenticated || state.auth.role !== "admin" ||
+        state.accountsPending) return;
+    state.accountsPending = true;
+    try {
+      const data = await requestJson("/api/auth/users");
+      const list = $("#registered-user-list");
+      if (!Array.isArray(data.users)) throw new Error("Invalid account list response");
+      $("#users-account-count").textContent =
+        data.count + (Number(data.count) === 1 ? " ACCOUNT" : " ACCOUNTS");
+      list.replaceChildren();
+
+      data.users.forEach((account) => {
+        const row = document.createElement("div");
+        row.className = "registered-user-row";
+        const identity = document.createElement("div");
+        identity.className = "registered-user-identity";
+        const username = document.createElement("strong");
+        username.textContent = account.username || "Unknown";
+        const role = document.createElement("small");
+        role.textContent = account.role === "administrator" ? "Administrator account" : "User account";
+        identity.append(username, role);
+
+        const badge = document.createElement("span");
+        badge.className = "registered-user-role" +
+          (account.role === "administrator" ? " admin" : "");
+        badge.textContent = account.role === "administrator" ? "ADMIN" : "USER";
+        row.append(identity, badge);
+        list.append(row);
+      });
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+      } else if (error && error.status === 403) {
+        showToast("Administrator access is required to manage accounts.");
+      } else {
+        const list = $("#registered-user-list");
+        list.replaceChildren();
+        const message = document.createElement("div");
+        message.className = "client-empty";
+        message.textContent = "Could not load the registered accounts.";
+        list.append(message);
+      }
+    } finally {
+      state.accountsPending = false;
+    }
+  }
+
+  async function createUserAccount(event) {
+    event.preventDefault();
+    if (state.auth.role !== "admin" || state.accountCreatePending) return;
+
+    const username = $("#new-user-username").value.trim();
+    const password = $("#new-user-password").value;
+    const confirmation = $("#new-user-confirm").value;
+    const feedback = $("#user-create-feedback");
+
+    if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) {
+      feedback.textContent = "Use 3–32 letters, digits, dots, underscores or hyphens for the username.";
+      feedback.classList.add("error");
+      return;
+    }
+    if (password.length < 12 || password.length > 128) {
+      feedback.textContent = "Use a password between 12 and 128 characters.";
+      feedback.classList.add("error");
+      return;
+    }
+    if (password !== confirmation) {
+      feedback.textContent = "The passwords do not match.";
+      feedback.classList.add("error");
+      return;
+    }
+
+    state.accountCreatePending = true;
+    const button = $("#user-create-submit");
+    button.disabled = true;
+    button.textContent = "CREATING…";
+    feedback.classList.remove("error");
+    feedback.textContent = "";
+
+    try {
+      const response = await fetch("/api/auth/users/create", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+          "Accept": "application/json"
+        },
+        body: new URLSearchParams({ username, password }).toString()
+      });
+      let data = {};
+      try { data = await response.json(); } catch (_) {}
+      if (!response.ok || data.ok !== true) {
+        const messages = {
+          username_exists: "That username is already in use.",
+          account_limit_reached: "The maximum number of additional user accounts has been reached.",
+          invalid_account: "Check the username and password requirements.",
+          administrator_required: "Only the administrator can create accounts."
+        };
+        const error = new Error(messages[data.error] ||
+          "Could not create the account (HTTP " + response.status + ").");
+        error.status = response.status;
+        throw error;
+      }
+
+      $("#new-user-username").value = "";
+      $("#new-user-password").value = "";
+      $("#new-user-confirm").value = "";
+      feedback.textContent = "User account created successfully.";
+      showToast("Created account: " + username);
+      await refreshUserAccounts();
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
+      feedback.textContent = error.message || "Could not create the account.";
+      feedback.classList.add("error");
+    } finally {
+      state.accountCreatePending = false;
+      button.disabled = false;
+      button.textContent = "CREATE USER";
     }
   }
 
@@ -633,7 +965,12 @@
     state.auth.configured = configured === true;
     state.auth.authenticated = false;
     state.auth.username = "";
+    state.auth.role = "user";
     state.auth.setupMode = !state.auth.configured;
+    state.filesSource = "sd";
+    state.filesPath = "/";
+    state.filesNamespace = "";
+    closeStorageDialog();
     state.apiAvailable = false;
     state.status = null;
     $("#app-shell").hidden = true;
@@ -641,8 +978,8 @@
     $("#auth-eyebrow").textContent = state.auth.setupMode ? "FIRST-TIME SETUP" : "DEVICE ACCESS";
     $("#auth-title").textContent = state.auth.setupMode ? "Create administrator account" : "Sign in to your device";
     $("#auth-description").textContent = state.auth.setupMode
-      ? "Create the one local administrator account. This account controls telemetry, storage and GPIO."
-      : "Use your administrator account to access the device dashboard.";
+      ? "Create the local administrator account. It can manage users and inspect device storage."
+      : "Sign in with the administrator account or a user account created by the administrator.";
     $("#auth-confirm-wrap").hidden = !state.auth.setupMode;
     $("#auth-confirm").required = state.auth.setupMode;
     $("#auth-password").setAttribute("autocomplete", state.auth.setupMode ? "new-password" : "current-password");
@@ -652,18 +989,39 @@
     $("#logout-button").hidden = true;
   }
 
-  function showAuthenticatedApp(username) {
+  function showAuthenticatedApp(username, role = "user") {
     state.auth.configured = true;
     state.auth.authenticated = true;
     state.auth.setupMode = false;
     state.auth.username = username || "admin";
+    state.auth.role = role === "admin" ? "admin" : "user";
+    const isAdmin = state.auth.role === "admin";
     $("#auth-gate").hidden = true;
     $("#app-shell").hidden = false;
     $("#auth-user-name").textContent = state.auth.username;
+    $("#auth-user-role").textContent = isAdmin ? "ADMINISTRATOR" : "USER";
     $("#auth-user-chip").hidden = false;
     $("#logout-button").hidden = false;
+    const usersNav = $('[data-page-target="users"]');
+    if (usersNav) usersNav.hidden = !isAdmin;
+    $("#storage-source-nvs").hidden = !isAdmin;
+    if (!isAdmin && state.filesSource === "nvs") {
+      state.filesSource = "sd";
+      state.filesNamespace = "";
+      state.filesPath = "/";
+      updateStorageSourceTabs();
+    }
     $("#users-account-name").textContent = state.auth.username;
     $("#users-account-detail").textContent = state.auth.username;
+    $("#users-account-initial").textContent = state.auth.username.slice(0, 1).toUpperCase();
+    $("#users-account-kicker").textContent = isAdmin ? "ADMINISTRATOR ACCOUNT" : "USER ACCOUNT";
+    $("#users-account-description").textContent = isAdmin
+      ? "Administrator access includes account management, the Web Clients tracker and NVS Flash inspection."
+      : "This account can view the device dashboard. Administrator-only storage and account controls are restricted.";
+    $("#users-role-tag").textContent = isAdmin ? "ADMINISTRATOR" : "USER";
+    $("#users-account-role").textContent = isAdmin ? "Administrator" : "User";
+    $("#users-account-management").hidden = !isAdmin;
+    $("#users-client-panel").hidden = !isAdmin;
     showPage(pageMeta[window.location.hash.slice(1)] ? window.location.hash.slice(1) : "home");
     setConnectionUnavailable();
     refreshStatus();
@@ -675,7 +1033,7 @@
       const auth = await requestJson("/api/auth/status");
       state.auth.configured = auth.configured === true;
       if (auth.authenticated === true) {
-        showAuthenticatedApp(auth.username);
+        showAuthenticatedApp(auth.username, auth.role);
       } else {
         showAuthGate(state.auth.configured);
       }
@@ -731,7 +1089,7 @@
 
       $("#auth-password").value = "";
       $("#auth-confirm").value = "";
-      showAuthenticatedApp(username);
+      showAuthenticatedApp(username, data.role || (state.auth.setupMode ? "admin" : "user"));
     } catch (error) {
       $("#auth-feedback").textContent = error.message || "Could not authenticate.";
     } finally {
@@ -769,10 +1127,31 @@
     $("#sidebar-close").addEventListener("click",closeSidebar);
     $("#sidebar-backdrop").addEventListener("click",closeSidebar);
     $("#file-refresh").addEventListener("click",refreshFiles);
+    $("#user-create-form").addEventListener("submit",createUserAccount);
+    $("#storage-dialog-close").addEventListener("click",closeStorageDialog);
+    $("#storage-dialog-done").addEventListener("click",closeStorageDialog);
+    $("#storage-file-dialog").addEventListener("click",(event) => {
+      if (event.target === $("#storage-file-dialog")) closeStorageDialog();
+    });
+    $$(".storage-source").forEach((button) => button.addEventListener("click",() => {
+      const nextSource = button.dataset.storageSource === "nvs" ? "nvs" : "sd";
+      if (state.filesSource === nextSource) return;
+      state.filesSource = nextSource;
+      state.filesPath = "/";
+      state.filesNamespace = "";
+      closeStorageDialog();
+      updateStorageSourceTabs();
+      refreshFiles();
+    }));
     $("#file-up").addEventListener("click",() => {
-      const parts = state.filesPath.split("/").filter(Boolean);
-      parts.pop();
-      state.filesPath = parts.length ? "/" + parts.join("/") : "/";
+      if (state.filesSource === "nvs") {
+        state.filesNamespace = "";
+        closeStorageDialog();
+      } else {
+        const parts = state.filesPath.split("/").filter(Boolean);
+        parts.pop();
+        state.filesPath = parts.length ? "/" + parts.join("/") : "/";
+      }
       refreshFiles();
     });
     $("#theme-toggle").addEventListener("click",() => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
@@ -782,7 +1161,12 @@
       const target = window.location.hash.slice(1);
       if (pageMeta[target]) showPage(target);
     });
-    document.addEventListener("keydown",(event) => { if (event.key === "Escape") closeSidebar(); });
+    document.addEventListener("keydown",(event) => {
+      if (event.key === "Escape") {
+        if (!$("#storage-file-dialog").hidden) closeStorageDialog();
+        else closeSidebar();
+      }
+    });
   }
 
   function init() {

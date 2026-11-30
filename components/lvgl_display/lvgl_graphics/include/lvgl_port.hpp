@@ -26,6 +26,30 @@ void lcd_init(void);
 void lvgl_port_register_disp_flush(lv_display_t *disp);
 
 /**
+ * @brief Timing counters collected by the LovyanGFX LVGL callbacks.
+ *
+ * Counters are reset/read by the LVGL owner task; no locking is required.
+ */
+typedef struct {
+    uint32_t flush_count;
+    uint64_t flush_pixels;
+    uint64_t flush_total_us;
+    uint64_t flush_max_us;
+    uint64_t convert_total_us;
+    uint64_t write_total_us;
+    uint64_t end_write_total_us;
+    uint32_t touch_read_count;
+    uint64_t touch_total_us;
+    uint64_t touch_max_us;
+} lvgl_port_perf_stats_t;
+
+/** Reset callback timing counters before one lv_timer_handler() call. */
+void lvgl_port_perf_reset(void);
+
+/** Copy callback timing counters after one lv_timer_handler() call. */
+void lvgl_port_perf_get_stats(lvgl_port_perf_stats_t *stats);
+
+/**
  * @brief Initialize and register the touchscreen input device to LVGL.
  * @return Pointer to the created lv_indev_t instance.
  */

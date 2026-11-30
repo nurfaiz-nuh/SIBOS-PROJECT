@@ -1,8 +1,11 @@
 #include "web_server.h"
 #include "web_auth.h"
 
+#include <ctype.h>
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "lwip/inet.h"
@@ -24,6 +27,8 @@
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -71,66 +76,151 @@ static const char *client_browser_name(const char *agent)
     return "Unknown";
 }
 
+/* Different authenticated accounts must not overwrite each other merely
+ * because their browser profiles share an IP address and browser family. */
+static bool client_identity_matches(const web_server_client_t *entry,
+                                    const char *ip,
+                                    const char *browser,
+                                    bool authenticated,
+                                    const char *username,
+                                    bool administrator)
+{
+    if (strcmp(entry->ip_address, ip) != 0 ||
+        strcmp(entry->browser, browser) != 0 ||
+        entry->authenticated != authenticated) {
+        return false;
+    }
+
+    if (!authenticated) return true;
+
+    return entry->administrator == administrator &&
+           strcmp(entry->username, username) == 0;
+}
+
 static void track_http_client(httpd_req_t *request)
 {
     if (request == NULL) return;
 
-    struct sockaddr_in peer = {0};
+    const int socket_fd = httpd_req_to_sockfd(request);
+    if (socket_fd < 0) {
+        ESP_LOGW(TAG, "Client monitor could not obtain the HTTP socket");
+        return;
+    }
+
+    struct sockaddr_storage peer = {0};
     socklen_t peer_length = sizeof(peer);
-    if (getpeername(httpd_req_to_sockfd(request), (struct sockaddr *)&peer, &peer_length) != 0 ||
-        peer.sin_family != AF_INET) return;
+    if (getpeername(socket_fd, (struct sockaddr *)&peer, &peer_length) != 0) {
+        ESP_LOGW(TAG, "Client monitor getpeername(fd=%d) failed, errno=%d",
+                 socket_fd, errno);
+        return;
+    }
 
     char ip[WEB_SERVER_CLIENT_IP_LEN] = {0};
-    (void)inet_ntoa_r(peer.sin_addr, ip, sizeof(ip));
+    const void *address = NULL;
+    int address_family = peer.ss_family;
+    if (peer.ss_family == AF_INET) {
+        const struct sockaddr_in *peer4 = (const struct sockaddr_in *)&peer;
+        address = &peer4->sin_addr;
+#if LWIP_IPV6
+    } else if (peer.ss_family == AF_INET6) {
+        const struct sockaddr_in6 *peer6 = (const struct sockaddr_in6 *)&peer;
+        if (IN6_IS_ADDR_V4MAPPED(&peer6->sin6_addr)) {
+            /* Keep IPv4-mapped dual-stack peers readable as ordinary IPv4. */
+            address_family = AF_INET;
+            address = &peer6->sin6_addr.s6_addr[12];
+        } else {
+            address = &peer6->sin6_addr;
+        }
+#endif
+    } else {
+        ESP_LOGW(TAG, "Client monitor received unsupported address family %d",
+                 (int)peer.ss_family);
+        return;
+    }
+
+    if (inet_ntop(address_family, address, ip, sizeof(ip)) == NULL || ip[0] == '\0') {
+        ESP_LOGW(TAG, "Client monitor could not format the peer IP address (family=%d)",
+                 address_family);
+        return;
+    }
 
     char agent[192] = {0};
     (void)httpd_req_get_hdr_value_str(request, "User-Agent", agent, sizeof(agent));
     const char *browser = client_browser_name(agent);
-    const char *username = web_auth_peek_username(request);
-    const bool authenticated = username != NULL && username[0] != '\0';
+    char username[WEB_SERVER_CLIENT_USERNAME_LEN] = {0};
+    const char *session_username = web_auth_peek_username(request);
+    const bool authenticated = session_username != NULL && session_username[0] != '\0';
+    const bool administrator = authenticated && web_auth_peek_is_admin(request);
+    if (authenticated) {
+        (void)strlcpy(username, session_username, sizeof(username));
+    }
     const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000000LL);
 
+    bool new_client = false;
     portENTER_CRITICAL(&s_clients_lock);
     web_server_client_t *slot = NULL;
+    web_server_client_t *free_slot = NULL;
+    web_server_client_t *oldest_slot = NULL;
     for (size_t i = 0; i < WEB_SERVER_CLIENT_LIMIT; ++i) {
         web_server_client_t *entry = &s_clients[i];
         if (entry->ip_address[0] == '\0') {
-            if (slot == NULL) slot = entry;
+            if (free_slot == NULL) free_slot = entry;
             continue;
         }
+
         const uint32_t age = now - entry->last_seen_seconds;
         if (age > WEB_CLIENT_RETENTION_SECONDS) {
             memset(entry, 0, sizeof(*entry));
-            if (slot == NULL) slot = entry;
+            if (free_slot == NULL) free_slot = entry;
             continue;
         }
-        if (strcmp(entry->ip_address, ip) == 0 &&
-            strcmp(entry->browser, browser) == 0) {
+
+        if (client_identity_matches(entry, ip, browser, authenticated,
+                                    username, administrator)) {
             slot = entry;
             break;
         }
-        if (slot == NULL || entry->last_seen_seconds < slot->last_seen_seconds)
-            slot = entry;
+
+        if (oldest_slot == NULL ||
+            entry->last_seen_seconds < oldest_slot->last_seen_seconds) {
+            oldest_slot = entry;
+        }
+    }
+
+    /* Preserve all live identities while capacity remains. Only evict the
+     * least-recently-seen entry after every slot has been occupied. */
+    if (slot == NULL) {
+        slot = free_slot != NULL ? free_slot : oldest_slot;
     }
 
     if (slot != NULL) {
-        const bool same_client = strcmp(slot->ip_address, ip) == 0 &&
-                                 strcmp(slot->browser, browser) == 0;
-        if (!same_client) memset(slot, 0, sizeof(*slot));
+        const bool same_client = client_identity_matches(
+            slot, ip, browser, authenticated, username, administrator);
+        if (!same_client) {
+            memset(slot, 0, sizeof(*slot));
+            new_client = true;
+        }
         (void)strlcpy(slot->ip_address, ip, sizeof(slot->ip_address));
         (void)strlcpy(slot->browser, browser, sizeof(slot->browser));
         if (authenticated) {
             (void)strlcpy(slot->username, username, sizeof(slot->username));
             slot->authenticated = true;
+            slot->administrator = administrator;
         } else {
             slot->username[0] = '\0';
             slot->authenticated = false;
+            slot->administrator = false;
         }
         if (slot->request_count < UINT32_MAX) slot->request_count++;
         slot->last_seen_seconds = now;
         slot->active = true;
     }
     portEXIT_CRITICAL(&s_clients_lock);
+
+    if (new_client) {
+        ESP_LOGI(TAG, "Client monitor observed %s (%s), account=%s",
+                 ip, browser, authenticated ? username : "visitor");
+    }
 }
 
 esp_err_t web_server_get_clients(web_server_client_t *clients, size_t capacity,
@@ -759,6 +849,683 @@ static esp_err_t files_get_handler(httpd_req_t *request)
 #endif
 }
 
+static esp_err_t send_json_escaped_stream(httpd_req_t *request,
+                                               const char *value,
+                                               size_t length)
+{
+    static const char hex[] = "0123456789abcdef";
+    char chunk[128];
+    size_t used = 0U;
+
+    for (size_t index = 0U; index < length; ++index) {
+        const unsigned char ch = (unsigned char)value[index];
+        char escaped[6];
+        size_t escaped_length = 1U;
+        escaped[0] = (char)ch;
+        if (ch == '"' || ch == '\\') {
+            escaped[0] = '\\';
+            escaped[1] = (char)ch;
+            escaped_length = 2U;
+        } else if (ch < 0x20U) {
+            escaped[0] = '\\';
+            escaped[1] = 'u';
+            escaped[2] = '0';
+            escaped[3] = '0';
+            escaped[4] = hex[ch >> 4];
+            escaped[5] = hex[ch & 0x0fU];
+            escaped_length = 6U;
+        }
+
+        if (used + escaped_length > sizeof(chunk)) {
+            const esp_err_t send_error = httpd_resp_send_chunk(
+                request, chunk, (ssize_t)used);
+            if (send_error != ESP_OK) return send_error;
+            used = 0U;
+        }
+        memcpy(chunk + used, escaped, escaped_length);
+        used += escaped_length;
+    }
+
+    if (used > 0U) {
+        return httpd_resp_send_chunk(request, chunk, (ssize_t)used);
+    }
+    return ESP_OK;
+}
+
+static esp_err_t files_read_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    if (web_auth_require_session(request) != ESP_OK) return ESP_OK;
+
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+    if (!sd_card_is_mounted()) {
+        httpd_resp_set_status(request, "409 Conflict");
+        httpd_resp_set_type(request, "application/json");
+        httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+        return httpd_resp_sendstr(request,
+                                  "{\"available\":false,\"reason\":\"not_mounted\"}");
+    }
+
+    char relative_path[128] = {0};
+    const size_t query_length = httpd_req_get_url_query_len(request);
+    char query[320] = {0};
+    if (query_length == 0U || query_length >= sizeof(query) ||
+        httpd_req_get_url_query_str(request, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "path", relative_path,
+                              sizeof(relative_path)) != ESP_OK ||
+        !sd_relative_path_is_safe(relative_path) || relative_path[0] == '\0') {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "A valid relative SD-card file path is required.");
+    }
+
+    char full_path[160] = {0};
+    const int full_length = snprintf(full_path, sizeof(full_path),
+                                     "/sdcard/%s", relative_path);
+    if (full_length < 0 || (size_t)full_length >= sizeof(full_path)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "The requested file path is too long.");
+    }
+
+    struct stat info = {0};
+    if (stat(full_path, &info) != 0 || S_ISDIR(info.st_mode)) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND,
+                                   "The requested file was not found.");
+    }
+
+    FILE *file = fopen(full_path, "rb");
+    if (file == NULL) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "The requested file could not be opened.");
+    }
+
+    enum { FILE_PREVIEW_LIMIT = 1024 };
+    char content[FILE_PREVIEW_LIMIT + 1] = {0};
+    const size_t bytes_read = fread(content, 1U, FILE_PREVIEW_LIMIT, file);
+    const bool read_failed = ferror(file) != 0;
+    (void)fclose(file);
+    if (read_failed) {
+        memset(content, 0, sizeof(content));
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "The requested file could not be read.");
+    }
+
+    bool binary = false;
+    for (size_t index = 0U; index < bytes_read; ++index) {
+        const unsigned char ch = (unsigned char)content[index];
+        if (ch == 0U ||
+            (ch < 0x20U && ch != '\n' && ch != '\r' && ch != '\t') ||
+            ch == 0x7fU) {
+            binary = true;
+            break;
+        }
+    }
+
+    const char *preview = content;
+    size_t preview_length = bytes_read;
+    static const char binary_message[] =
+        "Binary file contents are not previewed.";
+    if (binary) {
+        preview = binary_message;
+        preview_length = sizeof(binary_message) - 1U;
+    }
+
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+
+    const char *display_name = strrchr(relative_path, '/') != NULL
+        ? strrchr(relative_path, '/') + 1 : relative_path;
+    char header[192] = {0};
+    const int header_length = snprintf(
+        header, sizeof(header), "{\"available\":true,\"name\":\"");
+    if (header_length < 0 || (size_t)header_length >= sizeof(header)) {
+        memset(content, 0, sizeof(content));
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "File preview response exceeded its buffer.");
+    }
+
+    esp_err_t error = httpd_resp_send_chunk(request, header, header_length);
+    if (error == ESP_OK) {
+        error = send_json_escaped_stream(request, display_name, strlen(display_name));
+    }
+    char metadata[128] = {0};
+    const int metadata_length = snprintf(
+        metadata, sizeof(metadata),
+        "\",\"size_bytes\":%llu,\"binary\":%s,"
+        "\"truncated\":%s,\"preview\":\"",
+        (unsigned long long)info.st_size,
+        binary ? "true" : "false",
+        (!binary && (uint64_t)bytes_read < (uint64_t)info.st_size) ? "true" : "false");
+    if (metadata_length < 0 || (size_t)metadata_length >= sizeof(metadata)) {
+        memset(content, 0, sizeof(content));
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "File preview response exceeded its buffer.");
+    }
+    if (error == ESP_OK) error = httpd_resp_send_chunk(request, metadata, metadata_length);
+    if (error == ESP_OK) {
+        error = send_json_escaped_stream(request, preview, preview_length);
+    }
+    if (error == ESP_OK) error = httpd_resp_send_chunk(request, "\"}", 2);
+    if (error == ESP_OK) error = httpd_resp_send_chunk(request, NULL, 0);
+    memset(content, 0, sizeof(content));
+    return error;
+#else
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(request,
+                              "{\"available\":false,\"reason\":\"disabled\"}");
+#endif
+}
+
+#define WEB_SERVER_NVS_ENTRY_LIMIT 64U
+#define WEB_SERVER_NVS_STRING_LIMIT 1024U
+#define WEB_SERVER_NVS_PREVIEW_SIZE 512U
+
+static const char *web_nvs_type_name(nvs_type_t type)
+{
+    switch (type) {
+    case NVS_TYPE_U8: return "U8";
+    case NVS_TYPE_I8: return "I8";
+    case NVS_TYPE_U16: return "U16";
+    case NVS_TYPE_I16: return "I16";
+    case NVS_TYPE_U32: return "U32";
+    case NVS_TYPE_I32: return "I32";
+    case NVS_TYPE_U64: return "U64";
+    case NVS_TYPE_I64: return "I64";
+    case NVS_TYPE_FLOAT: return "FLOAT";
+    case NVS_TYPE_DOUBLE: return "DOUBLE";
+    case NVS_TYPE_STR: return "STRING";
+    case NVS_TYPE_BLOB: return "BLOB";
+    default: return "UNKNOWN";
+    }
+}
+
+static uint64_t web_nvs_scalar_size(nvs_type_t type)
+{
+    switch (type) {
+    case NVS_TYPE_U8:
+    case NVS_TYPE_I8:
+        return 1U;
+    case NVS_TYPE_U16:
+    case NVS_TYPE_I16:
+        return 2U;
+    case NVS_TYPE_U32:
+    case NVS_TYPE_I32:
+    case NVS_TYPE_FLOAT:
+        return 4U;
+    case NVS_TYPE_U64:
+    case NVS_TYPE_I64:
+    case NVS_TYPE_DOUBLE:
+        return 8U;
+    default:
+        return 0U;
+    }
+}
+
+static int web_nvs_namespace_compare(const void *left, const void *right)
+{
+    const char *const *a = (const char *const *)left;
+    const char *const *b = (const char *const *)right;
+    return strcmp(*a, *b);
+}
+
+static bool web_nvs_identifier_is_safe(const char *value, size_t max_length)
+{
+    if (value == NULL || value[0] == '\0') return false;
+    const size_t length = strlen(value);
+    if (length >= max_length) return false;
+    for (size_t i = 0U; i < length; ++i) {
+        const unsigned char ch = (unsigned char)value[i];
+        const bool allowed =
+            (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+            (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.';
+        if (!allowed) return false;
+    }
+    return true;
+}
+
+static esp_err_t web_nvs_query_parameter(httpd_req_t *request,
+                                         const char *name,
+                                         char *value,
+                                         size_t value_size)
+{
+    if (request == NULL || name == NULL || value == NULL || value_size == 0U) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const size_t query_length = httpd_req_get_url_query_len(request);
+    if (query_length == 0U || query_length >= 320U) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    char query[320] = {0};
+    if (httpd_req_get_url_query_str(request, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, name, value, value_size) != ESP_OK) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return ESP_OK;
+}
+
+static void web_nvs_prepare_json(httpd_req_t *request)
+{
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+}
+
+static esp_err_t nvs_namespaces_get_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+
+    nvs_stats_t stats = {0};
+    esp_err_t error = nvs_get_stats("nvs", &stats);
+    if (error != ESP_OK) {
+        ESP_LOGW(TAG, "Could not read NVS statistics: %s", esp_err_to_name(error));
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "NVS statistics are unavailable.");
+    }
+
+    char namespaces[WEB_SERVER_NVS_ENTRY_LIMIT][NVS_NS_NAME_MAX_SIZE] = {{0}};
+    char *namespace_sort[WEB_SERVER_NVS_ENTRY_LIMIT] = {0};
+    size_t count = 0U;
+    bool truncated = false;
+    nvs_iterator_t iterator = NULL;
+    error = nvs_entry_find("nvs", NULL, NVS_TYPE_ANY, &iterator);
+    if (error == ESP_ERR_NVS_NOT_FOUND) {
+        error = ESP_OK;
+    }
+
+    while (error == ESP_OK && iterator != NULL) {
+        nvs_entry_info_t info = {0};
+        error = nvs_entry_info(iterator, &info);
+        if (error != ESP_OK) break;
+
+        bool found = false;
+        for (size_t i = 0U; i < count; ++i) {
+            if (strcmp(namespaces[i], info.namespace_name) == 0) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            if (count >= WEB_SERVER_NVS_ENTRY_LIMIT) {
+                truncated = true;
+                break;
+            }
+            (void)strlcpy(namespaces[count], info.namespace_name,
+                          sizeof(namespaces[count]));
+            count++;
+        }
+
+        error = nvs_entry_next(&iterator);
+        if (error == ESP_ERR_NVS_NOT_FOUND) error = ESP_OK;
+    }
+    nvs_release_iterator(iterator);
+    if (error != ESP_OK) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Could not enumerate NVS namespaces.");
+    }
+
+    for (size_t i = 0U; i < count; ++i) {
+        namespace_sort[i] = namespaces[i];
+    }
+    qsort(namespace_sort, count, sizeof(namespace_sort[0]),
+          web_nvs_namespace_compare);
+
+    web_nvs_prepare_json(request);
+    char header[256] = {0};
+    const int header_length = snprintf(
+        header, sizeof(header),
+        "{\"available\":true,\"kind\":\"namespaces\","
+        "\"count\":%u,"
+        "\"stats\":{\"used_entries\":%u,\"free_entries\":%u,"
+        "\"available_entries\":%u,\"total_entries\":%u,"
+        "\"namespace_count\":%u},\"items\":[",
+        (unsigned)count,
+        (unsigned)stats.used_entries, (unsigned)stats.free_entries,
+        (unsigned)stats.available_entries, (unsigned)stats.total_entries,
+        (unsigned)stats.namespace_count);
+    if (header_length < 0 || (size_t)header_length >= sizeof(header)) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "NVS response is too large.");
+    }
+
+    error = httpd_resp_send_chunk(request, header, header_length);
+    for (size_t i = 0U; error == ESP_OK && i < count; ++i) {
+        char escaped_name[(NVS_NS_NAME_MAX_SIZE * 6U) + 1U] = {0};
+        char item[160] = {0};
+        json_escape_string(namespace_sort[i], escaped_name, sizeof(escaped_name));
+        const int item_length = snprintf(
+            item, sizeof(item), "%s{\"name\":\"%s\",\"type\":\"namespace\"}",
+            i == 0U ? "" : ",", escaped_name);
+        if (item_length < 0 || (size_t)item_length >= sizeof(item)) {
+            error = ESP_FAIL;
+            break;
+        }
+        error = httpd_resp_send_chunk(request, item, item_length);
+    }
+
+    if (error == ESP_OK) {
+        char closing[64] = {0};
+        const int closing_length = snprintf(
+            closing, sizeof(closing), "],\"truncated\":%s}",
+            truncated ? "true" : "false");
+        error = (closing_length > 0 && (size_t)closing_length < sizeof(closing))
+                    ? httpd_resp_send_chunk(request, closing, closing_length)
+                    : ESP_FAIL;
+    }
+    if (error == ESP_OK) error = httpd_resp_send_chunk(request, NULL, 0);
+    return error;
+}
+
+static esp_err_t nvs_keys_get_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+
+    char namespace_name[NVS_NS_NAME_MAX_SIZE] = {0};
+    if (web_nvs_query_parameter(request, "namespace",
+                                namespace_name, sizeof(namespace_name)) != ESP_OK ||
+        !web_nvs_identifier_is_safe(namespace_name, sizeof(namespace_name))) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "A valid NVS namespace is required.");
+    }
+
+    nvs_handle_t handle = 0;
+    esp_err_t error = nvs_open_from_partition("nvs", namespace_name,
+                                               NVS_READONLY, &handle);
+    if (error == ESP_ERR_NVS_NOT_FOUND) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND,
+                                   "The NVS namespace was not found.");
+    }
+    if (error != ESP_OK) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "The NVS namespace could not be opened.");
+    }
+
+    nvs_iterator_t iterator = NULL;
+    error = nvs_entry_find("nvs", namespace_name, NVS_TYPE_ANY, &iterator);
+    if (error == ESP_ERR_NVS_NOT_FOUND) error = ESP_OK;
+
+    web_nvs_prepare_json(request);
+    char escaped_namespace[(NVS_NS_NAME_MAX_SIZE * 6U) + 1U] = {0};
+    char header[192] = {0};
+    json_escape_string(namespace_name, escaped_namespace,
+                       sizeof(escaped_namespace));
+    const int header_length = snprintf(
+        header, sizeof(header),
+        "{\"available\":true,\"kind\":\"keys\","
+        "\"namespace\":\"%s\",\"items\":[",
+        escaped_namespace);
+    if (header_length < 0 || (size_t)header_length >= sizeof(header)) {
+        nvs_release_iterator(iterator);
+        nvs_close(handle);
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "NVS response is too large.");
+    }
+
+    esp_err_t send_error = httpd_resp_send_chunk(request, header, header_length);
+    size_t count = 0U;
+    bool truncated = false;
+    while (error == ESP_OK && iterator != NULL &&
+           send_error == ESP_OK) {
+        nvs_entry_info_t info = {0};
+        error = nvs_entry_info(iterator, &info);
+        if (error != ESP_OK) break;
+        if (count >= WEB_SERVER_NVS_ENTRY_LIMIT) {
+            truncated = true;
+            break;
+        }
+
+        uint64_t size_bytes = web_nvs_scalar_size(info.type);
+        if (info.type == NVS_TYPE_STR) {
+            size_t required = 0U;
+            if (nvs_get_str(handle, info.key, NULL, &required) == ESP_OK) {
+                size_bytes = required > 0U ? required - 1U : 0U;
+            }
+        } else if (info.type == NVS_TYPE_BLOB) {
+            size_t required = 0U;
+            if (nvs_get_blob(handle, info.key, NULL, &required) == ESP_OK) {
+                size_bytes = required;
+            }
+        }
+
+        char escaped_name[(NVS_KEY_NAME_MAX_SIZE * 6U) + 1U] = {0};
+        char item[192] = {0};
+        json_escape_string(info.key, escaped_name, sizeof(escaped_name));
+        const int item_length = snprintf(
+            item, sizeof(item),
+            "%s{\"name\":\"%s\",\"type\":\"%s\",\"size_bytes\":%llu}",
+            count == 0U ? "" : ",", escaped_name, web_nvs_type_name(info.type),
+            (unsigned long long)size_bytes);
+        if (item_length < 0 || (size_t)item_length >= sizeof(item)) {
+            send_error = ESP_FAIL;
+            break;
+        }
+        send_error = httpd_resp_send_chunk(request, item, item_length);
+        if (send_error == ESP_OK) count++;
+
+        error = nvs_entry_next(&iterator);
+        if (error == ESP_ERR_NVS_NOT_FOUND) error = ESP_OK;
+    }
+    nvs_release_iterator(iterator);
+    nvs_close(handle);
+
+    if (error != ESP_OK) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Could not enumerate NVS keys.");
+    }
+    if (send_error == ESP_OK) {
+        char closing[96] = {0};
+        const int closing_length = snprintf(
+            closing, sizeof(closing),
+            "],\"count\":%u,\"truncated\":%s}",
+            (unsigned)count, truncated ? "true" : "false");
+        send_error = (closing_length > 0 && (size_t)closing_length < sizeof(closing))
+                         ? httpd_resp_send_chunk(request, closing, closing_length)
+                         : ESP_FAIL;
+    }
+    if (send_error == ESP_OK) send_error = httpd_resp_send_chunk(request, NULL, 0);
+    return send_error;
+}
+
+static esp_err_t nvs_value_get_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+
+    char namespace_name[NVS_NS_NAME_MAX_SIZE] = {0};
+    char key[NVS_KEY_NAME_MAX_SIZE] = {0};
+    if (web_nvs_query_parameter(request, "namespace",
+                                namespace_name, sizeof(namespace_name)) != ESP_OK ||
+        web_nvs_query_parameter(request, "key", key, sizeof(key)) != ESP_OK ||
+        !web_nvs_identifier_is_safe(namespace_name, sizeof(namespace_name)) ||
+        !web_nvs_identifier_is_safe(key, sizeof(key))) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "A valid namespace and key are required.");
+    }
+
+    nvs_iterator_t iterator = NULL;
+    esp_err_t error = nvs_entry_find("nvs", namespace_name,
+                                     NVS_TYPE_ANY, &iterator);
+    if (error == ESP_ERR_NVS_NOT_FOUND) error = ESP_OK;
+    nvs_type_t value_type = NVS_TYPE_ANY;
+    bool found = false;
+    while (error == ESP_OK && iterator != NULL) {
+        nvs_entry_info_t info = {0};
+        error = nvs_entry_info(iterator, &info);
+        if (error != ESP_OK) break;
+        if (strcmp(info.key, key) == 0) {
+            value_type = info.type;
+            found = true;
+            break;
+        }
+        error = nvs_entry_next(&iterator);
+        if (error == ESP_ERR_NVS_NOT_FOUND) error = ESP_OK;
+    }
+    nvs_release_iterator(iterator);
+    if (error != ESP_OK) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Could not inspect the NVS key.");
+    }
+    if (!found) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND,
+                                   "The NVS key was not found.");
+    }
+
+    nvs_handle_t handle = 0;
+    error = nvs_open_from_partition("nvs", namespace_name,
+                                    NVS_READONLY, &handle);
+    if (error != ESP_OK) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "The NVS namespace could not be opened.");
+    }
+
+    char value[WEB_SERVER_NVS_PREVIEW_SIZE] = {0};
+    uint64_t stored_size = web_nvs_scalar_size(value_type);
+    char *string_value = NULL;
+    size_t string_value_size = 0U;
+    switch (value_type) {
+    case NVS_TYPE_U8: {
+        uint8_t v = 0U; error = nvs_get_u8(handle, key, &v);
+        if (error == ESP_OK) (void)snprintf(value, sizeof(value), "%u", (unsigned)v);
+        break;
+    }
+    case NVS_TYPE_I8: {
+        int8_t v = 0; error = nvs_get_i8(handle, key, &v);
+        if (error == ESP_OK) (void)snprintf(value, sizeof(value), "%d", (int)v);
+        break;
+    }
+    case NVS_TYPE_U16: {
+        uint16_t v = 0U; error = nvs_get_u16(handle, key, &v);
+        if (error == ESP_OK) (void)snprintf(value, sizeof(value), "%u", (unsigned)v);
+        break;
+    }
+    case NVS_TYPE_I16: {
+        int16_t v = 0; error = nvs_get_i16(handle, key, &v);
+        if (error == ESP_OK) (void)snprintf(value, sizeof(value), "%d", (int)v);
+        break;
+    }
+    case NVS_TYPE_U32: {
+        uint32_t v = 0U; error = nvs_get_u32(handle, key, &v);
+        if (error == ESP_OK) (void)snprintf(value, sizeof(value), "%lu", (unsigned long)v);
+        break;
+    }
+    case NVS_TYPE_I32: {
+        int32_t v = 0; error = nvs_get_i32(handle, key, &v);
+        if (error == ESP_OK) (void)snprintf(value, sizeof(value), "%ld", (long)v);
+        break;
+    }
+    case NVS_TYPE_U64: {
+        uint64_t v = 0U; error = nvs_get_u64(handle, key, &v);
+        if (error == ESP_OK) (void)snprintf(value, sizeof(value), "%llu", (unsigned long long)v);
+        break;
+    }
+    case NVS_TYPE_I64: {
+        int64_t v = 0; error = nvs_get_i64(handle, key, &v);
+        if (error == ESP_OK) (void)snprintf(value, sizeof(value), "%lld", (long long)v);
+        break;
+    }
+    case NVS_TYPE_FLOAT: {
+        float v = 0.0f; error = nvs_get_float(handle, key, &v);
+        if (error == ESP_OK) (void)snprintf(value, sizeof(value), "%.7g", (double)v);
+        break;
+    }
+    case NVS_TYPE_DOUBLE: {
+        double v = 0.0; error = nvs_get_double(handle, key, &v);
+        if (error == ESP_OK) (void)snprintf(value, sizeof(value), "%.12g", v);
+        break;
+    }
+    case NVS_TYPE_STR: {
+        size_t required = 0U;
+        error = nvs_get_str(handle, key, NULL, &required);
+        if (error == ESP_OK) {
+            stored_size = required > 0U ? required - 1U : 0U;
+            if (required > WEB_SERVER_NVS_STRING_LIMIT) {
+                (void)snprintf(value, sizeof(value),
+                               "String is %llu bytes; preview limit is %u bytes.",
+                               (unsigned long long)stored_size,
+                               (unsigned)WEB_SERVER_NVS_STRING_LIMIT);
+            } else if (required > 0U) {
+                string_value = (char *)calloc(required, sizeof(char));
+                if (string_value == NULL) {
+                    error = ESP_ERR_NO_MEM;
+                } else {
+                    string_value_size = required;
+                    error = nvs_get_str(handle, key, string_value, &required);
+                    if (error == ESP_OK) {
+                        (void)strlcpy(value, string_value, sizeof(value));
+                        if (strlen(string_value) >= sizeof(value)) {
+                            const size_t used = sizeof(value) - 1U;
+                            memcpy(value + used - 3U, "...", 3U);
+                            value[used] = '\0';
+                        }
+                    }
+                }
+            }
+        }
+        break;
+    }
+    case NVS_TYPE_BLOB: {
+        size_t required = 0U;
+        error = nvs_get_blob(handle, key, NULL, &required);
+        if (error == ESP_OK) {
+            stored_size = required;
+            (void)snprintf(value, sizeof(value),
+                           "Binary blob (%llu bytes); contents are not previewed.",
+                           (unsigned long long)required);
+        }
+        break;
+    }
+    default:
+        error = ESP_ERR_NOT_SUPPORTED;
+        (void)snprintf(value, sizeof(value), "Unsupported NVS type.");
+        break;
+    }
+
+    if (string_value != NULL) {
+        memset(string_value, 0, string_value_size);
+        free(string_value);
+    }
+    nvs_close(handle);
+    if (error != ESP_OK) {
+        memset(value, 0, sizeof(value));
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Could not read the NVS value.");
+    }
+
+    char escaped_namespace[(NVS_NS_NAME_MAX_SIZE * 6U) + 1U] = {0};
+    char escaped_key[(NVS_KEY_NAME_MAX_SIZE * 6U) + 1U] = {0};
+    char escaped_value[(WEB_SERVER_NVS_PREVIEW_SIZE * 6U) + 1U] = {0};
+    char response_header[384] = {0};
+    json_escape_string(namespace_name, escaped_namespace, sizeof(escaped_namespace));
+    json_escape_string(key, escaped_key, sizeof(escaped_key));
+    json_escape_string(value, escaped_value, sizeof(escaped_value));
+    const int header_length = snprintf(
+        response_header, sizeof(response_header),
+        "{\"available\":true,\"namespace\":\"%s\","
+        "\"key\":\"%s\",\"type\":\"%s\","
+        "\"size_bytes\":%llu,\"value\":\"",
+        escaped_namespace, escaped_key, web_nvs_type_name(value_type),
+        (unsigned long long)stored_size);
+    memset(value, 0, sizeof(value));
+    if (header_length < 0 || (size_t)header_length >= sizeof(response_header)) {
+        memset(escaped_value, 0, sizeof(escaped_value));
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "NVS value response header exceeded its buffer.");
+    }
+
+    web_nvs_prepare_json(request);
+    error = httpd_resp_send_chunk(request, response_header, header_length);
+    if (error == ESP_OK) {
+        error = httpd_resp_send_chunk(request, escaped_value,
+                                      (ssize_t)strlen(escaped_value));
+    }
+    if (error == ESP_OK) error = httpd_resp_send_chunk(request, "\"}", 2);
+    memset(escaped_value, 0, sizeof(escaped_value));
+    if (error == ESP_OK) error = httpd_resp_send_chunk(request, NULL, 0);
+    return error;
+}
+
 static esp_err_t output_post_handler(httpd_req_t *request)
 {
     track_http_client(request);
@@ -824,10 +1591,22 @@ static esp_err_t auth_logout_tracked_handler(httpd_req_t *request)
     return result;
 }
 
+static esp_err_t auth_users_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    return web_auth_users_handler(request);
+}
+
+static esp_err_t auth_user_create_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    return web_auth_user_create_handler(request);
+}
+
 static esp_err_t clients_get_handler(httpd_req_t *request)
 {
     track_http_client(request);
-    if (web_auth_require_session(request) != ESP_OK) return ESP_OK;
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
 
     web_server_client_t clients[WEB_SERVER_CLIENT_LIMIT] = {0};
     size_t count = 0U;
@@ -835,7 +1614,7 @@ static esp_err_t clients_get_handler(httpd_req_t *request)
         return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
                                    "Could not read client list.");
 
-    char response[1800] = {0};
+    char response[2400] = {0};
     const char quote = '"';
     size_t used = (size_t)snprintf(response, sizeof(response),
         "{%ccount%c:%u,%cclients%c:[", quote, quote, (unsigned)count,
@@ -845,13 +1624,14 @@ static esp_err_t clients_get_handler(httpd_req_t *request)
         const int written = snprintf(
             response + used, sizeof(response) - used,
             "%s{%cip%c:%c%s%c,%cbrowser%c:%c%s%c,%cusername%c:%c%s%c,"
-            "%cauthenticated%c:%s,%cactive%c:%s,%crequests%c:%lu,"
-            "%clast_seen_seconds%c:%lu}",
+            "%cauthenticated%c:%s,%cadministrator%c:%s,"
+            "%cactive%c:%s,%crequests%c:%lu,%clast_seen_seconds%c:%lu}",
             i == 0U ? "" : ",",
             quote, quote, quote, client->ip_address, quote,
             quote, quote, quote, client->browser, quote,
             quote, quote, quote, client->username, quote,
             quote, quote, client->authenticated ? "true" : "false",
+            quote, quote, client->administrator ? "true" : "false",
             quote, quote, client->active ? "true" : "false",
             quote, quote, (unsigned long)client->request_count,
             quote, quote, (unsigned long)client->last_seen_seconds);
@@ -877,10 +1657,13 @@ static esp_err_t http_server_start(void)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = CONFIG_WEB_SERVER_PORT;
     config.stack_size = 6144;
-    config.max_uri_handlers = 12;
+    config.max_uri_handlers = 18;
     config.lru_purge_enable = true;
+    /* Keep request parsing and PBKDF2 work off Core 1, which owns LVGL. */
+    config.core_id = 0;
     /* Preserve scarce internal RAM for Wi-Fi/PHY while HTTPD runs. */
     config.task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    ESP_LOGI(TAG, "HTTP server task pinned to CPU %d", (int)config.core_id);
 
     httpd_handle_t server = NULL;
     esp_err_t error = httpd_start(&server, &config);
@@ -932,6 +1715,18 @@ static esp_err_t http_server_start(void)
         .handler = auth_logout_tracked_handler,
         .user_ctx = NULL,
     };
+    static const httpd_uri_t auth_users_uri = {
+        .uri = "/api/auth/users",
+        .method = HTTP_GET,
+        .handler = auth_users_tracked_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t auth_user_create_uri = {
+        .uri = "/api/auth/users/create",
+        .method = HTTP_POST,
+        .handler = auth_user_create_tracked_handler,
+        .user_ctx = NULL,
+    };
     static const httpd_uri_t status_uri = {
         .uri = "/api/status",
         .method = HTTP_GET,
@@ -948,6 +1743,30 @@ static esp_err_t http_server_start(void)
         .uri = "/api/files",
         .method = HTTP_GET,
         .handler = files_get_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t files_read_uri = {
+        .uri = "/api/files/read",
+        .method = HTTP_GET,
+        .handler = files_read_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t nvs_namespaces_uri = {
+        .uri = "/api/nvs",
+        .method = HTTP_GET,
+        .handler = nvs_namespaces_get_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t nvs_keys_uri = {
+        .uri = "/api/nvs/keys",
+        .method = HTTP_GET,
+        .handler = nvs_keys_get_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t nvs_value_uri = {
+        .uri = "/api/nvs/value",
+        .method = HTTP_GET,
+        .handler = nvs_value_get_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t output_uri = {
@@ -970,9 +1789,15 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_setup_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_login_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_logout_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_users_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_user_create_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &status_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_read_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &nvs_namespaces_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &nvs_keys_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &nvs_value_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &output_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &clients_uri);
 

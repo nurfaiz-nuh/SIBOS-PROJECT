@@ -35,7 +35,7 @@ list(TRANSFORM widgets PREPEND "src/widgets/")
 idf_component_register(
     SRCS ${master} ${screens} ${widgets}
     INCLUDE_DIRS "include"
-    REQUIRES lvgl sensors wifi_manager web_server heap esp_hw_support
+    REQUIRES lvgl sensors storage wifi_manager web_server heap esp_hw_support
 )
 
 # LVGL and lvgl_ui are mutually dependent static libraries. Force extraction

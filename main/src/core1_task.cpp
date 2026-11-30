@@ -13,6 +13,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "lvgl_master.h"
+#include "web_auth.h"
 #include "terminal_command.h"
 #include "web_server.h"
 #include "sdkconfig.h"
@@ -21,6 +22,14 @@
 
 static const char *TAG = "core1_task";
 
+static int64_t s_login_perf_started_us;
+static uint64_t s_login_perf_max_handler_us;
+static uint64_t s_login_perf_total_handler_us;
+static uint32_t s_login_perf_handler_calls;
+
+#if CONFIG_DISPLAY_PORT_BACKEND_LGFX
+static lvgl_port_perf_stats_t s_login_perf_callback_totals;
+#endif
 
 #if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
     (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
@@ -133,6 +142,79 @@ void core1_task(void *arg)
             received_snapshot = true;
         }
 #if !defined(CONFIG_GRAPHICS_TESTS_AUTO_START) || !CONFIG_GRAPHICS_TESTS_AUTO_START
+        web_auth_login_event_t login_event = {};
+        while (web_auth_take_login_event(&login_event)) {
+            lvgl_master_login_state_t notification_state =
+                LVGL_MASTER_LOGIN_PENDING;
+            switch (login_event.state) {
+            case WEB_AUTH_LOGIN_EVENT_SUCCEEDED:
+                notification_state = LVGL_MASTER_LOGIN_SUCCEEDED;
+                break;
+            case WEB_AUTH_LOGIN_EVENT_FAILED:
+                notification_state = LVGL_MASTER_LOGIN_FAILED;
+                break;
+            case WEB_AUTH_LOGIN_EVENT_STARTED:
+            default:
+                notification_state = LVGL_MASTER_LOGIN_PENDING;
+                break;
+            }
+
+            if (login_event.state == WEB_AUTH_LOGIN_EVENT_STARTED) {
+                s_login_perf_started_us = esp_timer_get_time();
+                s_login_perf_max_handler_us = 0U;
+                s_login_perf_total_handler_us = 0U;
+                s_login_perf_handler_calls = 0U;
+#if CONFIG_DISPLAY_PORT_BACKEND_LGFX
+                s_login_perf_callback_totals = {};
+#endif
+            } else if (s_login_perf_started_us != 0) {
+                const int64_t elapsed_us =
+                    esp_timer_get_time() - s_login_perf_started_us;
+                const uint64_t average_handler_us =
+                    s_login_perf_handler_calls > 0U
+                        ? s_login_perf_total_handler_us / s_login_perf_handler_calls
+                        : 0U;
+                ESP_LOGI(TAG,
+                         "Login display timing: elapsed=%lld ms "
+                         "lvgl_calls=%lu avg_handler=%llu us max_handler=%llu us",
+                         (long long)(elapsed_us / 1000LL),
+                         (unsigned long)s_login_perf_handler_calls,
+                         (unsigned long long)average_handler_us,
+                         (unsigned long long)s_login_perf_max_handler_us);
+#if CONFIG_DISPLAY_PORT_BACKEND_LGFX
+                const uint64_t callback_time_us =
+                    s_login_perf_callback_totals.flush_total_us +
+                    s_login_perf_callback_totals.touch_total_us;
+                const uint64_t unaccounted_us =
+                    s_login_perf_total_handler_us > callback_time_us
+                        ? s_login_perf_total_handler_us - callback_time_us
+                        : 0U;
+                ESP_LOGI(TAG,
+                         "Login callback breakdown: flushes=%lu pixels=%llu "
+                         "flush_total=%llu ms flush_max=%llu ms "
+                         "convert=%llu ms write=%llu ms end_write=%llu ms "
+                         "touch_reads=%lu touch_total=%llu ms touch_max=%llu us "
+                         "handler_unaccounted=%llu ms",
+                         (unsigned long)s_login_perf_callback_totals.flush_count,
+                         (unsigned long long)s_login_perf_callback_totals.flush_pixels,
+                         (unsigned long long)(s_login_perf_callback_totals.flush_total_us / 1000ULL),
+                         (unsigned long long)(s_login_perf_callback_totals.flush_max_us / 1000ULL),
+                         (unsigned long long)(s_login_perf_callback_totals.convert_total_us / 1000ULL),
+                         (unsigned long long)(s_login_perf_callback_totals.write_total_us / 1000ULL),
+                         (unsigned long long)(s_login_perf_callback_totals.end_write_total_us / 1000ULL),
+                         (unsigned long)s_login_perf_callback_totals.touch_read_count,
+                         (unsigned long long)(s_login_perf_callback_totals.touch_total_us / 1000ULL),
+                         (unsigned long long)s_login_perf_callback_totals.touch_max_us,
+                         (unsigned long long)(unaccounted_us / 1000ULL));
+#endif
+                s_login_perf_started_us = 0;
+            }
+
+            lvgl_master_show_login_notification(
+                login_event.username, notification_state,
+                login_event.administrator);
+        }
+
         if (received_snapshot) {
             lvgl_master_set_device_snapshot(&queued_snapshot);
         }
@@ -174,9 +256,53 @@ void core1_task(void *arg)
         /* Core 1 owns Display/LVGL and services optional Core 1 data requests. */
         terminal_command_core1_poll(true, DISPLAY_PORT_H_RES, DISPLAY_PORT_V_RES);
 
+#if CONFIG_DISPLAY_PORT_BACKEND_LGFX
+        lvgl_port_perf_reset();
+#endif
+        const int64_t lvgl_handler_started_us = esp_timer_get_time();
         uint32_t delay_ms = lv_timer_handler();
+        if (s_login_perf_started_us != 0) {
+            const int64_t handler_elapsed_us =
+                esp_timer_get_time() - lvgl_handler_started_us;
+            if (handler_elapsed_us > 0) {
+                const uint64_t elapsed = (uint64_t)handler_elapsed_us;
+                s_login_perf_total_handler_us += elapsed;
+                if (elapsed > s_login_perf_max_handler_us) {
+                    s_login_perf_max_handler_us = elapsed;
+                }
+                s_login_perf_handler_calls++;
+            }
+#if CONFIG_DISPLAY_PORT_BACKEND_LGFX
+            lvgl_port_perf_stats_t callback_stats = {};
+            lvgl_port_perf_get_stats(&callback_stats);
+            s_login_perf_callback_totals.flush_count += callback_stats.flush_count;
+            s_login_perf_callback_totals.flush_pixels += callback_stats.flush_pixels;
+            s_login_perf_callback_totals.flush_total_us += callback_stats.flush_total_us;
+            if (callback_stats.flush_max_us > s_login_perf_callback_totals.flush_max_us) {
+                s_login_perf_callback_totals.flush_max_us = callback_stats.flush_max_us;
+            }
+            s_login_perf_callback_totals.convert_total_us += callback_stats.convert_total_us;
+            s_login_perf_callback_totals.write_total_us += callback_stats.write_total_us;
+            s_login_perf_callback_totals.end_write_total_us += callback_stats.end_write_total_us;
+            s_login_perf_callback_totals.touch_read_count += callback_stats.touch_read_count;
+            s_login_perf_callback_totals.touch_total_us += callback_stats.touch_total_us;
+            if (callback_stats.touch_max_us > s_login_perf_callback_totals.touch_max_us) {
+                s_login_perf_callback_totals.touch_max_us = callback_stats.touch_max_us;
+            }
+#endif
+        }
         if (delay_ms < 1) delay_ms = 1;
         else if (delay_ms > 50) delay_ms = 50;
-        vTaskDelay(pdMS_TO_TICKS(delay_ms));
+
+        /*
+         * Round the delay up to at least one FreeRTOS tick. With the active
+         * 100 Hz tick rate, pdMS_TO_TICKS(1..9) truncates to zero; calling
+         * vTaskDelay(0) only yields and makes the LVGL loop busy-spin.
+         */
+        TickType_t delay_ticks = pdMS_TO_TICKS(delay_ms);
+        if (delay_ticks == 0) {
+            delay_ticks = 1;
+        }
+        vTaskDelay(delay_ticks);
     }
 }

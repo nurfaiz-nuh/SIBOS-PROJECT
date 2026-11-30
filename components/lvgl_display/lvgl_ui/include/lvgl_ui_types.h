@@ -5,6 +5,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lvgl.h"
+
+/* LVGL 9.4 has the charge/lightning glyph but no FLASH alias. */
+#ifndef LV_SYMBOL_FLASH
+#define LV_SYMBOL_FLASH LV_SYMBOL_CHARGE
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -19,6 +26,12 @@ typedef enum {
     LVGL_MASTER_PAGE_LOGGED_USERS,
     LVGL_MASTER_PAGE_COUNT
 } lvgl_master_page_t;
+
+typedef enum {
+    LVGL_MASTER_LOGIN_PENDING = 0,
+    LVGL_MASTER_LOGIN_SUCCEEDED,
+    LVGL_MASTER_LOGIN_FAILED
+} lvgl_master_login_state_t;
 
 typedef enum {
     LVGL_BATTERY_MAIN = 0,

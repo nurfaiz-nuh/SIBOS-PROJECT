@@ -46,6 +46,11 @@ void lvgl_master_set_web_auth_status(bool available, bool configured);
 /** Replace the visible logged-in user list. */
 void lvgl_master_set_logged_users(const lvgl_master_user_entry_t *users, size_t count);
 
+/** Show a short, non-modal web-login notification above the current page. */
+void lvgl_master_show_login_notification(const char *username,
+                                         lvgl_master_login_state_t state,
+                                         bool administrator);
+
 #ifdef __cplusplus
 }
 #endif

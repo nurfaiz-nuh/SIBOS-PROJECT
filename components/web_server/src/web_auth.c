@@ -3,12 +3,15 @@
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
+#include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "psa/crypto.h"
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 
 #define WEB_AUTH_NVS_NAMESPACE       "yotta_auth"
@@ -20,12 +23,16 @@
 #define WEB_AUTH_PASSWORD_MAX        128U
 #define WEB_AUTH_USERNAME_MAX        32U
 #define WEB_AUTH_FORM_MAX            512U
-#define WEB_AUTH_SESSION_COUNT       4U
+#define WEB_AUTH_SESSION_COUNT       8U
+#define WEB_AUTH_USER_LIMIT           8U
+#define WEB_AUTH_USER_STORE_VERSION   1U
+#define WEB_AUTH_USER_STORE_KEY       "users"
 #define WEB_AUTH_SESSION_TOKEN_SIZE  32U
 #define WEB_AUTH_SESSION_TTL_US      (8LL * 60LL * 60LL * 1000000LL)
 #define WEB_AUTH_KDF_ITERATIONS      60000U
 #define WEB_AUTH_LOGIN_MAX_FAILURES  5U
 #define WEB_AUTH_LOCKOUT_US          (30LL * 1000000LL)
+#define WEB_AUTH_LOGIN_EVENT_QUEUE_LEN 4U
 
 typedef struct {
     uint8_t salt[WEB_AUTH_SALT_SIZE];
@@ -37,18 +44,64 @@ typedef struct {
     bool active;
     uint8_t token[WEB_AUTH_SESSION_TOKEN_SIZE];
     char username[WEB_AUTH_USERNAME_MAX + 1U];
+    bool is_admin;
     int64_t expires_at_us;
 } web_auth_session_t;
+
+typedef struct {
+    char username[WEB_AUTH_USERNAME_MAX + 1U];
+    uint8_t salt[WEB_AUTH_SALT_SIZE];
+    uint8_t hash[WEB_AUTH_HASH_SIZE];
+    uint32_t iterations;
+} web_auth_user_record_t;
+
+typedef struct {
+    uint32_t version;
+    uint32_t count;
+    web_auth_user_record_t users[WEB_AUTH_USER_LIMIT];
+} web_auth_user_store_t;
 
 static web_auth_credential_t s_credential;
 static char s_username[WEB_AUTH_USERNAME_MAX + 1U];
 static web_auth_session_t s_sessions[WEB_AUTH_SESSION_COUNT];
+static web_auth_user_store_t s_user_store;
 /* ESP-IDF retains response-header value pointers until the response is sent. */
 static char s_session_cookie_header[160];
 static bool s_initialized;
 static bool s_configured;
 static uint32_t s_failed_logins;
 static int64_t s_lockout_until_us;
+static QueueHandle_t s_login_event_queue;
+
+static void queue_login_event(const char *username,
+                              bool administrator,
+                              web_auth_login_event_state_t state)
+{
+    if (username == NULL || username[0] == '\0' ||
+        s_login_event_queue == NULL) {
+        return;
+    }
+
+    web_auth_login_event_t event = {0};
+    (void)strlcpy(event.username, username, sizeof(event.username));
+    event.administrator = administrator;
+    event.state = state;
+
+    /* Keep the newest activity visible when several requests arrive together. */
+    if (xQueueSend(s_login_event_queue, &event, 0) != pdTRUE) {
+        web_auth_login_event_t discarded;
+        (void)xQueueReceive(s_login_event_queue, &discarded, 0);
+        (void)xQueueSend(s_login_event_queue, &event, 0);
+    }
+}
+
+bool web_auth_take_login_event(web_auth_login_event_t *event)
+{
+    if (event == NULL || s_login_event_queue == NULL) {
+        return false;
+    }
+    return xQueueReceive(s_login_event_queue, event, 0) == pdTRUE;
+}
 
 /*
  * PBKDF2-HMAC-SHA256, expressed as individual MAC operations so the HTTP
@@ -72,6 +125,12 @@ static bool password_hash(const char *password,
     if (password_length == 0U) {
         return false;
     }
+
+    const int64_t hash_started_us = esp_timer_get_time();
+    int64_t batch_started_us = hash_started_us;
+    uint64_t active_work_us = 0U;
+    uint64_t max_batch_us = 0U;
+    uint32_t yield_count = 0U;
 
     psa_status_t status = psa_crypto_init();
     if (status != PSA_SUCCESS) {
@@ -130,8 +189,25 @@ static bool password_hash(const char *password,
         }
 
         if ((iteration % WEB_AUTH_KDF_YIELD_INTERVAL) == 0U) {
+            const int64_t batch_elapsed_us = esp_timer_get_time() - batch_started_us;
+            if (batch_elapsed_us > 0) {
+                active_work_us += (uint64_t)batch_elapsed_us;
+                if ((uint64_t)batch_elapsed_us > max_batch_us) {
+                    max_batch_us = (uint64_t)batch_elapsed_us;
+                }
+            }
+            yield_count++;
             /* One RTOS tick lets IDLE0 and other ready tasks run. */
             vTaskDelay(1);
+            batch_started_us = esp_timer_get_time();
+        }
+    }
+
+    const int64_t final_batch_us = esp_timer_get_time() - batch_started_us;
+    if (final_batch_us > 0) {
+        active_work_us += (uint64_t)final_batch_us;
+        if ((uint64_t)final_batch_us > max_batch_us) {
+            max_batch_us = (uint64_t)final_batch_us;
         }
     }
 
@@ -139,6 +215,18 @@ static bool password_hash(const char *password,
     memset(salt_block, 0, sizeof(salt_block));
     memset(u, 0, sizeof(u));
     memset(next_u, 0, sizeof(next_u));
+    const int64_t elapsed_us = esp_timer_get_time() - hash_started_us;
+    ESP_LOGI("web_auth",
+             "PBKDF2 timing: iterations=%lu wall=%lld ms active=%llu ms "
+             "max_batch=%llu ms yields=%lu tick=%u ms core=%d priority=%u",
+             (unsigned long)iterations,
+             (long long)(elapsed_us / 1000LL),
+             (unsigned long long)(active_work_us / 1000ULL),
+             (unsigned long long)(max_batch_us / 1000ULL),
+             (unsigned long)yield_count,
+             (unsigned)portTICK_PERIOD_MS,
+             xPortGetCoreID(),
+             (unsigned)uxTaskPriorityGet(NULL));
     if (status != PSA_SUCCESS) {
         memset(output, 0, WEB_AUTH_HASH_SIZE);
         return false;
@@ -165,7 +253,8 @@ static bool username_is_valid(const char *username)
     if (username == NULL) {
         return false;
     }
-    const size_t length = strlen(username);
+    /* Bound the scan because persisted user records are fixed-size fields. */
+    const size_t length = strnlen(username, WEB_AUTH_USERNAME_MAX + 1U);
     if (length < 3U || length > WEB_AUTH_USERNAME_MAX) {
         return false;
     }
@@ -188,11 +277,45 @@ static bool password_is_valid(const char *password)
            length <= WEB_AUTH_PASSWORD_MAX;
 }
 
+static bool user_store_is_valid(void)
+{
+    if (s_user_store.version != WEB_AUTH_USER_STORE_VERSION ||
+        s_user_store.count > WEB_AUTH_USER_LIMIT) {
+        return false;
+    }
+    for (uint32_t index = 0U; index < s_user_store.count; ++index) {
+        const web_auth_user_record_t *user = &s_user_store.users[index];
+        if (!username_is_valid(user->username) ||
+            user->iterations < 10000U || user->iterations > 1000000U ||
+            (s_configured && strcasecmp(user->username, s_username) == 0)) {
+            return false;
+        }
+        for (uint32_t other = index + 1U; other < s_user_store.count; ++other) {
+            if (strcasecmp(user->username,
+                           s_user_store.users[other].username) == 0) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 esp_err_t web_auth_init(void)
 {
+    if (s_login_event_queue == NULL) {
+        s_login_event_queue = xQueueCreate(WEB_AUTH_LOGIN_EVENT_QUEUE_LEN,
+                                           sizeof(web_auth_login_event_t));
+        if (s_login_event_queue == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
+    }
+
     if (s_initialized) {
         return ESP_OK;
     }
+
+    memset(&s_user_store, 0, sizeof(s_user_store));
+    s_user_store.version = WEB_AUTH_USER_STORE_VERSION;
 
     nvs_handle_t handle;
     esp_err_t error = nvs_open(WEB_AUTH_NVS_NAMESPACE, NVS_READONLY, &handle);
@@ -225,17 +348,76 @@ esp_err_t web_auth_init(void)
     } else if (error == ESP_OK) {
         error = ESP_ERR_INVALID_SIZE;
     }
+
+    if (error == ESP_OK) {
+        size_t store_size = sizeof(s_user_store);
+        const esp_err_t store_error = nvs_get_blob(
+            handle, WEB_AUTH_USER_STORE_KEY, &s_user_store, &store_size);
+        if (store_error == ESP_ERR_NVS_NOT_FOUND) {
+            memset(&s_user_store, 0, sizeof(s_user_store));
+            s_user_store.version = WEB_AUTH_USER_STORE_VERSION;
+        } else if (store_error != ESP_OK) {
+            error = store_error;
+        } else if (store_size != sizeof(s_user_store) ||
+                   !user_store_is_valid()) {
+            error = ESP_ERR_INVALID_STATE;
+        }
+    }
     nvs_close(handle);
 
     if (error == ESP_OK) {
         s_initialized = true;
+    } else {
+        memset(&s_credential, 0, sizeof(s_credential));
+        memset(s_username, 0, sizeof(s_username));
+        memset(&s_user_store, 0, sizeof(s_user_store));
+        s_configured = false;
     }
     return error;
 }
 
 bool web_auth_is_configured(void)
 {
+    if (!s_initialized && web_auth_init() != ESP_OK) {
+        return false;
+    }
     return s_configured;
+}
+
+bool web_auth_verify_admin_password(const char *password)
+{
+    if (!s_initialized && web_auth_init() != ESP_OK) {
+        return false;
+    }
+    if (!s_configured || !password_is_valid(password)) {
+        return false;
+    }
+
+    const int64_t now = esp_timer_get_time();
+    if (now < s_lockout_until_us) {
+        return false;
+    }
+
+    uint8_t calculated_hash[WEB_AUTH_HASH_SIZE] = {0};
+    const bool hash_ok = password_hash(
+        password, s_credential.salt, s_credential.iterations,
+        calculated_hash);
+    const bool valid = hash_ok &&
+        constant_time_equal(calculated_hash, s_credential.hash,
+                            sizeof(calculated_hash));
+    memset(calculated_hash, 0, sizeof(calculated_hash));
+
+    if (valid) {
+        s_failed_logins = 0U;
+        s_lockout_until_us = 0;
+    } else {
+        s_failed_logins++;
+        if (s_failed_logins >= WEB_AUTH_LOGIN_MAX_FAILURES) {
+            s_failed_logins = 0U;
+            s_lockout_until_us = now + WEB_AUTH_LOCKOUT_US;
+        }
+    }
+    return valid;
 }
 
 static int hex_value(char value)
@@ -322,6 +504,12 @@ bool web_auth_request_authenticated(httpd_req_t *request)
     return request != NULL && find_session(request) != NULL;
 }
 
+bool web_auth_request_is_admin(httpd_req_t *request)
+{
+    web_auth_session_t *session = request != NULL ? find_session(request) : NULL;
+    return session != NULL && session->is_admin;
+}
+
 const char *web_auth_request_username(httpd_req_t *request)
 {
     web_auth_session_t *session = request != NULL ? find_session(request) : NULL;
@@ -355,6 +543,28 @@ const char *web_auth_peek_username(httpd_req_t *request)
     return "";
 }
 
+bool web_auth_peek_is_admin(httpd_req_t *request)
+{
+    uint8_t token[WEB_AUTH_SESSION_TOKEN_SIZE] = {0};
+    if (request == NULL || !token_from_cookie(request, token)) {
+        memset(token, 0, sizeof(token));
+        return false;
+    }
+
+    const int64_t now = esp_timer_get_time();
+    bool is_admin = false;
+    for (size_t index = 0; index < WEB_AUTH_SESSION_COUNT; ++index) {
+        const web_auth_session_t *session = &s_sessions[index];
+        if (session->active && session->expires_at_us > now &&
+            constant_time_equal(session->token, token, sizeof(token))) {
+            is_admin = session->is_admin;
+            break;
+        }
+    }
+    memset(token, 0, sizeof(token));
+    return is_admin;
+}
+
 esp_err_t web_auth_require_session(httpd_req_t *request)
 {
     if (web_auth_request_authenticated(request)) {
@@ -366,6 +576,21 @@ esp_err_t web_auth_require_session(httpd_req_t *request)
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     return httpd_resp_sendstr(request,
                               "{\"ok\":false,\"error\":\"authentication_required\"}");
+}
+
+esp_err_t web_auth_require_admin_session(httpd_req_t *request)
+{
+    if (web_auth_request_is_admin(request)) {
+        return ESP_OK;
+    }
+    if (!web_auth_request_authenticated(request)) {
+        return web_auth_require_session(request);
+    }
+    httpd_resp_set_status(request, "403 Forbidden");
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(request,
+                              "{\"ok\":false,\"error\":\"administrator_required\"}");
 }
 
 bool web_auth_origin_is_same_site(httpd_req_t *request)
@@ -457,7 +682,8 @@ static void clear_session_cookie(httpd_req_t *request)
         "yotta_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
 }
 
-static bool create_session(httpd_req_t *request)
+static bool create_session(httpd_req_t *request,
+                            const char *username, bool is_admin)
 {
     web_auth_session_t *slot = NULL;
     const int64_t now = esp_timer_get_time();
@@ -481,7 +707,8 @@ static bool create_session(httpd_req_t *request)
     esp_fill_random(slot->token, sizeof(slot->token));
     slot->active = true;
     slot->expires_at_us = now + WEB_AUTH_SESSION_TTL_US;
-    (void)strlcpy(slot->username, s_username, sizeof(slot->username));
+    (void)strlcpy(slot->username, username, sizeof(slot->username));
+    slot->is_admin = is_admin;
     set_session_cookie(request, slot->token);
     return true;
 }
@@ -497,12 +724,15 @@ static esp_err_t send_json(httpd_req_t *request, const char *json)
 esp_err_t web_auth_status_handler(httpd_req_t *request)
 {
     const char *username = web_auth_request_username(request);
-    char response[128];
+    const bool authenticated = username[0] != '\0';
+    const bool is_admin = authenticated && web_auth_peek_is_admin(request);
+    char response[192];
     (void)snprintf(response, sizeof(response),
-                   "{\"configured\":%s,\"authenticated\":%s,\"username\":\"%s\"}",
+                   "{\"configured\":%s,\"authenticated\":%s,"
+                   "\"username\":\"%s\",\"role\":\"%s\"}",
                    s_configured ? "true" : "false",
-                   username[0] != '\0' ? "true" : "false",
-                   username);
+                   authenticated ? "true" : "false",
+                   username, is_admin ? "admin" : "user");
     return send_json(request, response);
 }
 
@@ -568,7 +798,116 @@ esp_err_t web_auth_setup_handler(httpd_req_t *request)
     /* The persistent verifier was committed; only the username is needed in RAM. */
     (void)strlcpy(s_username, username, sizeof(s_username));
     s_configured = true;
-    (void)create_session(request);
+    (void)create_session(request, s_username, true);
+    return send_json(request, "{\"ok\":true,\"role\":\"admin\"}");
+}
+
+esp_err_t web_auth_users_handler(httpd_req_t *request)
+{
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+
+    char response[768] = {0};
+    size_t used = (size_t)snprintf(
+        response, sizeof(response),
+        "{\"ok\":true,\"count\":%u,\"users\":["
+        "{\"username\":\"%s\",\"role\":\"administrator\"}",
+        (unsigned)(s_user_store.count + 1U), s_username);
+    for (uint32_t index = 0U;
+         index < s_user_store.count && used < sizeof(response);
+         ++index) {
+        const web_auth_user_record_t *user = &s_user_store.users[index];
+        const int written = snprintf(
+            response + used, sizeof(response) - used,
+            ",{\"username\":\"%s\",\"role\":\"user\"}",
+            user->username);
+        if (written < 0 || (size_t)written >= sizeof(response) - used) {
+            return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                       "Account list response exceeded its buffer.");
+        }
+        used += (size_t)written;
+    }
+    if (used + 3U >= sizeof(response)) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Account list response exceeded its buffer.");
+    }
+    memcpy(response + used, "]}", 3U);
+    return send_json(request, response);
+}
+
+esp_err_t web_auth_user_create_handler(httpd_req_t *request)
+{
+    if (!web_auth_origin_is_same_site(request)) {
+        return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN,
+                                   "Same-origin HTTP request required.");
+    }
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+
+    char username[WEB_AUTH_USERNAME_MAX + 1U] = {0};
+    char password[WEB_AUTH_PASSWORD_MAX + 1U] = {0};
+    const esp_err_t form_error = read_form(request, username, password);
+    if (form_error != ESP_OK || !username_is_valid(username) ||
+        !password_is_valid(password)) {
+        memset(password, 0, sizeof(password));
+        httpd_resp_set_status(request, "400 Bad Request");
+        return send_json(request,
+                         "{\"ok\":false,\"error\":\"invalid_account\"}");
+    }
+
+    if (strcasecmp(username, s_username) == 0) {
+        memset(password, 0, sizeof(password));
+        httpd_resp_set_status(request, "409 Conflict");
+        return send_json(request,
+                         "{\"ok\":false,\"error\":\"username_exists\"}");
+    }
+    for (uint32_t index = 0U; index < s_user_store.count; ++index) {
+        if (strcasecmp(username, s_user_store.users[index].username) == 0) {
+            memset(password, 0, sizeof(password));
+            httpd_resp_set_status(request, "409 Conflict");
+            return send_json(request,
+                             "{\"ok\":false,\"error\":\"username_exists\"}");
+        }
+    }
+    if (s_user_store.count >= WEB_AUTH_USER_LIMIT) {
+        memset(password, 0, sizeof(password));
+        httpd_resp_set_status(request, "409 Conflict");
+        return send_json(request,
+                         "{\"ok\":false,\"error\":\"account_limit_reached\"}");
+    }
+
+    web_auth_user_store_t next_store = s_user_store;
+    web_auth_user_record_t *record = &next_store.users[next_store.count];
+    memset(record, 0, sizeof(*record));
+    (void)strlcpy(record->username, username, sizeof(record->username));
+    esp_fill_random(record->salt, sizeof(record->salt));
+    record->iterations = WEB_AUTH_KDF_ITERATIONS;
+    const bool hash_ok = password_hash(password, record->salt,
+                                       record->iterations, record->hash);
+    memset(password, 0, sizeof(password));
+    if (!hash_ok) {
+        memset(&next_store, 0, sizeof(next_store));
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Password hashing failed.");
+    }
+    next_store.count++;
+
+    nvs_handle_t handle = 0;
+    esp_err_t error = nvs_open(WEB_AUTH_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (error == ESP_OK) {
+        error = nvs_set_blob(handle, WEB_AUTH_USER_STORE_KEY,
+                             &next_store, sizeof(next_store));
+        if (error == ESP_OK) error = nvs_commit(handle);
+        nvs_close(handle);
+    }
+    if (error != ESP_OK) {
+        memset(&next_store, 0, sizeof(next_store));
+        ESP_LOGE("web_auth", "Could not persist a new user account: %s",
+                 esp_err_to_name(error));
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Could not save the new user account.");
+    }
+
+    s_user_store = next_store;
+    memset(&next_store, 0, sizeof(next_store));
     return send_json(request, "{\"ok\":true}");
 }
 
@@ -600,14 +939,40 @@ esp_err_t web_auth_login_handler(httpd_req_t *request)
                                    "Invalid login request.");
     }
 
+    const uint8_t *expected_salt = s_credential.salt;
+    const uint8_t *expected_hash = s_credential.hash;
+    uint32_t expected_iterations = s_credential.iterations;
+    const char *canonical_username = s_username;
+    bool account_found = strcasecmp(username, s_username) == 0;
+    bool is_admin = account_found;
+
+    if (!account_found) {
+        for (uint32_t index = 0U; index < s_user_store.count; ++index) {
+            const web_auth_user_record_t *user = &s_user_store.users[index];
+            if (strcasecmp(username, user->username) == 0) {
+                expected_salt = user->salt;
+                expected_hash = user->hash;
+                expected_iterations = user->iterations;
+                canonical_username = user->username;
+                account_found = true;
+                break;
+            }
+        }
+    }
+
+    ESP_LOGI("web_auth", "Login verification task: core=%d priority=%u",
+             xPortGetCoreID(), (unsigned)uxTaskPriorityGet(NULL));
+
+    /* Notify the display before the intentionally expensive password check. */
+    queue_login_event(username, is_admin, WEB_AUTH_LOGIN_EVENT_STARTED);
+
     uint8_t calculated_hash[WEB_AUTH_HASH_SIZE] = {0};
     const bool hash_ok = password_hash(
-        password, s_credential.salt, s_credential.iterations, calculated_hash);
+        password, expected_salt, expected_iterations, calculated_hash);
     memset(password, 0, sizeof(password));
 
-    const bool valid = hash_ok &&
-        strcmp(username, s_username) == 0 &&
-        constant_time_equal(calculated_hash, s_credential.hash,
+    const bool valid = account_found && hash_ok &&
+        constant_time_equal(calculated_hash, expected_hash,
                             sizeof(calculated_hash));
     memset(calculated_hash, 0, sizeof(calculated_hash));
 
@@ -618,13 +983,21 @@ esp_err_t web_auth_login_handler(httpd_req_t *request)
             s_lockout_until_us = now + WEB_AUTH_LOCKOUT_US;
         }
         httpd_resp_set_status(request, "401 Unauthorized");
+        queue_login_event(username, is_admin, WEB_AUTH_LOGIN_EVENT_FAILED);
         return send_json(request, "{\"ok\":false,\"error\":\"invalid_credentials\"}");
     }
 
     s_failed_logins = 0;
     s_lockout_until_us = 0;
-    (void)create_session(request);
-    return send_json(request, "{\"ok\":true}");
+    (void)create_session(request, canonical_username, is_admin);
+    const esp_err_t response_error = send_json(request, is_admin
+        ? "{\"ok\":true,\"role\":\"admin\"}"
+        : "{\"ok\":true,\"role\":\"user\"}");
+    if (response_error == ESP_OK) {
+        queue_login_event(canonical_username, is_admin,
+                          WEB_AUTH_LOGIN_EVENT_SUCCEEDED);
+    }
+    return response_error;
 }
 
 esp_err_t web_auth_logout_handler(httpd_req_t *request)

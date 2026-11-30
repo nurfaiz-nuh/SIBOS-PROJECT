@@ -22,7 +22,8 @@ typedef enum {
 } web_server_state_t;
 
 #define WEB_SERVER_CLIENT_LIMIT 8U
-#define WEB_SERVER_CLIENT_IP_LEN 16U
+/* Maximum textual IPv6 address length (45 chars) plus the NUL terminator. */
+#define WEB_SERVER_CLIENT_IP_LEN 46U
 #define WEB_SERVER_CLIENT_BROWSER_LEN 32U
 #define WEB_SERVER_CLIENT_USERNAME_LEN 33U
 
@@ -33,6 +34,7 @@ typedef struct {
     uint32_t request_count;
     uint32_t last_seen_seconds;
     bool authenticated;
+    bool administrator;
     bool active;
 } web_server_client_t;
 

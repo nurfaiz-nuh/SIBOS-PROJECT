@@ -137,3 +137,77 @@ body,.sidebar,.topbar,.panel,.info-card,.metric-card,.nav-link,.icon-button,.sta
 .client-empty{padding:23px 17px;color:var(--muted);font-size:10px;text-align:center}
 .client-footnote{margin:0;padding:10px 17px;color:var(--muted);border-top:1px solid var(--border);font-size:8px}
 @media(max-width:590px){.client-row{align-items:flex-start;flex-direction:column;gap:8px;padding:12px}.client-details{align-items:flex-start;text-align:left}}
+
+/* Storage source selector and safe NVS value preview. */
+.file-source-tabs{display:flex;gap:8px;padding:12px 17px 0}
+.storage-source{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:32px;padding:0 13px;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:8px;font-size:9px;font-weight:850;letter-spacing:.08em;cursor:pointer}
+.storage-source small{color:var(--muted);font-size:7px;letter-spacing:.1em}
+.storage-source.active{color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--card));border-color:color-mix(in srgb,var(--accent) 42%,var(--border))}
+.file-row-key{width:100%;font:inherit;text-align:left;background:transparent;border-top:0;border-left:0;border-right:0;cursor:pointer}
+.file-row-key:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.file-row-key:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.file-preview{margin:14px 17px 17px;padding:14px;background:var(--card);border:1px solid var(--border);border-radius:10px}
+.file-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.file-preview-heading strong{overflow-wrap:anywhere;font-size:11px;font-weight:750}
+.file-preview-heading span{color:var(--muted);font-size:8px;text-align:right}
+.file-preview pre{max-height:220px;margin:11px 0 0;padding:10px;overflow:auto;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere;font:10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+@media(max-width:590px){.file-source-tabs{padding:10px 12px 0}.storage-source{flex:1;gap:5px;padding:0 6px;font-size:8px}.file-preview{margin:10px 12px 12px;padding:11px}.file-preview-heading{align-items:flex-start;flex-direction:column;gap:4px}}
+
+/* High-contrast welcome banner palette for light theme. */
+html[data-theme="light"] .welcome-banner{color:#17333a;background:linear-gradient(112deg,#ccebdc,#a8d9df);border-color:#78b8b0}
+html[data-theme="light"] .welcome-eyebrow{color:#285b57}
+html[data-theme="light"] .welcome-eyebrow i{background:#16876e;box-shadow:0 0 0 4px #16876e25}
+html[data-theme="light"] .welcome-copy h3{color:#17333a}
+html[data-theme="light"] .welcome-copy h3 em{color:#075f59}
+html[data-theme="light"] .welcome-copy p{color:#31575a}
+html[data-theme="light"] .welcome-chip{color:#14534d;background:linear-gradient(145deg,#ffffffaa,#ffffff45);border-color:#ffffffb8;box-shadow:0 16px 38px #24565b24,inset 0 1px #ffffff}
+html[data-theme="light"] .welcome-chip svg{filter:drop-shadow(0 4px 7px #1b5b5630)}
+html[data-theme="light"] .orbit{border-color:#276b6540}
+html[data-theme="light"] .art-label{color:#235a568c}
+html[data-theme="light"] .welcome-chip-label{color:#285b57}
+html[data-theme="light"] .welcome-chip-label .device-live-dot{background:#16876e}
+
+/* Familiar folder/document glyphs, file preview dialog, and account management. */
+.storage-entry-icon{width:18px;height:18px;flex:0 0 auto;color:var(--accent);stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.file-row-name{display:inline-flex;align-items:center;gap:9px;min-width:0}
+.file-row-key .file-row-name{color:var(--text)}
+.storage-dialog-backdrop{position:fixed;z-index:75;inset:0;display:grid;place-items:center;padding:22px;background:#030712a8;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.storage-dialog-backdrop[hidden]{display:none!important}
+.storage-dialog{display:flex;flex-direction:column;width:min(100%,720px);max-height:min(82vh,720px);padding:20px;background:var(--panel);border:1px solid var(--border);border-radius:15px;box-shadow:0 24px 70px #0005;animation:page-in .18s ease both}
+.storage-dialog-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding-bottom:14px;border-bottom:1px solid var(--border)}
+.storage-dialog-heading h3{margin:4px 0 3px;font-size:17px;font-weight:760;overflow-wrap:anywhere}
+.storage-dialog-heading p{margin:0;color:var(--muted);font-size:9px;overflow-wrap:anywhere}
+.storage-dialog-content{min-height:100px;max-height:52vh;margin:15px 0;padding:14px;overflow:auto;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+.storage-dialog-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid var(--border)}
+.storage-dialog-footer>span{color:var(--muted);font-size:8px;font-weight:850;letter-spacing:.1em}
+.account-create-form{padding:15px 17px 12px}
+.account-create-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.account-create-fields label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:8px;font-weight:850;letter-spacing:.1em}
+.account-create-fields input{width:100%;min-height:39px;padding:0 11px;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:8px;font:inherit;font-size:11px;letter-spacing:normal}
+.account-create-fields input:focus{outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:1px}
+.account-create-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.account-create-actions small{color:var(--muted);font-size:8px}
+.account-create-feedback{min-height:14px;margin:7px 0 0;color:var(--muted);font-size:9px}
+.account-create-feedback.error{color:var(--red)}
+.registered-user-list{display:flex;flex-direction:column;border-top:1px solid var(--border)}
+.registered-user-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 17px;border-bottom:1px solid var(--border)}
+.registered-user-row:last-child{border-bottom:0}
+.registered-user-identity{display:flex;min-width:0;flex-direction:column;gap:3px}
+.registered-user-identity strong{font-size:10px;font-weight:750;overflow-wrap:anywhere}
+.registered-user-identity small{color:var(--muted);font-size:8px}
+.registered-user-role{padding:3px 7px;color:var(--muted);border:1px solid var(--border);border-radius:20px;font-size:7px;font-weight:850;letter-spacing:.08em}
+.registered-user-role.admin{color:var(--green);border-color:color-mix(in srgb,var(--green) 34%,var(--border))}
+.client-state.is-admin{color:var(--green);border-color:color-mix(in srgb,var(--green) 35%,var(--border))}
+@media(max-width:590px){
+ .storage-dialog-backdrop{padding:12px}
+ .storage-dialog{max-height:88vh;padding:15px}
+ .account-create-fields{grid-template-columns:minmax(0,1fr)}
+ .account-create-actions{align-items:flex-start;flex-direction:column}
+ .account-create-actions .action-button{width:100%}
+}
+
+/* Keep role-gated navigation hidden despite the flex navigation rule. */
+.nav-link[hidden]{display:none!important}
+
+/* Separate the HTTP client monitor from the account-management panel above it. */
+#users-client-panel{margin-top:16px}

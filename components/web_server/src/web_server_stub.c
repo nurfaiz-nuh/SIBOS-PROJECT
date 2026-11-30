@@ -1,4 +1,5 @@
 #include "web_server.h"
+#include "web_auth.h"
 
 #include <string.h>
 
@@ -7,6 +8,12 @@
 #ifndef CONFIG_WEB_SERVER_PORT
 #define CONFIG_WEB_SERVER_PORT 80
 #endif
+
+bool web_auth_take_login_event(web_auth_login_event_t *event)
+{
+    (void)event;
+    return false;
+}
 
 esp_err_t web_server_init(void)
 {

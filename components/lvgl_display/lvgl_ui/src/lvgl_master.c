@@ -12,13 +12,11 @@
 #include "widgets/top_panel/top_panel_config.h"
 #include "widgets/ui_components.h"
 #include "device_data.h"
-#include "sdkconfig.h"
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
-#include "sd_card.h"
-#endif
+#include "storage_manager.h"
 #include "widgets/ui_theme.h"
 
 #include <stddef.h>
+#include <stdio.h>
 
 #define SIDEBAR_COLLAPSED_WIDTH 38
 #define MASTER_STATUS_BAR_HEIGHT 25
@@ -28,9 +26,70 @@ static lv_obj_t *s_page_area;
 static lv_obj_t *s_pages[LVGL_MASTER_PAGE_COUNT];
 static navigation_sidebar_t s_sidebar;
 static lvgl_master_page_t s_active_page = LVGL_MASTER_PAGE_HOME;
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
-static bool s_sd_data_retrieved;
-#endif
+static lv_obj_t *s_login_notification;
+static lv_obj_t *s_login_notification_title;
+static lv_obj_t *s_login_notification_user;
+static lv_timer_t *s_login_notification_timer;
+
+#define LOGIN_NOTIFICATION_PENDING_MS   5000U
+#define LOGIN_NOTIFICATION_RESULT_MS     2400U
+
+static void login_notification_timeout_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    if (s_login_notification != NULL) {
+        lv_obj_set_hidden(s_login_notification, true);
+    }
+    s_login_notification_timer = NULL;
+}
+
+static void master_login_notification_create(void)
+{
+    if (s_root == NULL || s_login_notification != NULL) return;
+
+    s_login_notification = lv_obj_create(s_root);
+    if (s_login_notification == NULL) return;
+
+    lv_obj_set_size(s_login_notification, lv_pct(84), 104);
+    lv_obj_center(s_login_notification);
+    lv_obj_set_style_bg_color(s_login_notification,
+                              lv_color_hex(UI_COLOR_PANEL), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_login_notification, LV_OPA_90, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_login_notification,
+                                  lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_login_notification, 2, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_login_notification, 12, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_login_notification, 10, LV_PART_MAIN);
+    lv_obj_set_scrollable(s_login_notification, false);
+    /* This is visual-only: touch input must pass through the notification. */
+    lv_obj_set_clickable(s_login_notification, false);
+
+    s_login_notification_title = lv_label_create(s_login_notification);
+    lv_obj_set_width(s_login_notification_title, lv_pct(100));
+    lv_label_set_long_mode(s_login_notification_title, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(s_login_notification_title,
+                               &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_login_notification_title,
+                                lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_align(s_login_notification_title, LV_ALIGN_TOP_MID, 0, 3);
+    lv_obj_set_style_text_align(s_login_notification_title,
+                                LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_clickable(s_login_notification_title, false);
+
+    s_login_notification_user = lv_label_create(s_login_notification);
+    lv_obj_set_width(s_login_notification_user, lv_pct(100));
+    lv_label_set_long_mode(s_login_notification_user, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(s_login_notification_user,
+                               &lv_font_montserrat_14, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_login_notification_user,
+                                lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
+    lv_obj_set_style_text_align(s_login_notification_user,
+                                LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_align(s_login_notification_user, LV_ALIGN_BOTTOM_MID, 0, -5);
+    lv_obj_set_clickable(s_login_notification_user, false);
+
+    lv_obj_set_hidden(s_login_notification, true);
+}
 
 static void master_navigation_cb(lvgl_master_page_t page, void *user_data)
 {
@@ -99,6 +158,7 @@ void lvgl_master_create(void)
      * drawer is a separate overlay and does not create its own status bar. */
     status_bar_create(s_root);
     top_panel_init(s_root);
+    master_login_notification_create();
 
     s_active_page = LVGL_MASTER_PAGE_HOME;
     lv_screen_load(s_root);
@@ -110,6 +170,10 @@ void lvgl_master_show_page(lvgl_master_page_t page)
     if (s_root == NULL || page < 0 || page >= LVGL_MASTER_PAGE_COUNT ||
         s_pages[page] == NULL) return;
 
+    if (page != LVGL_MASTER_PAGE_FILE_LISTS) {
+        file_manager_screen_lock_nvs();
+    }
+
     for (int i = 0; i < LVGL_MASTER_PAGE_COUNT; ++i) {
         if (s_pages[i] != NULL) {
             lv_obj_set_hidden(s_pages[i], i != (int)page);
@@ -118,6 +182,9 @@ void lvgl_master_show_page(lvgl_master_page_t page)
 
     s_active_page = page;
     navigation_sidebar_set_active(&s_sidebar, page);
+    if (page == LVGL_MASTER_PAGE_FILE_LISTS) {
+        file_manager_screen_refresh();
+    }
     ui_theme_refresh();
 }
 
@@ -169,20 +236,14 @@ void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot)
         UI_DEVICE_SOURCE_INA226,
         map_device_status(snapshot->ina226_status, snapshot->ina226_valid,
                           snapshot->ina226_init_attempts));
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
-    /* Mounted means the storage interface is reachable; a file-list update
-     * promotes it to GREEN once data has actually been retrieved. */
-    ui_page_set_device_status(UI_DEVICE_SOURCE_SD_CARD,
-                              !sd_card_is_mounted()
-                                  ? UI_DEVICE_STATUS_RED
-                                  : (s_sd_data_retrieved
-                                         ? UI_DEVICE_STATUS_GREEN
-                                         : UI_DEVICE_STATUS_BLUE));
-#else
-    ui_page_set_device_status(UI_DEVICE_SOURCE_SD_CARD, UI_DEVICE_STATUS_RED);
-#endif
-    /* NVS Flash remains a RED placeholder until its integration exists.
-     * The File Lists indicator currently represents the SD Card only. */
+    ui_page_set_device_status(
+        UI_DEVICE_SOURCE_SD_CARD,
+        !storage_manager_sd_is_enabled() || !storage_manager_sd_is_mounted()
+            ? UI_DEVICE_STATUS_RED : UI_DEVICE_STATUS_GREEN);
+    /* NVS is an always-available on-chip storage device. Its lock state
+     * controls access, not hardware availability. */
+    ui_page_set_device_status(UI_DEVICE_SOURCE_NVS_FLASH,
+                              UI_DEVICE_STATUS_GREEN);
 }
 
 void lvgl_master_set_battery_data(lvgl_battery_id_t battery,
@@ -216,17 +277,12 @@ void lvgl_master_set_discharging_data(const lvgl_master_power_data_t *data)
 void lvgl_master_set_file_entries(const lvgl_master_file_entry_t *entries, size_t count)
 {
     file_manager_screen_set_entries(entries, count);
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
-    s_sd_data_retrieved = (entries != NULL);
-    ui_page_set_device_status(UI_DEVICE_SOURCE_SD_CARD,
-                              !sd_card_is_mounted()
-                                  ? UI_DEVICE_STATUS_RED
-                                  : (s_sd_data_retrieved
-                                         ? UI_DEVICE_STATUS_GREEN
-                                         : UI_DEVICE_STATUS_BLUE));
-#else
-    ui_page_set_device_status(UI_DEVICE_SOURCE_SD_CARD, UI_DEVICE_STATUS_RED);
-#endif
+    ui_page_set_device_status(
+        UI_DEVICE_SOURCE_SD_CARD,
+        !storage_manager_sd_is_enabled() || !storage_manager_sd_is_mounted()
+            ? UI_DEVICE_STATUS_RED
+            : (entries != NULL && count > 0U
+                   ? UI_DEVICE_STATUS_GREEN : UI_DEVICE_STATUS_BLUE));
     ui_theme_refresh();
 }
 
@@ -240,4 +296,68 @@ void lvgl_master_set_logged_users(const lvgl_master_user_entry_t *users, size_t 
 {
     logged_users_screen_set_users(users, count);
     ui_theme_refresh();
+}
+
+void lvgl_master_show_login_notification(const char *username,
+                                         lvgl_master_login_state_t state,
+                                         bool administrator)
+{
+    if (s_root == NULL || username == NULL || username[0] == '\0') return;
+
+    master_login_notification_create();
+    if (s_login_notification == NULL ||
+        s_login_notification_title == NULL ||
+        s_login_notification_user == NULL) {
+        return;
+    }
+
+    const char *title = "USER LOGIN";
+    const char *role = administrator ? "Administrator" : "Standard user";
+    uint32_t status_color = UI_COLOR_ACCENT;
+    uint32_t duration_ms = LOGIN_NOTIFICATION_PENDING_MS;
+
+    switch (state) {
+    case LVGL_MASTER_LOGIN_SUCCEEDED:
+        title = "USER LOGGED IN";
+        status_color = UI_COLOR_GREEN;
+        duration_ms = LOGIN_NOTIFICATION_RESULT_MS;
+        break;
+    case LVGL_MASTER_LOGIN_FAILED:
+        title = "LOGIN REJECTED";
+        status_color = UI_COLOR_RED;
+        duration_ms = LOGIN_NOTIFICATION_RESULT_MS;
+        break;
+    case LVGL_MASTER_LOGIN_PENDING:
+    default:
+        title = "USER LOGGING IN";
+        break;
+    }
+
+    char user_text[56];
+    (void)snprintf(user_text, sizeof(user_text), "%s  -  %s",
+                   username, role);
+
+    lv_label_set_text(s_login_notification_title, title);
+    lv_obj_set_style_text_color(s_login_notification_title,
+                                lv_color_hex(status_color), LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_login_notification,
+                                  lv_color_hex(status_color), LV_PART_MAIN);
+    lv_label_set_text(s_login_notification_user, user_text);
+    lv_obj_set_hidden(s_login_notification, false);
+    lv_obj_move_to_index(s_login_notification, -1);
+
+    if (s_login_notification_timer == NULL) {
+        s_login_notification_timer = lv_timer_create(
+            login_notification_timeout_cb, duration_ms, NULL);
+        if (s_login_notification_timer != NULL) {
+            lv_timer_set_auto_delete(s_login_notification_timer, true);
+            lv_timer_set_repeat_count(s_login_notification_timer, 1);
+        } else {
+            lv_obj_set_hidden(s_login_notification, true);
+        }
+    } else {
+        lv_timer_set_period(s_login_notification_timer, duration_ms);
+        lv_timer_set_repeat_count(s_login_notification_timer, 1);
+        lv_timer_reset(s_login_notification_timer);
+    }
 }

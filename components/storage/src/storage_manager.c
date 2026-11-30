@@ -1,0 +1,738 @@
+#include "storage_manager.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <dirent.h>
+
+#include "sdkconfig.h"
+#include "esp_log.h"
+#include "nvs_flash.h"
+#include "web_auth.h"
+
+static volatile bool s_nvs_unlocked;
+
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#include "sd_card.h"
+#endif
+
+static const char *TAG = "storage_manager";
+
+static bool relative_path_is_safe(const char *path)
+{
+    if (path == NULL || path[0] == '/') {
+        return false;
+    }
+
+    const size_t length = strlen(path);
+    if (length >= STORAGE_MANAGER_SD_PATH_MAX) {
+        return false;
+    }
+    if (length == 0U) {
+        return true;
+    }
+
+    const char *component = path;
+    for (const unsigned char *cursor = (const unsigned char *)path; ; ++cursor) {
+        const unsigned char value = *cursor;
+        if (value == '\\' || value == ':' || value == '?' || value == '#' ||
+            value == '*' || value == '"' || value == '<' || value == '>' ||
+            value == '|' || value < 0x20U || value == 0x7fU) {
+            return false;
+        }
+
+        if (value == '/' || value == '\0') {
+            const size_t component_length =
+                (size_t)((const char *)cursor - component);
+            if (component_length == 0U ||
+                (component_length == 1U && component[0] == '.') ||
+                (component_length == 2U && component[0] == '.' &&
+                 component[1] == '.')) {
+                return false;
+            }
+            if (value == '\0') {
+                break;
+            }
+            component = (const char *)cursor + 1;
+        }
+    }
+    return true;
+}
+
+static int entry_compare(const void *left, const void *right)
+{
+    const storage_manager_entry_t *a = (const storage_manager_entry_t *)left;
+    const storage_manager_entry_t *b = (const storage_manager_entry_t *)right;
+    const bool a_group = a->type == STORAGE_ENTRY_SD_DIRECTORY ||
+                         a->type == STORAGE_ENTRY_NVS_NAMESPACE;
+    const bool b_group = b->type == STORAGE_ENTRY_SD_DIRECTORY ||
+                         b->type == STORAGE_ENTRY_NVS_NAMESPACE;
+    if (a_group != b_group) {
+        return a_group ? -1 : 1;
+    }
+    return strcasecmp(a->name, b->name);
+}
+
+bool storage_manager_sd_is_enabled(void)
+{
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool storage_manager_sd_is_mounted(void)
+{
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+    return sd_card_is_mounted();
+#else
+    return false;
+#endif
+}
+
+esp_err_t storage_manager_sd_ensure_mounted(void)
+{
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+    if (sd_card_is_mounted()) {
+        return ESP_OK;
+    }
+
+    /* Never auto-format inserted media: preserve existing card contents. */
+    const esp_err_t error =
+        sd_card_mount(STORAGE_MANAGER_SD_MOUNT_POINT, false);
+    if (error != ESP_OK && sd_card_is_mounted()) {
+        /* Another subsystem may have completed the mount concurrently. */
+        return ESP_OK;
+    }
+    if (error != ESP_OK) {
+        ESP_LOGW(TAG, "SD-card mount failed: %s", esp_err_to_name(error));
+    }
+    return error;
+#else
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t storage_manager_sd_list(const char *relative_path,
+                                  storage_manager_entry_t *entries,
+                                  size_t capacity,
+                                  size_t *count,
+                                  bool *truncated)
+{
+    if (count == NULL || (capacity > 0U && entries == NULL)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *count = 0U;
+    if (truncated != NULL) {
+        *truncated = false;
+    }
+
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+    if (!relative_path_is_safe(relative_path)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    esp_err_t error = storage_manager_sd_ensure_mounted();
+    if (error != ESP_OK) {
+        return error;
+    }
+
+    char directory_path[STORAGE_MANAGER_SD_PATH_MAX + 16U] = {0};
+    const int path_length = snprintf(
+        directory_path, sizeof(directory_path), "%s%s%s",
+        STORAGE_MANAGER_SD_MOUNT_POINT,
+        relative_path[0] == '\0' ? "" : "/",
+        relative_path);
+    if (path_length < 0 || (size_t)path_length >= sizeof(directory_path)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    DIR *directory = opendir(directory_path);
+    if (directory == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    while (true) {
+        struct dirent *item = readdir(directory);
+        if (item == NULL) {
+            break;
+        }
+        if (strcmp(item->d_name, ".") == 0 ||
+            strcmp(item->d_name, "..") == 0) {
+            continue;
+        }
+        if (*count >= capacity) {
+            if (truncated != NULL) {
+                *truncated = true;
+            }
+            break;
+        }
+
+        char full_path[STORAGE_MANAGER_SD_PATH_MAX +
+                       STORAGE_MANAGER_ENTRY_NAME_MAX + 20U] = {0};
+        const int full_length = snprintf(full_path, sizeof(full_path),
+                                         "%s/%s", directory_path, item->d_name);
+        if (full_length < 0 || (size_t)full_length >= sizeof(full_path)) {
+            continue;
+        }
+
+        struct stat info = {0};
+        if (stat(full_path, &info) != 0) {
+            continue;
+        }
+
+        storage_manager_entry_t *entry = &entries[*count];
+        memset(entry, 0, sizeof(*entry));
+        (void)strlcpy(entry->name, item->d_name, sizeof(entry->name));
+        entry->type = S_ISDIR(info.st_mode)
+                          ? STORAGE_ENTRY_SD_DIRECTORY
+                          : STORAGE_ENTRY_SD_FILE;
+        entry->size_bytes = S_ISDIR(info.st_mode)
+                                ? 0U : (uint64_t)info.st_size;
+        (*count)++;
+    }
+
+    closedir(directory);
+    if (*count > 1U) {
+        qsort(entries, *count, sizeof(entries[0]), entry_compare);
+    }
+    return ESP_OK;
+#else
+    (void)relative_path;
+    (void)entries;
+    (void)capacity;
+    (void)truncated;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t storage_manager_sd_read_preview(const char *relative_path,
+                                          char *preview,
+                                          size_t preview_size,
+                                          uint64_t *file_size)
+{
+    if (preview == NULL || preview_size < 2U || file_size == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    preview[0] = '\0';
+    *file_size = 0U;
+
+#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+    if (!relative_path_is_safe(relative_path) || relative_path[0] == '\0') {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    esp_err_t error = storage_manager_sd_ensure_mounted();
+    if (error != ESP_OK) {
+        return error;
+    }
+
+    char full_path[STORAGE_MANAGER_SD_PATH_MAX + 16U] = {0};
+    const int path_length = snprintf(full_path, sizeof(full_path),
+                                     "%s/%s", STORAGE_MANAGER_SD_MOUNT_POINT,
+                                     relative_path);
+    if (path_length < 0 || (size_t)path_length >= sizeof(full_path)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    struct stat info = {0};
+    if (stat(full_path, &info) != 0 || S_ISDIR(info.st_mode)) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    *file_size = (uint64_t)info.st_size;
+
+    FILE *file = fopen(full_path, "rb");
+    if (file == NULL) {
+        return ESP_FAIL;
+    }
+
+    const size_t bytes_read = fread(preview, 1U, preview_size - 1U, file);
+    const bool read_failed = ferror(file) != 0;
+    (void)fclose(file);
+    if (read_failed) {
+        preview[0] = '\0';
+        return ESP_FAIL;
+    }
+
+    bool text_file = true;
+    for (size_t index = 0; index < bytes_read; ++index) {
+        const unsigned char value = (unsigned char)preview[index];
+        if (value == 0U ||
+            (value < 0x20U && value != '\n' && value != '\r' && value != '\t') ||
+            value == 0x7fU) {
+            text_file = false;
+            break;
+        }
+    }
+
+    if (!text_file) {
+        (void)snprintf(preview, preview_size,
+                       "Binary file (%llu bytes); preview not shown.",
+                       (unsigned long long)*file_size);
+        return ESP_OK;
+    }
+
+    preview[bytes_read] = '\0';
+    if ((uint64_t)bytes_read < *file_size && bytes_read + 4U < preview_size) {
+        (void)strlcat(preview, "\n...", preview_size);
+    }
+    return ESP_OK;
+#else
+    (void)relative_path;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t storage_manager_nvs_unlock(const char *admin_password)
+{
+    s_nvs_unlocked = false;
+    if (admin_password == NULL ||
+        !web_auth_verify_admin_password(admin_password)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_nvs_unlocked = true;
+    return ESP_OK;
+}
+
+void storage_manager_nvs_lock(void)
+{
+    s_nvs_unlocked = false;
+}
+
+bool storage_manager_nvs_is_unlocked(void)
+{
+    return s_nvs_unlocked;
+}
+
+esp_err_t storage_manager_nvs_get_stats(storage_manager_nvs_stats_t *stats)
+{
+    if (stats == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    memset(stats, 0, sizeof(*stats));
+    if (!s_nvs_unlocked) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    nvs_stats_t native_stats = {0};
+    const esp_err_t error = nvs_get_stats(STORAGE_MANAGER_NVS_PARTITION,
+                                          &native_stats);
+    if (error != ESP_OK) {
+        return error;
+    }
+
+    stats->used_entries = native_stats.used_entries;
+    stats->free_entries = native_stats.free_entries;
+    stats->available_entries = native_stats.available_entries;
+    stats->total_entries = native_stats.total_entries;
+    stats->namespace_count = native_stats.namespace_count;
+    return ESP_OK;
+}
+
+esp_err_t storage_manager_nvs_list_namespaces(storage_manager_entry_t *entries,
+                                               size_t capacity,
+                                               size_t *count,
+                                               bool *truncated)
+{
+    if (count == NULL || (capacity > 0U && entries == NULL)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *count = 0U;
+    if (truncated != NULL) {
+        *truncated = false;
+    }
+    if (!s_nvs_unlocked) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    nvs_iterator_t iterator = NULL;
+    esp_err_t error = nvs_entry_find(STORAGE_MANAGER_NVS_PARTITION, NULL,
+                                     NVS_TYPE_ANY, &iterator);
+    if (error == ESP_ERR_NVS_NOT_FOUND) {
+        return ESP_OK;
+    }
+    if (error != ESP_OK) {
+        return error;
+    }
+
+    while (iterator != NULL) {
+        nvs_entry_info_t info = {0};
+        error = nvs_entry_info(iterator, &info);
+        if (error != ESP_OK) {
+            break;
+        }
+
+        bool found = false;
+        for (size_t index = 0; index < *count; ++index) {
+            if (strcmp(entries[index].name, info.namespace_name) == 0) {
+                found = true;
+                break;
+            }
+        }
+
+        if (!found) {
+            if (*count >= capacity) {
+                if (truncated != NULL) {
+                    *truncated = true;
+                }
+                break;
+            }
+            storage_manager_entry_t *entry = &entries[*count];
+            memset(entry, 0, sizeof(*entry));
+            (void)strlcpy(entry->name, info.namespace_name,
+                          sizeof(entry->name));
+            entry->type = STORAGE_ENTRY_NVS_NAMESPACE;
+            (*count)++;
+        }
+
+        error = nvs_entry_next(&iterator);
+        if (error == ESP_ERR_NVS_NOT_FOUND) {
+            error = ESP_OK;
+            break;
+        }
+        if (error != ESP_OK) {
+            break;
+        }
+    }
+
+    nvs_release_iterator(iterator);
+    if (error != ESP_OK) {
+        return error;
+    }
+    if (*count > 1U) {
+        qsort(entries, *count, sizeof(entries[0]), entry_compare);
+    }
+    return ESP_OK;
+}
+
+const char *storage_manager_nvs_type_name(nvs_type_t type)
+{
+    switch (type) {
+    case NVS_TYPE_U8: return "U8";
+    case NVS_TYPE_I8: return "I8";
+    case NVS_TYPE_U16: return "U16";
+    case NVS_TYPE_I16: return "I16";
+    case NVS_TYPE_U32: return "U32";
+    case NVS_TYPE_I32: return "I32";
+    case NVS_TYPE_U64: return "U64";
+    case NVS_TYPE_I64: return "I64";
+    case NVS_TYPE_FLOAT: return "FLOAT";
+    case NVS_TYPE_DOUBLE: return "DOUBLE";
+    case NVS_TYPE_STR: return "STRING";
+    case NVS_TYPE_BLOB: return "BLOB";
+    default: return "UNKNOWN";
+    }
+}
+
+static uint64_t nvs_scalar_size(nvs_type_t type)
+{
+    switch (type) {
+    case NVS_TYPE_U8:
+    case NVS_TYPE_I8:
+        return 1U;
+    case NVS_TYPE_U16:
+    case NVS_TYPE_I16:
+        return 2U;
+    case NVS_TYPE_U32:
+    case NVS_TYPE_I32:
+    case NVS_TYPE_FLOAT:
+        return 4U;
+    case NVS_TYPE_U64:
+    case NVS_TYPE_I64:
+    case NVS_TYPE_DOUBLE:
+        return 8U;
+    default:
+        return 0U;
+    }
+}
+
+esp_err_t storage_manager_nvs_list_keys(const char *namespace_name,
+                                        storage_manager_entry_t *entries,
+                                        size_t capacity,
+                                        size_t *count,
+                                        bool *truncated)
+{
+    if (namespace_name == NULL || namespace_name[0] == '\0' ||
+        strlen(namespace_name) >= NVS_NS_NAME_MAX_SIZE ||
+        count == NULL || (capacity > 0U && entries == NULL)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *count = 0U;
+    if (truncated != NULL) {
+        *truncated = false;
+    }
+    if (!s_nvs_unlocked) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    nvs_iterator_t iterator = NULL;
+    esp_err_t error = nvs_entry_find(STORAGE_MANAGER_NVS_PARTITION,
+                                     namespace_name, NVS_TYPE_ANY, &iterator);
+    if (error == ESP_ERR_NVS_NOT_FOUND) {
+        return ESP_OK;
+    }
+    if (error != ESP_OK) {
+        return error;
+    }
+
+    while (iterator != NULL) {
+        nvs_entry_info_t info = {0};
+        error = nvs_entry_info(iterator, &info);
+        if (error != ESP_OK) {
+            break;
+        }
+
+        if (*count >= capacity) {
+            if (truncated != NULL) {
+                *truncated = true;
+            }
+            break;
+        }
+
+        storage_manager_entry_t *entry = &entries[*count];
+        memset(entry, 0, sizeof(*entry));
+        (void)strlcpy(entry->name, info.key, sizeof(entry->name));
+        entry->type = STORAGE_ENTRY_NVS_KEY;
+        entry->nvs_type = info.type;
+        entry->size_bytes = nvs_scalar_size(info.type);
+        (*count)++;
+
+        error = nvs_entry_next(&iterator);
+        if (error == ESP_ERR_NVS_NOT_FOUND) {
+            error = ESP_OK;
+            break;
+        }
+        if (error != ESP_OK) {
+            break;
+        }
+    }
+
+    nvs_release_iterator(iterator);
+    if (error != ESP_OK) {
+        return error;
+    }
+    if (*count > 1U) {
+        qsort(entries, *count, sizeof(entries[0]), entry_compare);
+    }
+    return ESP_OK;
+}
+
+esp_err_t storage_manager_nvs_read_value(const char *namespace_name,
+                                         const char *key,
+                                         char *value,
+                                         size_t value_size,
+                                         uint64_t *stored_size,
+                                         nvs_type_t *type)
+{
+    if (namespace_name == NULL || key == NULL || value == NULL ||
+        value_size < 2U || stored_size == NULL || type == NULL ||
+        namespace_name[0] == '\0' || key[0] == '\0' ||
+        strlen(namespace_name) >= NVS_NS_NAME_MAX_SIZE ||
+        strlen(key) >= NVS_KEY_NAME_MAX_SIZE) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    value[0] = '\0';
+    *stored_size = 0U;
+    *type = NVS_TYPE_ANY;
+    if (!s_nvs_unlocked) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    nvs_iterator_t iterator = NULL;
+    esp_err_t error = nvs_entry_find(STORAGE_MANAGER_NVS_PARTITION,
+                                     namespace_name, NVS_TYPE_ANY, &iterator);
+    if (error != ESP_OK) {
+        return error;
+    }
+
+    bool found = false;
+    nvs_type_t found_type = NVS_TYPE_ANY;
+    while (iterator != NULL) {
+        nvs_entry_info_t info = {0};
+        error = nvs_entry_info(iterator, &info);
+        if (error != ESP_OK) {
+            break;
+        }
+        if (strcmp(info.key, key) == 0) {
+            found = true;
+            found_type = info.type;
+            break;
+        }
+        error = nvs_entry_next(&iterator);
+        if (error == ESP_ERR_NVS_NOT_FOUND) {
+            error = ESP_OK;
+            break;
+        }
+        if (error != ESP_OK) {
+            break;
+        }
+    }
+    nvs_release_iterator(iterator);
+    if (error != ESP_OK) {
+        return error;
+    }
+    if (!found) {
+        return ESP_ERR_NVS_NOT_FOUND;
+    }
+
+    nvs_handle_t handle = 0;
+    error = nvs_open_from_partition(STORAGE_MANAGER_NVS_PARTITION,
+                                    namespace_name, NVS_READONLY, &handle);
+    if (error != ESP_OK) {
+        return error;
+    }
+
+    char *string_value = NULL;
+    switch (found_type) {
+    case NVS_TYPE_U8: {
+        uint8_t v = 0U;
+        error = nvs_get_u8(handle, key, &v);
+        if (error == ESP_OK) {
+            *stored_size = sizeof(v);
+            (void)snprintf(value, value_size, "%u", (unsigned)v);
+        }
+        break;
+    }
+    case NVS_TYPE_I8: {
+        int8_t v = 0;
+        error = nvs_get_i8(handle, key, &v);
+        if (error == ESP_OK) {
+            *stored_size = sizeof(v);
+            (void)snprintf(value, value_size, "%d", (int)v);
+        }
+        break;
+    }
+    case NVS_TYPE_U16: {
+        uint16_t v = 0U;
+        error = nvs_get_u16(handle, key, &v);
+        if (error == ESP_OK) {
+            *stored_size = sizeof(v);
+            (void)snprintf(value, value_size, "%u", (unsigned)v);
+        }
+        break;
+    }
+    case NVS_TYPE_I16: {
+        int16_t v = 0;
+        error = nvs_get_i16(handle, key, &v);
+        if (error == ESP_OK) {
+            *stored_size = sizeof(v);
+            (void)snprintf(value, value_size, "%d", (int)v);
+        }
+        break;
+    }
+    case NVS_TYPE_U32: {
+        uint32_t v = 0U;
+        error = nvs_get_u32(handle, key, &v);
+        if (error == ESP_OK) {
+            *stored_size = sizeof(v);
+            (void)snprintf(value, value_size, "%lu", (unsigned long)v);
+        }
+        break;
+    }
+    case NVS_TYPE_I32: {
+        int32_t v = 0;
+        error = nvs_get_i32(handle, key, &v);
+        if (error == ESP_OK) {
+            *stored_size = sizeof(v);
+            (void)snprintf(value, value_size, "%ld", (long)v);
+        }
+        break;
+    }
+    case NVS_TYPE_U64: {
+        uint64_t v = 0U;
+        error = nvs_get_u64(handle, key, &v);
+        if (error == ESP_OK) {
+            *stored_size = sizeof(v);
+            (void)snprintf(value, value_size, "%llu",
+                           (unsigned long long)v);
+        }
+        break;
+    }
+    case NVS_TYPE_I64: {
+        int64_t v = 0;
+        error = nvs_get_i64(handle, key, &v);
+        if (error == ESP_OK) {
+            *stored_size = sizeof(v);
+            (void)snprintf(value, value_size, "%lld", (long long)v);
+        }
+        break;
+    }
+    case NVS_TYPE_FLOAT: {
+        float v = 0.0f;
+        error = nvs_get_float(handle, key, &v);
+        if (error == ESP_OK) {
+            *stored_size = sizeof(v);
+            (void)snprintf(value, value_size, "%.7g", (double)v);
+        }
+        break;
+    }
+    case NVS_TYPE_DOUBLE: {
+        double v = 0.0;
+        error = nvs_get_double(handle, key, &v);
+        if (error == ESP_OK) {
+            *stored_size = sizeof(v);
+            (void)snprintf(value, value_size, "%.12g", v);
+        }
+        break;
+    }
+    case NVS_TYPE_STR: {
+        size_t required = 0U;
+        error = nvs_get_str(handle, key, NULL, &required);
+        if (error == ESP_OK) {
+            *stored_size = required > 0U ? required - 1U : 0U;
+            if (required > 1024U) {
+                (void)snprintf(value, value_size,
+                               "String is %llu bytes; preview limit is 1024 bytes.",
+                               (unsigned long long)*stored_size);
+            } else {
+                string_value = (char *)malloc(required);
+                if (string_value == NULL) {
+                    error = ESP_ERR_NO_MEM;
+                } else {
+                    error = nvs_get_str(handle, key, string_value, &required);
+                    if (error == ESP_OK) {
+                        (void)strlcpy(value, string_value, value_size);
+                        if (strlen(string_value) >= value_size) {
+                            const size_t used = value_size - 1U;
+                            if (used > 3U) {
+                                memcpy(value + used - 3U, "...", 3U);
+                                value[used] = '\0';
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        break;
+    }
+    case NVS_TYPE_BLOB: {
+        size_t required = 0U;
+        error = nvs_get_blob(handle, key, NULL, &required);
+        if (error == ESP_OK) {
+            *stored_size = required;
+            (void)snprintf(value, value_size,
+                           "Binary blob (%llu bytes); contents are not previewed.",
+                           (unsigned long long)required);
+        }
+        break;
+    }
+    default:
+        error = ESP_ERR_NOT_SUPPORTED;
+        (void)snprintf(value, value_size, "Unsupported NVS type.");
+        break;
+    }
+
+    if (string_value != NULL) {
+        memset(string_value, 0, strlen(string_value));
+        free(string_value);
+    }
+    nvs_close(handle);
+    if (error == ESP_OK) {
+        *type = found_type;
+    }
+    return error;
+}

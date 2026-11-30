@@ -1,0 +1,87 @@
+#ifndef STORAGE_MANAGER_H
+#define STORAGE_MANAGER_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "esp_err.h"
+#include "nvs.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define STORAGE_MANAGER_SD_MOUNT_POINT  "/sdcard"
+#define STORAGE_MANAGER_SD_PATH_MAX     128U
+#define STORAGE_MANAGER_ENTRY_NAME_MAX  256U
+#define STORAGE_MANAGER_ENTRY_LIMIT    64U
+#define STORAGE_MANAGER_NVS_PARTITION   "nvs"
+
+typedef enum {
+    STORAGE_ENTRY_SD_DIRECTORY = 0,
+    STORAGE_ENTRY_SD_FILE,
+    STORAGE_ENTRY_NVS_NAMESPACE,
+    STORAGE_ENTRY_NVS_KEY,
+} storage_entry_type_t;
+
+typedef struct {
+    char name[STORAGE_MANAGER_ENTRY_NAME_MAX];
+    storage_entry_type_t type;
+    uint64_t size_bytes;
+    nvs_type_t nvs_type;
+} storage_manager_entry_t;
+
+typedef struct {
+    size_t used_entries;
+    size_t free_entries;
+    size_t available_entries;
+    size_t total_entries;
+    size_t namespace_count;
+} storage_manager_nvs_stats_t;
+
+/* Mounts SPI3 SDSPI/FATFS on demand. Existing media is never formatted. */
+esp_err_t storage_manager_sd_ensure_mounted(void);
+bool storage_manager_sd_is_enabled(void);
+bool storage_manager_sd_is_mounted(void);
+
+/* Empty relative_path selects the SD-card root. */
+esp_err_t storage_manager_sd_list(const char *relative_path,
+                                  storage_manager_entry_t *entries,
+                                  size_t capacity,
+                                  size_t *count,
+                                  bool *truncated);
+
+/* Text-only, bounded preview. Binary file contents are not returned. */
+esp_err_t storage_manager_sd_read_preview(const char *relative_path,
+                                          char *preview,
+                                          size_t preview_size,
+                                          uint64_t *file_size);
+
+/* Unlock requires the configured administrator password. Lock clears access. */
+esp_err_t storage_manager_nvs_unlock(const char *admin_password);
+void storage_manager_nvs_lock(void);
+bool storage_manager_nvs_is_unlocked(void);
+esp_err_t storage_manager_nvs_get_stats(storage_manager_nvs_stats_t *stats);
+esp_err_t storage_manager_nvs_list_namespaces(storage_manager_entry_t *entries,
+                                               size_t capacity,
+                                               size_t *count,
+                                               bool *truncated);
+esp_err_t storage_manager_nvs_list_keys(const char *namespace_name,
+                                        storage_manager_entry_t *entries,
+                                        size_t capacity,
+                                        size_t *count,
+                                        bool *truncated);
+esp_err_t storage_manager_nvs_read_value(const char *namespace_name,
+                                         const char *key,
+                                         char *value,
+                                         size_t value_size,
+                                         uint64_t *stored_size,
+                                         nvs_type_t *type);
+const char *storage_manager_nvs_type_name(nvs_type_t type);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* STORAGE_MANAGER_H */

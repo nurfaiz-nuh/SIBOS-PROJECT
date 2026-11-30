@@ -10,9 +10,30 @@
 extern "C" {
 #endif
 
+#define WEB_AUTH_LOGIN_USERNAME_LEN 33U
+
+typedef enum {
+    WEB_AUTH_LOGIN_EVENT_STARTED = 0,
+    WEB_AUTH_LOGIN_EVENT_SUCCEEDED,
+    WEB_AUTH_LOGIN_EVENT_FAILED
+} web_auth_login_event_state_t;
+
+typedef struct {
+    char username[WEB_AUTH_LOGIN_USERNAME_LEN];
+    bool administrator;
+    web_auth_login_event_state_t state;
+} web_auth_login_event_t;
+
+/** Receive the next login notification without blocking. */
+bool web_auth_take_login_event(web_auth_login_event_t *event);
+
 esp_err_t web_auth_init(void);
 bool web_auth_is_configured(void);
+/* Verify a local unlock prompt without creating an HTTP session. */
+bool web_auth_verify_admin_password(const char *password);
 bool web_auth_request_authenticated(httpd_req_t *request);
+bool web_auth_request_is_admin(httpd_req_t *request);
+bool web_auth_peek_is_admin(httpd_req_t *request);
 const char *web_auth_request_username(httpd_req_t *request);
 const char *web_auth_peek_username(httpd_req_t *request);
 
@@ -20,8 +41,11 @@ esp_err_t web_auth_status_handler(httpd_req_t *request);
 esp_err_t web_auth_setup_handler(httpd_req_t *request);
 esp_err_t web_auth_login_handler(httpd_req_t *request);
 esp_err_t web_auth_logout_handler(httpd_req_t *request);
+esp_err_t web_auth_users_handler(httpd_req_t *request);
+esp_err_t web_auth_user_create_handler(httpd_req_t *request);
 
 esp_err_t web_auth_require_session(httpd_req_t *request);
+esp_err_t web_auth_require_admin_session(httpd_req_t *request);
 bool web_auth_origin_is_same_site(httpd_req_t *request);
 
 #ifdef __cplusplus
