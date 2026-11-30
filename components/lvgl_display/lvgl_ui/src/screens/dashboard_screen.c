@@ -3,11 +3,13 @@
 #include "widgets/ui_theme.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static lv_obj_t *s_username_label;
 static lv_obj_t *s_network_label;
 static lv_obj_t *s_battery_label;
 static lv_obj_t *s_state_label;
+static lv_obj_t *s_system_labels[8];
 
 static lv_obj_t *create_info_card(lv_obj_t *parent, const char *heading,
                                   const char *initial_value, lv_obj_t **value_out)
@@ -114,6 +116,32 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
     lv_obj_set_style_text_color(s_state_label, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_align(s_state_label, LV_ALIGN_RIGHT_MID, 0, 0);
 
+    lv_obj_t *monitor_heading = lv_label_create(page);
+    lv_label_set_text(monitor_heading, "SYSTEM MONITOR");
+    lv_obj_set_style_text_font(monitor_heading, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_color(monitor_heading, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+
+    lv_obj_t *monitor_cards = lv_obj_create(page);
+    lv_obj_set_size(monitor_cards, lv_pct(100), 258);
+    lv_obj_set_style_bg_opa(monitor_cards, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(monitor_cards, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(monitor_cards, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(monitor_cards, 6, LV_PART_MAIN);
+    lv_obj_set_style_pad_column(monitor_cards, 6, LV_PART_MAIN);
+    lv_obj_set_flex_flow(monitor_cards, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(monitor_cards, LV_FLEX_ALIGN_SPACE_BETWEEN,
+                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_scrollable(monitor_cards, false);
+
+    create_info_card(monitor_cards, "INTERNAL SRAM", "Waiting", &s_system_labels[0]);
+    create_info_card(monitor_cards, "PSRAM", "Waiting", &s_system_labels[1]);
+    create_info_card(monitor_cards, "TEMPERATURE", "Waiting", &s_system_labels[2]);
+    create_info_card(monitor_cards, "NVS FLASH", "Waiting", &s_system_labels[3]);
+    create_info_card(monitor_cards, "SD CARD", "Waiting", &s_system_labels[4]);
+    create_info_card(monitor_cards, "MCU BATTERY", "Waiting", &s_system_labels[5]);
+    create_info_card(monitor_cards, "SPIFFS FLASH", "Waiting", &s_system_labels[6]);
+    create_info_card(monitor_cards, "UPTIME", "Waiting", &s_system_labels[7]);
+
     return page;
 }
 
@@ -142,6 +170,132 @@ void dashboard_screen_set_status(const lvgl_master_status_t *status)
     if (s_state_label != NULL && status->system_state != NULL) {
         lv_label_set_text(s_state_label, status->system_state);
     }
+}
+
+static void label_set_if_changed(lv_obj_t *label, const char *value)
+{
+    if (label == NULL || value == NULL) return;
+    const char *current = lv_label_get_text(label);
+    if (current == NULL || strcmp(current, value) != 0) {
+        lv_label_set_text(label, value);
+    }
+}
+
+static void format_bytes_compact(uint64_t bytes, char *out, size_t out_size)
+{
+    if (bytes >= 1024ULL * 1024ULL) {
+        (void)snprintf(out, out_size, "%.1fM",
+                       (double)bytes / (1024.0 * 1024.0));
+    } else if (bytes >= 1024ULL) {
+        (void)snprintf(out, out_size, "%.0fK",
+                       (double)bytes / 1024.0);
+    } else {
+        (void)snprintf(out, out_size, "%lluB", (unsigned long long)bytes);
+    }
+}
+
+void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
+{
+    if (snapshot == NULL) return;
+
+    char value[48];
+    char free_text[16];
+    char total_text[16];
+
+    if (snapshot->system.internal_sram.valid) {
+        format_bytes_compact(snapshot->system.internal_sram.free_bytes,
+                             free_text, sizeof(free_text));
+        format_bytes_compact(snapshot->system.internal_sram.total_bytes,
+                             total_text, sizeof(total_text));
+        (void)snprintf(value, sizeof(value), "%s / %s free",
+                       free_text, total_text);
+    } else {
+        (void)snprintf(value, sizeof(value), "Unavailable");
+    }
+    label_set_if_changed(s_system_labels[0], value);
+
+    if (snapshot->system.psram.valid) {
+        format_bytes_compact(snapshot->system.psram.free_bytes,
+                             free_text, sizeof(free_text));
+        format_bytes_compact(snapshot->system.psram.total_bytes,
+                             total_text, sizeof(total_text));
+        (void)snprintf(value, sizeof(value), "%s / %s free",
+                       free_text, total_text);
+    } else {
+        (void)snprintf(value, sizeof(value), "Unavailable");
+    }
+    label_set_if_changed(s_system_labels[1], value);
+
+    if (snapshot->mcu_temperature_valid && snapshot->rtc_temperature_valid) {
+        (void)snprintf(value, sizeof(value), "MCU %.1f / RTC %.1f C",
+                       (double)snapshot->mcu_temperature_c,
+                       (double)snapshot->rtc_temperature_c);
+    } else if (snapshot->mcu_temperature_valid) {
+        (void)snprintf(value, sizeof(value), "MCU %.1f C",
+                       (double)snapshot->mcu_temperature_c);
+    } else if (snapshot->rtc_temperature_valid) {
+        (void)snprintf(value, sizeof(value), "RTC %.1f C",
+                       (double)snapshot->rtc_temperature_c);
+    } else {
+        (void)snprintf(value, sizeof(value), "Unavailable");
+    }
+    label_set_if_changed(s_system_labels[2], value);
+
+    if (snapshot->system.nvs.valid) {
+        (void)snprintf(value, sizeof(value), "%lu / %lu entries",
+                       (unsigned long)snapshot->system.nvs.used_entries,
+                       (unsigned long)snapshot->system.nvs.total_entries);
+    } else {
+        (void)snprintf(value, sizeof(value), "Unavailable");
+    }
+    label_set_if_changed(s_system_labels[3], value);
+
+    if (!snapshot->system.sd.enabled) {
+        (void)snprintf(value, sizeof(value), "Disabled");
+    } else if (!snapshot->system.sd.mounted) {
+        (void)snprintf(value, sizeof(value), "Not mounted");
+    } else if (snapshot->system.sd.valid) {
+        format_bytes_compact(snapshot->system.sd.free_bytes,
+                             free_text, sizeof(free_text));
+        (void)snprintf(value, sizeof(value), "%s free", free_text);
+    } else {
+        (void)snprintf(value, sizeof(value), "Mounted, no stats");
+    }
+    label_set_if_changed(s_system_labels[4], value);
+
+    if (snapshot->ina226_valid) {
+        (void)snprintf(value, sizeof(value), "%.2f V",
+                       (double)snapshot->ina226.bus_voltage_v);
+    } else {
+        (void)snprintf(value, sizeof(value), "Unavailable");
+    }
+    label_set_if_changed(s_system_labels[5], value);
+
+    if (!snapshot->system.spiffs.partition_present) {
+        (void)snprintf(value, sizeof(value), "Not present");
+    } else if (snapshot->system.spiffs.mounted && snapshot->system.spiffs.valid) {
+        format_bytes_compact(snapshot->system.spiffs.used_bytes,
+                             free_text, sizeof(free_text));
+        format_bytes_compact(snapshot->system.spiffs.total_bytes,
+                             total_text, sizeof(total_text));
+        (void)snprintf(value, sizeof(value), "%s / %s used",
+                       free_text, total_text);
+    } else {
+        format_bytes_compact(snapshot->system.spiffs.partition_size_bytes,
+                             total_text, sizeof(total_text));
+        (void)snprintf(value, sizeof(value), "Not mounted · %s reserved",
+                       total_text);
+    }
+    label_set_if_changed(s_system_labels[6], value);
+
+    const uint32_t uptime = snapshot->system.uptime_seconds;
+    const uint32_t days = uptime / 86400U;
+    const uint32_t hours = (uptime % 86400U) / 3600U;
+    const uint32_t minutes = (uptime % 3600U) / 60U;
+    (void)snprintf(value, sizeof(value), "%lu d %02lu:%02lu",
+                   (unsigned long)days, (unsigned long)hours,
+                   (unsigned long)minutes);
+    label_set_if_changed(s_system_labels[7], value);
 }
 
 void dashboard_screen_set_battery(const lvgl_master_battery_data_t *data)

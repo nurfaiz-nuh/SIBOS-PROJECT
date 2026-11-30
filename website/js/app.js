@@ -247,6 +247,15 @@
         return;
       }
       if (typeof value === "number") {
+        const format = element.dataset.telemetryFormat;
+        if (format === "bytes") {
+          element.textContent = formatFileSize(value);
+          return;
+        }
+        if (format === "uptime") {
+          element.textContent = formatUptime(value);
+          return;
+        }
         const scale = Number(element.dataset.telemetryScale) || 1;
         const decimals = element.dataset.decimals !== undefined
           ? Math.max(0, Math.min(3, Number(element.dataset.decimals)))
@@ -261,13 +270,110 @@
     });
   }
 
+  function updateSystemMonitor(data) {
+    const sdState = $("#system-sd-state");
+    const sdCapacity = $("#system-sd-capacity");
+    const system = data && data.system ? data.system : null;
+    const memory = system && system.memory ? system.memory : {};
+    const storage = system && system.storage ? system.storage : {};
+    const nvs = storage.nvs || {};
+    const sd = storage.sd || {};
+    const spiffs = storage.spiffs || {};
+
+    const unavailablePaths = [];
+    if (!memory.internal_sram || memory.internal_sram.valid !== true) {
+      unavailablePaths.push(
+        "system.memory.internal_sram.free_bytes",
+        "system.memory.internal_sram.largest_free_block_bytes",
+        "system.memory.internal_sram.total_bytes"
+      );
+    }
+    if (!memory.psram || memory.psram.valid !== true) {
+      unavailablePaths.push(
+        "system.memory.psram.free_bytes",
+        "system.memory.psram.largest_free_block_bytes",
+        "system.memory.psram.total_bytes"
+      );
+    }
+    if (nvs.valid !== true) {
+      unavailablePaths.push(
+        "system.storage.nvs.used_entries",
+        "system.storage.nvs.total_entries",
+        "system.storage.nvs.available_entries"
+      );
+    }
+    if (data && data.ina226 && data.ina226.valid !== true) {
+      unavailablePaths.push("ina226.bus_voltage_v");
+    }
+    unavailablePaths.forEach((path) => {
+      const selector = '[data-telemetry-value="' + path + '"]';
+      $$(selector).forEach((element) => { element.textContent = "--"; });
+    });
+
+    if (!sdState || !sdCapacity) return;
+    if (!system) {
+      sdState.textContent = "Waiting";
+      sdCapacity.textContent = "Awaiting system snapshot";
+    } else if (sd.enabled !== true) {
+      sdState.textContent = "Disabled";
+      sdCapacity.textContent = "SD-card support is disabled in this build";
+    } else if (sd.mounted !== true) {
+      sdState.textContent = "Not mounted";
+      sdCapacity.textContent = "Insert and mount a card to read capacity";
+    } else if (sd.valid === true) {
+      sdState.textContent = "Mounted";
+      sdCapacity.textContent = formatFileSize(sd.free_bytes) + " free / " +
+        formatFileSize(sd.total_bytes) + " total";
+    } else {
+      sdState.textContent = "Mounted";
+      sdCapacity.textContent = "Filesystem capacity is temporarily unavailable";
+    }
+
+    const spiffsState = $("#system-spiffs-state");
+    const spiffsCapacity = $("#system-spiffs-capacity");
+    if (spiffsState && spiffsCapacity) {
+      if (!system || !spiffs.partition_present) {
+        spiffsState.textContent = "Unavailable";
+        spiffsCapacity.textContent = "Partition not found";
+      } else if (spiffs.mounted === true && spiffs.valid === true) {
+        spiffsState.textContent = "Mounted";
+        spiffsCapacity.textContent = formatFileSize(spiffs.used_bytes) + " used / " +
+          formatFileSize(spiffs.total_bytes) + " total · " +
+          formatFileSize(spiffs.free_bytes) + " free";
+      } else {
+        spiffsState.textContent = "Not mounted";
+        spiffsCapacity.textContent = formatFileSize(spiffs.partition_size_bytes) +
+          " reserved partition · filesystem not mounted";
+      }
+    }
+  }
+
   function updateDeviceIndicators(data) {
+    const systemStorage = data.system && data.system.storage
+      ? data.system.storage : {};
+    const nvs = systemStorage.nvs || {};
+    const sd = systemStorage.sd || {};
+    const spiffs = systemStorage.spiffs || {};
     const devices = {
       rtc: data.rtc,
       ina226: data.ina226,
       pzem004t: data.pzem004t,
       pzem017: data.pzem017,
-      mcu_temperature: data.mcu_temperature
+      mcu_temperature: data.mcu_temperature,
+      nvs: { status: nvs.valid === true ? "ready" : "unavailable", valid: nvs.valid === true },
+      sd: {
+        status: sd.enabled !== true ? "disabled" :
+          (sd.mounted === true
+            ? (sd.valid === true ? "ready" : "unavailable")
+            : "not_mounted"),
+        valid: sd.mounted === true && sd.valid === true
+      },
+      spiffs: {
+        status: spiffs.mounted === true
+          ? (spiffs.valid === true ? "ready" : "unavailable")
+          : (spiffs.partition_present === true ? "not_mounted" : "unavailable"),
+        valid: spiffs.mounted === true && spiffs.valid === true
+      }
     };
     $$("[data-device-status]").forEach((element) => {
       const device = devices[element.dataset.deviceStatus];
@@ -289,7 +395,8 @@
       }
       const labels = {
         disabled: "DISABLED", uninitialized: "STARTING", ready: "READY",
-        unavailable: "UNAVAILABLE", recovering: "RECOVERING", unknown: "UNKNOWN"
+        not_mounted: "NOT MOUNTED", unavailable: "UNAVAILABLE",
+        recovering: "RECOVERING", unknown: "UNKNOWN"
       };
       element.innerHTML = "<i></i> " + (labels[status] || "UNKNOWN");
     });
@@ -298,12 +405,15 @@
   function setTelemetryUnavailable(label) {
     state.telemetry = null;
     renderTelemetryValues({});
+    updateSystemMonitor(null);
     updateDeviceIndicators({
       rtc: { status: "uninitialized", valid: false },
       ina226: { status: "uninitialized", valid: false },
       pzem004t: { status: "uninitialized", valid: false },
       pzem017: { status: "uninitialized", valid: false },
-      mcu_temperature: { valid: false }
+      mcu_temperature: { valid: false },
+      nvs: { status: "uninitialized", valid: false },
+      sd: { status: "uninitialized", valid: false }
     });
     const indicator = $("[data-telemetry-state]");
     if (indicator) indicator.textContent = label;
@@ -316,6 +426,7 @@
     }
     state.telemetry = data;
     renderTelemetryValues(data);
+    updateSystemMonitor(data);
     updateDeviceIndicators(data);
     const indicator = $("[data-telemetry-state]");
     if (indicator) {
@@ -426,6 +537,19 @@
     $("#file-rows").hidden = true;
     $("#file-rows").replaceChildren();
     closeStorageDialog();
+  }
+
+  function formatUptime(seconds) {
+    const value = Math.max(0, Math.floor(Number(seconds) || 0));
+    const days = Math.floor(value / 86400);
+    const hours = Math.floor((value % 86400) / 3600);
+    const minutes = Math.floor((value % 3600) / 60);
+    const secs = value % 60;
+    return days > 0
+      ? days + "d " + String(hours).padStart(2, "0") + "h"
+      : String(hours).padStart(2, "0") + ":" +
+        String(minutes).padStart(2, "0") + ":" +
+        String(secs).padStart(2, "0");
   }
 
   function formatFileSize(bytes) {

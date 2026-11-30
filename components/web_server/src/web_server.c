@@ -22,6 +22,7 @@
 
 #include "driver/gpio.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -64,6 +65,26 @@ static web_server_status_t s_status = {
 #define WEB_CLIENT_ACTIVE_SECONDS    60U
 static web_server_client_t s_clients[WEB_SERVER_CLIENT_LIMIT];
 static portMUX_TYPE s_clients_lock = portMUX_INITIALIZER_UNLOCKED;
+
+/*
+ * Large, short-lived HTTP formatting buffers belong in PSRAM. Keep a safe
+ * internal-RAM fallback for builds without usable external RAM or when it is
+ * exhausted. The HTTPD task stack itself remains in internal SRAM.
+ */
+static void *web_server_alloc_buffer(size_t size)
+{
+    if (size == 0U) {
+        return NULL;
+    }
+
+    void *buffer = heap_caps_calloc(1U, size,
+                                   MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (buffer == NULL) {
+        buffer = heap_caps_calloc(1U, size,
+                                  MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    return buffer;
+}
 
 static const char *client_browser_name(const char *agent)
 {
@@ -589,9 +610,14 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
     const char *pzem004_error = esp_err_to_name(snapshot.pzem004t_last_error);
     const char *pzem017_error = esp_err_to_name(snapshot.pzem017_last_error);
 
-    char response[2048] = {0};
+    const size_t response_size = 3584U;
+    char *response = web_server_alloc_buffer(response_size);
+    if (response == NULL) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Not enough memory for sensor telemetry.");
+    }
     const int length = snprintf(
-        response, sizeof(response),
+        response, response_size,
         "{\"available\":true,\"sequence\":%lu,\"sampled_at_us\":%lld,\"sample_age_ms\":%llu,"
         "\"rtc\":{\"status\":\"%s\",\"valid\":%s,\"time_valid\":%s,\"datetime\":%s,"
         "\"temperature_valid\":%s,\"temperature_c\":%s,\"last_error\":\"%s\",\"last_error_code\":%d,"
@@ -606,7 +632,16 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         "\"init_attempts\":%lu,\"consecutive_failures\":%lu},"
         "\"pzem017\":{\"status\":\"%s\",\"valid\":%s,\"voltage_v\":%s,\"current_a\":%s,"
         "\"power_w\":%s,\"energy_wh\":%s,\"high_voltage_alarm\":%s,\"low_voltage_alarm\":%s,"
-        "\"last_error\":\"%s\",\"last_error_code\":%d,\"init_attempts\":%lu,\"consecutive_failures\":%lu}}",
+        "\"last_error\":\"%s\",\"last_error_code\":%d,\"init_attempts\":%lu,\"consecutive_failures\":%lu},"
+        "\"system\":{\"uptime_seconds\":%lu,"
+        "\"memory\":{"
+        "\"internal_sram\":{\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu,\"minimum_free_bytes\":%llu,\"largest_free_block_bytes\":%llu},"
+        "\"psram\":{\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu,\"minimum_free_bytes\":%llu,\"largest_free_block_bytes\":%llu}},"
+        "\"storage\":{"
+        "\"nvs\":{\"valid\":%s,\"partition_size_bytes\":%llu,\"used_entries\":%lu,\"free_entries\":%lu,\"available_entries\":%lu,\"total_entries\":%lu,\"namespace_count\":%lu},"
+        "\"sd\":{\"enabled\":%s,\"mounted\":%s,\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu},"
+        "\"spiffs\":{\"partition_present\":%s,\"mounted\":%s,\"valid\":%s,"
+        "\"partition_size_bytes\":%llu,\"total_bytes\":%llu,\"used_bytes\":%llu,\"free_bytes\":%llu}}}}",
         (unsigned long)snapshot.sequence,
         (long long)snapshot.sampled_at_us,
         (unsigned long long)sample_age_ms,
@@ -639,10 +674,41 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         snapshot.pzem017.low_voltage_alarm ? "true" : "false",
         pzem017_error, (int)snapshot.pzem017_last_error,
         (unsigned long)snapshot.pzem017_init_attempts,
-        (unsigned long)snapshot.pzem017_consecutive_failures);
+        (unsigned long)snapshot.pzem017_consecutive_failures,
+        (unsigned long)snapshot.system.uptime_seconds,
+        snapshot.system.internal_sram.valid ? "true" : "false",
+        (unsigned long long)snapshot.system.internal_sram.total_bytes,
+        (unsigned long long)snapshot.system.internal_sram.free_bytes,
+        (unsigned long long)snapshot.system.internal_sram.minimum_free_bytes,
+        (unsigned long long)snapshot.system.internal_sram.largest_free_block_bytes,
+        snapshot.system.psram.valid ? "true" : "false",
+        (unsigned long long)snapshot.system.psram.total_bytes,
+        (unsigned long long)snapshot.system.psram.free_bytes,
+        (unsigned long long)snapshot.system.psram.minimum_free_bytes,
+        (unsigned long long)snapshot.system.psram.largest_free_block_bytes,
+        snapshot.system.nvs.valid ? "true" : "false",
+        (unsigned long long)snapshot.system.nvs.partition_size_bytes,
+        (unsigned long)snapshot.system.nvs.used_entries,
+        (unsigned long)snapshot.system.nvs.free_entries,
+        (unsigned long)snapshot.system.nvs.available_entries,
+        (unsigned long)snapshot.system.nvs.total_entries,
+        (unsigned long)snapshot.system.nvs.namespace_count,
+        snapshot.system.sd.enabled ? "true" : "false",
+        snapshot.system.sd.mounted ? "true" : "false",
+        snapshot.system.sd.valid ? "true" : "false",
+        (unsigned long long)snapshot.system.sd.total_bytes,
+        (unsigned long long)snapshot.system.sd.free_bytes,
+        snapshot.system.spiffs.partition_present ? "true" : "false",
+        snapshot.system.spiffs.mounted ? "true" : "false",
+        snapshot.system.spiffs.valid ? "true" : "false",
+        (unsigned long long)snapshot.system.spiffs.partition_size_bytes,
+        (unsigned long long)snapshot.system.spiffs.total_bytes,
+        (unsigned long long)snapshot.system.spiffs.used_bytes,
+        (unsigned long long)snapshot.system.spiffs.free_bytes);
 
-    if (length < 0 || (size_t)length >= sizeof(response)) {
+    if (length < 0 || (size_t)length >= response_size) {
         ESP_LOGE(TAG, "Sensor telemetry JSON exceeded response buffer");
+        heap_caps_free(response);
         return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
                                    "Sensor telemetry response is too large.");
     }
@@ -650,7 +716,9 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
-    return httpd_resp_send(request, response, length);
+    const esp_err_t send_error = httpd_resp_send(request, response, length);
+    heap_caps_free(response);
+    return send_error;
 }
 
 
@@ -750,26 +818,44 @@ static esp_err_t files_get_handler(httpd_req_t *request)
                                    "The requested directory was not found.");
     }
 
+    typedef struct {
+        char escaped_path[(130U * 6U) + 1U];
+        char response_header[900];
+        char escaped_name[(256U * 6U) + 1U];
+        char item_json[1800];
+    } web_server_file_list_workspace_t;
+
+    web_server_file_list_workspace_t *workspace =
+        web_server_alloc_buffer(sizeof(*workspace));
+    if (workspace == NULL) {
+        closedir(directory);
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Not enough memory for the directory response.");
+    }
+
     char display_path[130] = {0};
-    char escaped_path[130U * 6U + 1U] = {0};
     (void)snprintf(display_path, sizeof(display_path), "/%s", relative_path);
-    json_escape_string(display_path, escaped_path, sizeof(escaped_path));
+    json_escape_string(display_path, workspace->escaped_path,
+                       sizeof(workspace->escaped_path));
 
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
 
-    char response_header[900] = {0};
     const int header_length = snprintf(
-        response_header, sizeof(response_header),
-        "{\"available\":true,\"path\":\"%s\",\"items\":[", escaped_path);
-    if (header_length < 0 || (size_t)header_length >= sizeof(response_header)) {
+        workspace->response_header, sizeof(workspace->response_header),
+        "{\"available\":true,\"path\":\"%s\",\"items\":[",
+        workspace->escaped_path);
+    if (header_length < 0 ||
+        (size_t)header_length >= sizeof(workspace->response_header)) {
         closedir(directory);
+        heap_caps_free(workspace);
         return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
                                    "Could not build the directory response.");
     }
 
-    esp_err_t error = httpd_resp_send_chunk(request, response_header, header_length);
+    esp_err_t error = httpd_resp_send_chunk(request, workspace->response_header,
+                                            header_length);
     size_t count = 0U;
     while (error == ESP_OK && count < WEB_SERVER_FILE_LIST_LIMIT) {
         struct dirent *entry = readdir(directory);
@@ -794,21 +880,22 @@ static esp_err_t files_get_handler(httpd_req_t *request)
             continue;
         }
 
-        char escaped_name[256U * 6U + 1U] = {0};
-        char item_json[1800] = {0};
-        json_escape_string(entry->d_name, escaped_name, sizeof(escaped_name));
+        json_escape_string(entry->d_name, workspace->escaped_name,
+                           sizeof(workspace->escaped_name));
         const bool is_directory = S_ISDIR(info.st_mode);
         const int item_length = snprintf(
-            item_json, sizeof(item_json),
+            workspace->item_json, sizeof(workspace->item_json),
             "%s{\"name\":\"%s\",\"type\":\"%s\",\"size_bytes\":%llu}",
-            count == 0U ? "" : ",", escaped_name,
+            count == 0U ? "" : ",", workspace->escaped_name,
             is_directory ? "directory" : "file",
             is_directory ? 0ULL : (unsigned long long)info.st_size);
-        if (item_length < 0 || (size_t)item_length >= sizeof(item_json)) {
+        if (item_length < 0 ||
+            (size_t)item_length >= sizeof(workspace->item_json)) {
             continue;
         }
 
-        error = httpd_resp_send_chunk(request, item_json, item_length);
+        error = httpd_resp_send_chunk(request, workspace->item_json,
+                                      item_length);
         if (error == ESP_OK) {
             count++;
         }
@@ -840,6 +927,7 @@ static esp_err_t files_get_handler(httpd_req_t *request)
     if (error == ESP_OK) {
         error = httpd_resp_send_chunk(request, NULL, 0);
     }
+    heap_caps_free(workspace);
     return error;
 #else
     httpd_resp_set_type(request, "application/json");
@@ -1495,11 +1583,17 @@ static esp_err_t nvs_value_get_handler(httpd_req_t *request)
 
     char escaped_namespace[(NVS_NS_NAME_MAX_SIZE * 6U) + 1U] = {0};
     char escaped_key[(NVS_KEY_NAME_MAX_SIZE * 6U) + 1U] = {0};
-    char escaped_value[(WEB_SERVER_NVS_PREVIEW_SIZE * 6U) + 1U] = {0};
+    const size_t escaped_value_size = (WEB_SERVER_NVS_PREVIEW_SIZE * 6U) + 1U;
+    char *escaped_value = web_server_alloc_buffer(escaped_value_size);
     char response_header[384] = {0};
+    if (escaped_value == NULL) {
+        memset(value, 0, sizeof(value));
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Not enough memory for the NVS value response.");
+    }
     json_escape_string(namespace_name, escaped_namespace, sizeof(escaped_namespace));
     json_escape_string(key, escaped_key, sizeof(escaped_key));
-    json_escape_string(value, escaped_value, sizeof(escaped_value));
+    json_escape_string(value, escaped_value, escaped_value_size);
     const int header_length = snprintf(
         response_header, sizeof(response_header),
         "{\"available\":true,\"namespace\":\"%s\","
@@ -1509,7 +1603,8 @@ static esp_err_t nvs_value_get_handler(httpd_req_t *request)
         (unsigned long long)stored_size);
     memset(value, 0, sizeof(value));
     if (header_length < 0 || (size_t)header_length >= sizeof(response_header)) {
-        memset(escaped_value, 0, sizeof(escaped_value));
+        memset(escaped_value, 0, escaped_value_size);
+        heap_caps_free(escaped_value);
         return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
                                    "NVS value response header exceeded its buffer.");
     }
@@ -1521,7 +1616,8 @@ static esp_err_t nvs_value_get_handler(httpd_req_t *request)
                                       (ssize_t)strlen(escaped_value));
     }
     if (error == ESP_OK) error = httpd_resp_send_chunk(request, "\"}", 2);
-    memset(escaped_value, 0, sizeof(escaped_value));
+    memset(escaped_value, 0, escaped_value_size);
+    heap_caps_free(escaped_value);
     if (error == ESP_OK) error = httpd_resp_send_chunk(request, NULL, 0);
     return error;
 }
@@ -1608,21 +1704,36 @@ static esp_err_t clients_get_handler(httpd_req_t *request)
     track_http_client(request);
     if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
 
-    web_server_client_t clients[WEB_SERVER_CLIENT_LIMIT] = {0};
+    typedef struct {
+        web_server_client_t clients[WEB_SERVER_CLIENT_LIMIT];
+        char response[2400];
+    } web_server_clients_workspace_t;
+
+    web_server_clients_workspace_t *workspace =
+        web_server_alloc_buffer(sizeof(*workspace));
+    if (workspace == NULL) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Not enough memory for the client list.");
+    }
+
     size_t count = 0U;
-    if (web_server_get_clients(clients, WEB_SERVER_CLIENT_LIMIT, &count) != ESP_OK)
+    if (web_server_get_clients(workspace->clients, WEB_SERVER_CLIENT_LIMIT,
+                               &count) != ESP_OK) {
+        heap_caps_free(workspace);
         return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
                                    "Could not read client list.");
+    }
 
-    char response[2400] = {0};
+    char *response = workspace->response;
+    const size_t response_size = sizeof(workspace->response);
     const char quote = '"';
-    size_t used = (size_t)snprintf(response, sizeof(response),
+    size_t used = (size_t)snprintf(response, response_size,
         "{%ccount%c:%u,%cclients%c:[", quote, quote, (unsigned)count,
         quote, quote);
-    for (size_t i = 0; i < count && used < sizeof(response); ++i) {
-        const web_server_client_t *client = &clients[i];
+    for (size_t i = 0; i < count && used < response_size; ++i) {
+        const web_server_client_t *client = &workspace->clients[i];
         const int written = snprintf(
-            response + used, sizeof(response) - used,
+            response + used, response_size - used,
             "%s{%cip%c:%c%s%c,%cbrowser%c:%c%s%c,%cusername%c:%c%s%c,"
             "%cauthenticated%c:%s,%cadministrator%c:%s,"
             "%cactive%c:%s,%crequests%c:%lu,%clast_seen_seconds%c:%lu}",
@@ -1635,17 +1746,21 @@ static esp_err_t clients_get_handler(httpd_req_t *request)
             quote, quote, client->active ? "true" : "false",
             quote, quote, (unsigned long)client->request_count,
             quote, quote, (unsigned long)client->last_seen_seconds);
-        if (written < 0 || (size_t)written >= sizeof(response) - used) break;
+        if (written < 0 || (size_t)written >= response_size - used) break;
         used += (size_t)written;
     }
-    if (used + 3U >= sizeof(response))
+    if (used + 3U >= response_size) {
+        heap_caps_free(workspace);
         return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
                                    "Client list response exceeded its buffer.");
+    }
     memcpy(response + used, "]}", 3U);
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
-    return httpd_resp_sendstr(request, response);
+    const esp_err_t send_error = httpd_resp_sendstr(request, response);
+    heap_caps_free(workspace);
+    return send_error;
 }
 
 static esp_err_t http_server_start(void)
@@ -1656,14 +1771,22 @@ static esp_err_t http_server_start(void)
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = CONFIG_WEB_SERVER_PORT;
-    config.stack_size = 6144;
+    config.stack_size = CONFIG_WEB_SERVER_HTTPD_STACK_SIZE;
+    config.task_priority = 2U;
     config.max_uri_handlers = 18;
     config.lru_purge_enable = true;
-    /* Keep request parsing and PBKDF2 work off Core 1, which owns LVGL. */
+    /* Keep HTTP request handling on Core 0 and below LVGL's swdraw priority. */
     config.core_id = 0;
-    /* Preserve scarce internal RAM for Wi-Fi/PHY while HTTPD runs. */
-    config.task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
-    ESP_LOGI(TAG, "HTTP server task pinned to CPU %d", (int)config.core_id);
+    /*
+     * HTTP handlers access NVS and other flash-backed services. Keep this
+     * task's stack in internal SRAM so it remains accessible if flash cache
+     * is temporarily disabled by an NVS/flash operation.
+     */
+    config.task_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    ESP_LOGI(TAG,
+             "HTTP server task: core=%d priority=%u stack=%u bytes (internal SRAM)",
+             (int)config.core_id, (unsigned)config.task_priority,
+             (unsigned)config.stack_size);
 
     httpd_handle_t server = NULL;
     esp_err_t error = httpd_start(&server, &config);

@@ -20,6 +20,9 @@
 #ifndef CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
 #define CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR 0
 #endif
+#ifndef CONFIG_DEVICES_ENABLE_SD_CARD
+#define CONFIG_DEVICES_ENABLE_SD_CARD 0
+#endif
 
 #if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
 #include "driver/temperature_sensor.h"
@@ -43,6 +46,9 @@
 #endif
 #if CONFIG_DEVICES_ENABLE_PZEM017
 #include "pzem017.h"
+#endif
+#if CONFIG_DEVICES_ENABLE_SD_CARD
+#include "sd_card.h"
 #endif
 
 #ifndef CONFIG_DEVICES_RETRY_INTERVAL_MS
@@ -623,6 +629,17 @@ esp_err_t device_monitor_poll_once(void)
 
     /* Keep silicon temperature on the same Core-0 ownership/snapshot path. */
     poll_mcu_temperature_sensor(now_us);
+
+    /* Resource monitoring is read-only and shares this Core-0 snapshot.
+     * Never mount the SD card just to report its state or capacity. */
+#if CONFIG_DEVICES_ENABLE_SD_CARD
+    const bool sd_enabled = true;
+    const bool sd_mounted = sd_card_is_mounted();
+#else
+    const bool sd_enabled = false;
+    const bool sd_mounted = false;
+#endif
+    (void)sys_mon_collect(&s_latest.system, sd_enabled, sd_mounted, "/sdcard");
 
 #if CONFIG_DEVICES_ENABLE_DS3231
     /* RTC writes originate on Core 1 but execute here on the device-owning Core 0. */

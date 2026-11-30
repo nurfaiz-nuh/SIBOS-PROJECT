@@ -166,6 +166,7 @@ void core1_task(void *arg)
                 s_login_perf_handler_calls = 0U;
 #if CONFIG_DISPLAY_PORT_BACKEND_LGFX
                 s_login_perf_callback_totals = {};
+                lvgl_port_profile_reset();
 #endif
             } else if (s_login_perf_started_us != 0) {
                 const int64_t elapsed_us =
@@ -191,12 +192,18 @@ void core1_task(void *arg)
                         : 0U;
                 ESP_LOGI(TAG,
                          "Login callback breakdown: flushes=%lu pixels=%llu "
+                         "flush_full=%lu flush_large=%lu max_area=%lux%lu/%llu px "
                          "flush_total=%llu ms flush_max=%llu ms "
                          "convert=%llu ms write=%llu ms end_write=%llu ms "
                          "touch_reads=%lu touch_total=%llu ms touch_max=%llu us "
                          "handler_unaccounted=%llu ms",
                          (unsigned long)s_login_perf_callback_totals.flush_count,
                          (unsigned long long)s_login_perf_callback_totals.flush_pixels,
+                         (unsigned long)s_login_perf_callback_totals.flush_full_screen_count,
+                         (unsigned long)s_login_perf_callback_totals.flush_large_area_count,
+                         (unsigned long)s_login_perf_callback_totals.flush_max_area_width,
+                         (unsigned long)s_login_perf_callback_totals.flush_max_area_height,
+                         (unsigned long long)s_login_perf_callback_totals.flush_max_area_pixels,
                          (unsigned long long)(s_login_perf_callback_totals.flush_total_us / 1000ULL),
                          (unsigned long long)(s_login_perf_callback_totals.flush_max_us / 1000ULL),
                          (unsigned long long)(s_login_perf_callback_totals.convert_total_us / 1000ULL),
@@ -206,6 +213,7 @@ void core1_task(void *arg)
                          (unsigned long long)(s_login_perf_callback_totals.touch_total_us / 1000ULL),
                          (unsigned long long)s_login_perf_callback_totals.touch_max_us,
                          (unsigned long long)(unaccounted_us / 1000ULL));
+                lvgl_port_profile_report();
 #endif
                 s_login_perf_started_us = 0;
             }
@@ -277,6 +285,17 @@ void core1_task(void *arg)
             lvgl_port_perf_get_stats(&callback_stats);
             s_login_perf_callback_totals.flush_count += callback_stats.flush_count;
             s_login_perf_callback_totals.flush_pixels += callback_stats.flush_pixels;
+            s_login_perf_callback_totals.flush_full_screen_count += callback_stats.flush_full_screen_count;
+            s_login_perf_callback_totals.flush_large_area_count += callback_stats.flush_large_area_count;
+            if (callback_stats.flush_max_area_pixels >
+                s_login_perf_callback_totals.flush_max_area_pixels) {
+                s_login_perf_callback_totals.flush_max_area_pixels =
+                    callback_stats.flush_max_area_pixels;
+                s_login_perf_callback_totals.flush_max_area_width =
+                    callback_stats.flush_max_area_width;
+                s_login_perf_callback_totals.flush_max_area_height =
+                    callback_stats.flush_max_area_height;
+            }
             s_login_perf_callback_totals.flush_total_us += callback_stats.flush_total_us;
             if (callback_stats.flush_max_us > s_login_perf_callback_totals.flush_max_us) {
                 s_login_perf_callback_totals.flush_max_us = callback_stats.flush_max_us;

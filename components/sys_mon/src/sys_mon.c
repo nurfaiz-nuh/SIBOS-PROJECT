@@ -1,0 +1,117 @@
+#include "sys_mon.h"
+
+#include <stddef.h>
+#include <string.h>
+
+#include "esp_heap_caps.h"
+#include "esp_partition.h"
+#include "esp_timer.h"
+#include "esp_vfs_fat.h"
+#include "esp_spiffs.h"
+#include "nvs_flash.h"
+
+#define NVS_PARTITION_LABEL "nvs"
+
+static void collect_heap(sys_mon_heap_stats_t *out, uint32_t capabilities)
+{
+    if (out == NULL) return;
+    memset(out, 0, sizeof(*out));
+
+    const size_t total = heap_caps_get_total_size(capabilities);
+    if (total == 0U) return;
+
+    out->total_bytes = (uint64_t)total;
+    out->free_bytes = (uint64_t)heap_caps_get_free_size(capabilities);
+    out->minimum_free_bytes =
+        (uint64_t)heap_caps_get_minimum_free_size(capabilities);
+    out->largest_free_block_bytes =
+        (uint64_t)heap_caps_get_largest_free_block(capabilities);
+    out->valid = true;
+}
+
+static void collect_nvs(sys_mon_nvs_stats_t *out)
+{
+    if (out == NULL) return;
+    memset(out, 0, sizeof(*out));
+
+    const esp_partition_t *partition = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_NVS,
+        NVS_PARTITION_LABEL);
+    if (partition != NULL) {
+        out->partition_size_bytes = (uint64_t)partition->size;
+    }
+
+    nvs_stats_t stats = {0};
+    if (nvs_get_stats(NVS_PARTITION_LABEL, &stats) != ESP_OK) return;
+
+    out->used_entries = (uint32_t)stats.used_entries;
+    out->free_entries = (uint32_t)stats.free_entries;
+    out->available_entries = (uint32_t)stats.available_entries;
+    out->total_entries = (uint32_t)stats.total_entries;
+    out->namespace_count = (uint32_t)stats.namespace_count;
+    out->valid = true;
+}
+
+static void collect_spiffs(sys_mon_spiffs_stats_t *out)
+{
+    if (out == NULL) return;
+    memset(out, 0, sizeof(*out));
+
+    const esp_partition_t *partition = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "storage");
+    if (partition == NULL) return;
+
+    out->partition_present = true;
+    out->partition_size_bytes = (uint64_t)partition->size;
+
+    size_t total_bytes = 0U;
+    size_t used_bytes = 0U;
+    if (esp_spiffs_info("storage", &total_bytes, &used_bytes) != ESP_OK) return;
+
+    out->mounted = true;
+    if (total_bytes == 0U || used_bytes > total_bytes) return;
+    out->total_bytes = (uint64_t)total_bytes;
+    out->used_bytes = (uint64_t)used_bytes;
+    out->free_bytes = (uint64_t)(total_bytes - used_bytes);
+    out->valid = true;
+}
+
+static void collect_sd(sys_mon_sd_stats_t *out, bool enabled, bool mounted,
+                       const char *mount_point)
+{
+    if (out == NULL) return;
+    memset(out, 0, sizeof(*out));
+    out->enabled = enabled;
+    out->mounted = enabled && mounted;
+
+    if (!out->mounted || mount_point == NULL || mount_point[0] == '\0') return;
+
+    uint64_t total_bytes = 0U;
+    uint64_t free_bytes = 0U;
+    if (esp_vfs_fat_info(mount_point, &total_bytes, &free_bytes) != ESP_OK) return;
+
+    out->total_bytes = total_bytes;
+    out->free_bytes = free_bytes;
+    out->valid = total_bytes > 0U && free_bytes <= total_bytes;
+}
+
+esp_err_t sys_mon_collect(sys_mon_snapshot_t *out, bool sd_enabled,
+                          bool sd_mounted, const char *sd_mount_point)
+{
+    if (out == NULL) return ESP_ERR_INVALID_ARG;
+    memset(out, 0, sizeof(*out));
+
+    const int64_t uptime_us = esp_timer_get_time();
+    if (uptime_us > 0) {
+        const uint64_t seconds = (uint64_t)uptime_us / 1000000ULL;
+        out->uptime_seconds = seconds > UINT32_MAX
+                                  ? UINT32_MAX : (uint32_t)seconds;
+    }
+
+    collect_heap(&out->internal_sram, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    collect_heap(&out->psram, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    collect_nvs(&out->nvs);
+    collect_sd(&out->sd, sd_enabled, sd_mounted, sd_mount_point);
+    collect_spiffs(&out->spiffs);
+    return ESP_OK;
+}

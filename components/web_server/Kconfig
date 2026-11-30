@@ -20,4 +20,14 @@ menu "Local HTTP web server"
             TCP port used by the local HTTP control server. The default is
             port 80; open the dashboard using http://<device-ip>/.
 
+    config WEB_SERVER_HTTPD_STACK_SIZE
+        int "HTTP server task stack size (bytes)"
+        depends on WEB_SERVER_ENABLE
+        range 8192 32768
+        default 12288
+        help
+            Stack size for the ESP-IDF HTTP server task. Keep this stack in
+            internal SRAM because request handlers may access NVS/flash.
+            Large temporary JSON buffers are allocated from PSRAM instead.
+
 endmenu

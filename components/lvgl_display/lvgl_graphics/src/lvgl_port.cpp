@@ -8,11 +8,366 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
+#include <string.h>
+
 static const char *TAG = "lvgl_port";
 
 LGFX lcd;
 
 static lvgl_port_perf_stats_t s_perf_stats;
+
+#if CONFIG_LV_USE_PROFILER
+namespace {
+
+constexpr uint32_t LVGL_PROFILE_MAX_TASKS = 6;
+constexpr uint32_t LVGL_PROFILE_MAX_DEPTH = 20;
+constexpr uint32_t LVGL_PROFILE_MAX_AGGREGATES = 48;
+constexpr uint32_t LVGL_PROFILE_TASK_NAME_LEN = 16;
+
+struct lvgl_profile_frame_t {
+    const char *tag;
+    int64_t started_us;
+    uint8_t core_mask;
+};
+
+struct lvgl_profile_task_t {
+    TaskHandle_t handle;
+    char name[LVGL_PROFILE_TASK_NAME_LEN];
+    UBaseType_t priority;
+    uint8_t core_mask;
+    uint8_t depth;
+    uint8_t max_depth;
+    uint32_t stack_overflows;
+    uint32_t unmatched_ends;
+    lvgl_profile_frame_t frames[LVGL_PROFILE_MAX_DEPTH];
+};
+
+struct lvgl_profile_aggregate_t {
+    TaskHandle_t handle;
+    char task_name[LVGL_PROFILE_TASK_NAME_LEN];
+    const char *tag;
+    UBaseType_t priority;
+    uint8_t core_mask;
+    uint32_t calls;
+    uint64_t total_us;
+    uint64_t max_us;
+};
+
+struct lvgl_profile_task_summary_t {
+    char name[LVGL_PROFILE_TASK_NAME_LEN];
+    UBaseType_t priority;
+    uint8_t core_mask;
+    uint8_t max_depth;
+    uint32_t stack_overflows;
+    uint32_t unmatched_ends;
+};
+
+static portMUX_TYPE s_profile_mux = portMUX_INITIALIZER_UNLOCKED;
+static volatile bool s_profile_active;
+static lvgl_profile_task_t s_profile_tasks[LVGL_PROFILE_MAX_TASKS];
+static lvgl_profile_aggregate_t s_profile_aggregates[LVGL_PROFILE_MAX_AGGREGATES];
+
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+constexpr UBaseType_t LVGL_PROFILE_MAX_RUNTIME_TASKS = 96;
+
+struct lvgl_profile_runtime_start_t {
+    TaskHandle_t handle;
+    UBaseType_t task_number;
+    UBaseType_t priority;
+    configRUN_TIME_COUNTER_TYPE run_time;
+    char name[LVGL_PROFILE_TASK_NAME_LEN];
+};
+
+/*
+ * uxTaskGetSystemState() is used only twice per login (start/end). Keep both
+ * snapshots in static memory so profiling does not allocate or use a large
+ * stack frame while the display is active.
+ */
+static TaskStatus_t s_runtime_status[LVGL_PROFILE_MAX_RUNTIME_TASKS];
+static lvgl_profile_runtime_start_t s_runtime_start[LVGL_PROFILE_MAX_RUNTIME_TASKS];
+static UBaseType_t s_runtime_start_count;
+static configRUN_TIME_COUNTER_TYPE s_runtime_start_total;
+static bool s_runtime_start_valid;
+
+static void lvgl_profile_copy_task_name(char *dest, const char *src);
+
+static void lvgl_profile_runtime_reset(void)
+{
+    s_runtime_start_count = 0;
+    s_runtime_start_total = 0;
+    s_runtime_start_valid = false;
+
+    if (uxTaskGetNumberOfTasks() > LVGL_PROFILE_MAX_RUNTIME_TASKS) {
+        return;
+    }
+
+    const UBaseType_t count = uxTaskGetSystemState(
+        s_runtime_status, LVGL_PROFILE_MAX_RUNTIME_TASKS,
+        &s_runtime_start_total);
+    if (count == 0 || count > LVGL_PROFILE_MAX_RUNTIME_TASKS) {
+        return;
+    }
+
+    s_runtime_start_count = count;
+    for (UBaseType_t i = 0; i < count; ++i) {
+        lvgl_profile_runtime_start_t *dst = &s_runtime_start[i];
+        const TaskStatus_t *src = &s_runtime_status[i];
+        dst->handle = src->xHandle;
+        dst->task_number = src->xTaskNumber;
+        dst->priority = src->uxCurrentPriority;
+        dst->run_time = src->ulRunTimeCounter;
+        lvgl_profile_copy_task_name(dst->name, src->pcTaskName);
+    }
+    s_runtime_start_valid = true;
+}
+
+static void lvgl_profile_runtime_report(void)
+{
+    if (!s_runtime_start_valid) {
+        ESP_LOGW(TAG, "LVGL task runtime stats unavailable at login start");
+        return;
+    }
+
+    configRUN_TIME_COUNTER_TYPE end_total = 0;
+    const UBaseType_t end_count = uxTaskGetSystemState(
+        s_runtime_status, LVGL_PROFILE_MAX_RUNTIME_TASKS, &end_total);
+    if (end_count == 0 || end_count > LVGL_PROFILE_MAX_RUNTIME_TASKS) {
+        ESP_LOGW(TAG, "LVGL task runtime stats unavailable at login end");
+        return;
+    }
+    const uint64_t elapsed_us =
+        static_cast<uint64_t>(
+            static_cast<configRUN_TIME_COUNTER_TYPE>(
+                end_total - s_runtime_start_total));
+    if (elapsed_us == 0U) {
+        ESP_LOGW(TAG, "LVGL task runtime stats interval was zero");
+        return;
+    }
+
+    uint32_t matched_tasks = 0;
+    ESP_LOGI(TAG,
+             "LVGL task runtime: interval=%llu us clock=ESP_TIMER (1 MHz); "
+             "per-core and whole-device percentages follow",
+             (unsigned long long)elapsed_us);
+
+    for (UBaseType_t i = 0; i < s_runtime_start_count; ++i) {
+        const lvgl_profile_runtime_start_t *start = &s_runtime_start[i];
+        const TaskStatus_t *finish = nullptr;
+
+        for (UBaseType_t j = 0; j < end_count; ++j) {
+            if (s_runtime_status[j].xHandle == start->handle &&
+                s_runtime_status[j].xTaskNumber == start->task_number) {
+                finish = &s_runtime_status[j];
+                break;
+            }
+        }
+        if (finish == nullptr) {
+            continue; /* Task ended during the measurement interval. */
+        }
+
+        const uint64_t task_run_us =
+            static_cast<uint64_t>(
+                static_cast<configRUN_TIME_COUNTER_TYPE>(
+                    finish->ulRunTimeCounter - start->run_time));
+        matched_tasks++;
+        if (task_run_us < 5000U) {
+            continue;
+        }
+
+        const uint64_t one_core_pct_x100 =
+            (task_run_us * 10000ULL) / elapsed_us;
+        const uint64_t all_cores_pct_x100 =
+            (task_run_us * 10000ULL) /
+            (elapsed_us * CONFIG_FREERTOS_NUMBER_OF_CORES);
+
+        ESP_LOGI(TAG,
+                 "LVGL task CPU: name=%s priority=%u run=%llu us "
+                 "one_core_pct=%llu.%02llu whole_device_pct=%llu.%02llu",
+                 start->name, (unsigned)start->priority,
+                 (unsigned long long)task_run_us,
+                 (unsigned long long)(one_core_pct_x100 / 100ULL),
+                 (unsigned long long)(one_core_pct_x100 % 100ULL),
+                 (unsigned long long)(all_cores_pct_x100 / 100ULL),
+                 (unsigned long long)(all_cores_pct_x100 % 100ULL));
+    }
+
+    ESP_LOGI(TAG, "LVGL task runtime: matched=%lu start_tasks=%lu end_tasks=%lu",
+             (unsigned long)matched_tasks,
+             (unsigned long)s_runtime_start_count,
+             (unsigned long)end_count);
+}
+#endif /* CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS */
+
+static bool lvgl_profile_tag_selected(const char *tag)
+{
+    if (tag == nullptr) return false;
+
+    return strcmp(tag, "lv_draw_dispatch") == 0 ||
+           strcmp(tag, "lv_draw_dispatch_layer") == 0 ||
+           strcmp(tag, "lv_draw_wait_for_finish") == 0 ||
+           strcmp(tag, "wait_for_finish_cb") == 0 ||
+           strcmp(tag, "SW_CUSTOM") == 0 ||
+           strcmp(tag, "execute_drawing") == 0 ||
+           strcmp(tag, "lv_display_refr_timer") == 0 ||
+           strcmp(tag, "lv_obj_update_layout") == 0 ||
+           strcmp(tag, "lv_obj_redraw") == 0 ||
+           strcmp(tag, "layout") == 0 ||
+           strncmp(tag, "lv_draw_sw_", 11) == 0 ||
+           strncmp(tag, "refr_", 5) == 0;
+}
+
+static void lvgl_profile_copy_task_name(char *dest, const char *src)
+{
+    uint32_t i = 0;
+    if (src != nullptr) {
+        while (i + 1U < LVGL_PROFILE_TASK_NAME_LEN && src[i] != '\0') {
+            dest[i] = src[i];
+            ++i;
+        }
+    }
+    dest[i] = '\0';
+}
+
+static lvgl_profile_task_t *lvgl_profile_find_task(TaskHandle_t handle)
+{
+    for (uint32_t i = 0; i < LVGL_PROFILE_MAX_TASKS; ++i) {
+        if (s_profile_tasks[i].handle == handle) {
+            return &s_profile_tasks[i];
+        }
+    }
+    return nullptr;
+}
+
+static lvgl_profile_task_t *lvgl_profile_get_task(TaskHandle_t handle,
+                                                   const char *name,
+                                                   UBaseType_t priority)
+{
+    lvgl_profile_task_t *task = lvgl_profile_find_task(handle);
+    if (task != nullptr) return task;
+
+    for (uint32_t i = 0; i < LVGL_PROFILE_MAX_TASKS; ++i) {
+        if (s_profile_tasks[i].handle == nullptr) {
+            task = &s_profile_tasks[i];
+            memset(task, 0, sizeof(*task));
+            task->handle = handle;
+            task->priority = priority;
+            lvgl_profile_copy_task_name(task->name, name);
+            return task;
+        }
+    }
+    return nullptr;
+}
+
+static lvgl_profile_aggregate_t *lvgl_profile_get_aggregate(
+    TaskHandle_t handle, const char *task_name, UBaseType_t priority,
+    const char *tag)
+{
+    lvgl_profile_aggregate_t *available = nullptr;
+
+    for (uint32_t i = 0; i < LVGL_PROFILE_MAX_AGGREGATES; ++i) {
+        lvgl_profile_aggregate_t *item = &s_profile_aggregates[i];
+        if (item->handle == handle && item->tag != nullptr &&
+            strcmp(item->tag, tag) == 0) {
+            return item;
+        }
+        if (available == nullptr && item->handle == nullptr) {
+            available = item;
+        }
+    }
+
+    if (available != nullptr) {
+        memset(available, 0, sizeof(*available));
+        available->handle = handle;
+        available->priority = priority;
+        available->tag = tag;
+        lvgl_profile_copy_task_name(available->task_name, task_name);
+    }
+    return available;
+}
+
+} // namespace
+
+extern "C" void lvgl_port_profile_scope_begin(const char *tag)
+{
+    if (!s_profile_active || !lvgl_profile_tag_selected(tag)) return;
+
+    TaskHandle_t handle = xTaskGetCurrentTaskHandle();
+    const int64_t now_us = esp_timer_get_time();
+    const BaseType_t core = xPortGetCoreID();
+    const UBaseType_t priority = uxTaskPriorityGet(handle);
+    const char *task_name = pcTaskGetName(handle);
+    const uint8_t core_bit = (core >= 0 && core < 8)
+                                 ? static_cast<uint8_t>(1U << core)
+                                 : 0U;
+
+    portENTER_CRITICAL(&s_profile_mux);
+    if (s_profile_active) {
+        lvgl_profile_task_t *task =
+            lvgl_profile_get_task(handle, task_name, priority);
+        if (task != nullptr) {
+            task->core_mask |= core_bit;
+            if (task->depth < LVGL_PROFILE_MAX_DEPTH) {
+                lvgl_profile_frame_t *frame = &task->frames[task->depth++];
+                frame->tag = tag;
+                frame->started_us = now_us;
+                frame->core_mask = core_bit;
+                if (task->depth > task->max_depth) {
+                    task->max_depth = task->depth;
+                }
+            } else {
+                task->stack_overflows++;
+            }
+        }
+    }
+    portEXIT_CRITICAL(&s_profile_mux);
+}
+
+extern "C" void lvgl_port_profile_scope_end(const char *tag)
+{
+    if (!s_profile_active || !lvgl_profile_tag_selected(tag)) return;
+
+    TaskHandle_t handle = xTaskGetCurrentTaskHandle();
+    const int64_t now_us = esp_timer_get_time();
+    const BaseType_t core = xPortGetCoreID();
+    const uint8_t core_bit = (core >= 0 && core < 8)
+                                 ? static_cast<uint8_t>(1U << core)
+                                 : 0U;
+
+    portENTER_CRITICAL(&s_profile_mux);
+    if (s_profile_active) {
+        lvgl_profile_task_t *task = lvgl_profile_find_task(handle);
+        if (task == nullptr || task->depth == 0U) {
+            if (task != nullptr) task->unmatched_ends++;
+        } else {
+            lvgl_profile_frame_t *frame = &task->frames[task->depth - 1U];
+            if (strcmp(frame->tag, tag) != 0) {
+                task->unmatched_ends++;
+            } else {
+                const uint64_t elapsed_us =
+                    now_us > frame->started_us
+                        ? static_cast<uint64_t>(now_us - frame->started_us)
+                        : 0U;
+                const uint8_t scope_core_mask = frame->core_mask | core_bit;
+                task->core_mask |= core_bit;
+                task->depth--;
+
+                lvgl_profile_aggregate_t *aggregate =
+                    lvgl_profile_get_aggregate(handle, task->name,
+                                               task->priority, tag);
+                if (aggregate != nullptr) {
+                    aggregate->calls++;
+                    aggregate->total_us += elapsed_us;
+                    aggregate->core_mask |= scope_core_mask;
+                    if (elapsed_us > aggregate->max_us) {
+                        aggregate->max_us = elapsed_us;
+                    }
+                }
+            }
+        }
+    }
+    portEXIT_CRITICAL(&s_profile_mux);
+}
+#endif // CONFIG_LV_USE_PROFILER
 
 void lvgl_port_perf_reset(void)
 {
@@ -24,6 +379,86 @@ void lvgl_port_perf_get_stats(lvgl_port_perf_stats_t *stats)
     if (stats != nullptr) {
         *stats = s_perf_stats;
     }
+}
+
+void lvgl_port_profile_reset(void)
+{
+#if CONFIG_LV_USE_PROFILER
+    portENTER_CRITICAL(&s_profile_mux);
+    memset(s_profile_tasks, 0, sizeof(s_profile_tasks));
+    memset(s_profile_aggregates, 0, sizeof(s_profile_aggregates));
+    s_profile_active = false;
+    portEXIT_CRITICAL(&s_profile_mux);
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    lvgl_profile_runtime_reset();
+#endif
+    portENTER_CRITICAL(&s_profile_mux);
+    s_profile_active = true;
+    portEXIT_CRITICAL(&s_profile_mux);
+#endif
+}
+
+void lvgl_port_profile_report(void)
+{
+#if CONFIG_LV_USE_PROFILER
+    lvgl_profile_task_summary_t task_summaries[LVGL_PROFILE_MAX_TASKS] = {};
+    lvgl_profile_aggregate_t aggregates[LVGL_PROFILE_MAX_AGGREGATES] = {};
+
+    portENTER_CRITICAL(&s_profile_mux);
+    s_profile_active = false;
+
+    for (uint32_t i = 0; i < LVGL_PROFILE_MAX_TASKS; ++i) {
+        const lvgl_profile_task_t *src = &s_profile_tasks[i];
+        if (src->handle == nullptr) continue;
+
+        lvgl_profile_task_summary_t *dst = &task_summaries[i];
+        lvgl_profile_copy_task_name(dst->name, src->name);
+        dst->priority = src->priority;
+        dst->core_mask = src->core_mask;
+        dst->max_depth = src->max_depth;
+        dst->stack_overflows = src->stack_overflows;
+        dst->unmatched_ends = src->unmatched_ends;
+    }
+
+    memcpy(aggregates, s_profile_aggregates, sizeof(aggregates));
+    portEXIT_CRITICAL(&s_profile_mux);
+
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    lvgl_profile_runtime_report();
+#endif
+
+    ESP_LOGI(TAG, "LVGL draw profiler: inclusive scope times; nested scopes overlap");
+    for (uint32_t i = 0; i < LVGL_PROFILE_MAX_TASKS; ++i) {
+        const lvgl_profile_task_summary_t *task = &task_summaries[i];
+        if (task->name[0] == '\0') continue;
+
+        ESP_LOGI(TAG,
+                 "LVGL profile task: name=%s priority=%u core_mask=0x%02x "
+                 "max_depth=%u stack_overflows=%lu unmatched_ends=%lu",
+                 task->name, (unsigned)task->priority,
+                 (unsigned)task->core_mask, (unsigned)task->max_depth,
+                 (unsigned long)task->stack_overflows,
+                 (unsigned long)task->unmatched_ends);
+    }
+
+    for (uint32_t i = 0; i < LVGL_PROFILE_MAX_AGGREGATES; ++i) {
+        const lvgl_profile_aggregate_t *item = &aggregates[i];
+        if (item->handle == nullptr || item->tag == nullptr || item->calls == 0U) {
+            continue;
+        }
+
+        ESP_LOGI(TAG,
+                 "LVGL profile scope: task=%s priority=%u core_mask=0x%02x "
+                 "tag=%s calls=%lu total=%llu ms max=%llu us",
+                 item->task_name, (unsigned)item->priority,
+                 (unsigned)item->core_mask, item->tag,
+                 (unsigned long)item->calls,
+                 (unsigned long long)(item->total_us / 1000ULL),
+                 (unsigned long long)item->max_us);
+    }
+#else
+    ESP_LOGW(TAG, "LVGL profiler unavailable: CONFIG_LV_USE_PROFILER is disabled");
+#endif
 }
 
 #if CONFIG_DISPLAY_PORT_COLOR_CALIBRATION_ENABLE && \
@@ -239,6 +674,22 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 
     s_perf_stats.flush_count++;
     s_perf_stats.flush_pixels += pixel_count;
+
+    const uint32_t full_screen_pixels =
+        CONFIG_DISPLAY_PORT_H_RES * CONFIG_DISPLAY_PORT_V_RES;
+    if (w >= CONFIG_DISPLAY_PORT_H_RES &&
+        h >= CONFIG_DISPLAY_PORT_V_RES) {
+        s_perf_stats.flush_full_screen_count++;
+    }
+    if (pixel_count >= (full_screen_pixels / 2U)) {
+        s_perf_stats.flush_large_area_count++;
+    }
+    if (pixel_count > s_perf_stats.flush_max_area_pixels) {
+        s_perf_stats.flush_max_area_pixels = pixel_count;
+        s_perf_stats.flush_max_area_width = w;
+        s_perf_stats.flush_max_area_height = h;
+    }
+
     s_perf_stats.flush_total_us += (uint64_t)flush_elapsed_us;
     s_perf_stats.convert_total_us += (uint64_t)convert_elapsed_us;
     s_perf_stats.write_total_us += (uint64_t)write_elapsed_us;

@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "esp_err.h"
+#include "sys_mon.h"
 #include "freertos/FreeRTOS.h"
 
 /* Keep the published snapshot independent of optional vendor driver headers. */
@@ -51,6 +52,9 @@ typedef enum {
 typedef struct {
     uint32_t sequence;
     int64_t sampled_at_us; /* esp_timer_get_time() timebase; monotonic */
+
+    /* Shared system resources, sampled by the Core-0 device monitor. */
+    sys_mon_snapshot_t system;
 
     struct tm date_time;
     bool rtc_time_valid;

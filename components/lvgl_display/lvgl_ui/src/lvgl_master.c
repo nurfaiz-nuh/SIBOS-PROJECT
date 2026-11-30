@@ -238,12 +238,40 @@ void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot)
                           snapshot->ina226_init_attempts));
     ui_page_set_device_status(
         UI_DEVICE_SOURCE_SD_CARD,
-        !storage_manager_sd_is_enabled() || !storage_manager_sd_is_mounted()
-            ? UI_DEVICE_STATUS_RED : UI_DEVICE_STATUS_GREEN);
-    /* NVS is an always-available on-chip storage device. Its lock state
-     * controls access, not hardware availability. */
-    ui_page_set_device_status(UI_DEVICE_SOURCE_NVS_FLASH,
-                              UI_DEVICE_STATUS_GREEN);
+        !snapshot->system.sd.enabled || !snapshot->system.sd.mounted
+            ? UI_DEVICE_STATUS_RED
+            : (snapshot->system.sd.valid ? UI_DEVICE_STATUS_GREEN
+                                         : UI_DEVICE_STATUS_BLUE));
+    ui_page_set_device_status(
+        UI_DEVICE_SOURCE_NVS_FLASH,
+        snapshot->system.nvs.valid ? UI_DEVICE_STATUS_GREEN
+                                   : UI_DEVICE_STATUS_RED);
+
+    dashboard_screen_set_system_monitor(snapshot);
+
+    /* Forward live battery measurements to their pages. State of charge stays
+     * unavailable until a chemistry-specific profile is configured. */
+    lvgl_master_battery_data_t main_battery = {
+        .voltage_v = snapshot->pzem017.voltage_v,
+        .current_a = snapshot->pzem017.current_a,
+        .power_w = snapshot->pzem017.power_w,
+        .energy_wh = (float)snapshot->pzem017.energy_wh,
+        .state_of_charge_percent = -1.0f,
+        .valid = snapshot->pzem017_valid,
+    };
+    battery_screen_set_data(LVGL_BATTERY_MAIN, &main_battery);
+    dashboard_screen_set_battery(&main_battery);
+
+    lvgl_master_battery_data_t mcu_battery = {
+        .voltage_v = snapshot->ina226.bus_voltage_v,
+        .current_a = snapshot->ina226.current_a,
+        .power_w = snapshot->ina226.power_w,
+        .energy_wh = 0.0f,
+        .state_of_charge_percent = -1.0f,
+        .valid = snapshot->ina226_valid,
+    };
+    battery_screen_set_data(LVGL_BATTERY_MCU, &mcu_battery);
+    navigation_sidebar_set_mcu_battery(&s_sidebar, false, 0.0f);
 }
 
 void lvgl_master_set_battery_data(lvgl_battery_id_t battery,

@@ -43,6 +43,8 @@ idf_component_register(
     INCLUDE_DIRS "header"
     REQUIRES
         common
+        sys_mon
+        algorithm
         freertos
         esp_driver_uart
         esp_driver_i2c

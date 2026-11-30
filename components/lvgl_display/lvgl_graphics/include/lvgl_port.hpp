@@ -33,6 +33,11 @@ void lvgl_port_register_disp_flush(lv_display_t *disp);
 typedef struct {
     uint32_t flush_count;
     uint64_t flush_pixels;
+    uint32_t flush_full_screen_count;
+    uint32_t flush_large_area_count;
+    uint32_t flush_max_area_width;
+    uint32_t flush_max_area_height;
+    uint64_t flush_max_area_pixels;
     uint64_t flush_total_us;
     uint64_t flush_max_us;
     uint64_t convert_total_us;
@@ -48,6 +53,12 @@ void lvgl_port_perf_reset(void);
 
 /** Copy callback timing counters after one lv_timer_handler() call. */
 void lvgl_port_perf_get_stats(lvgl_port_perf_stats_t *stats);
+
+/** Reset the lightweight LVGL draw/wait profiler at login start. */
+void lvgl_port_profile_reset(void);
+
+/** Log accumulated LVGL draw/wait profile data after login completes. */
+void lvgl_port_profile_report(void);
 
 /**
  * @brief Initialize and register the touchscreen input device to LVGL.
