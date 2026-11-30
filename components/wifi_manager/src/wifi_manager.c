@@ -55,6 +55,32 @@ static const char *TAG = "wifi_manager";
 #define WIFI_MANAGER_RECONNECT_LIMIT    3U
 #define WIFI_MANAGER_AP_IP              "192.168.4.1"
 
+#if !defined(CONFIG_WIFI_MANAGER_MODE_APSTA) && \
+    !defined(CONFIG_WIFI_MANAGER_MODE_AP_ONLY) && \
+    !defined(CONFIG_WIFI_MANAGER_MODE_STA_ONLY)
+#define CONFIG_WIFI_MANAGER_MODE_APSTA 1
+#endif
+#ifndef CONFIG_WIFI_MANAGER_MODE_APSTA
+#define CONFIG_WIFI_MANAGER_MODE_APSTA 0
+#endif
+#ifndef CONFIG_WIFI_MANAGER_MODE_AP_ONLY
+#define CONFIG_WIFI_MANAGER_MODE_AP_ONLY 0
+#endif
+#ifndef CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+#define CONFIG_WIFI_MANAGER_MODE_STA_ONLY 0
+#endif
+
+#if CONFIG_WIFI_MANAGER_MODE_AP_ONLY
+#define WIFI_MANAGER_HAS_STA 0
+#define WIFI_MANAGER_HAS_AP 1
+#elif CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+#define WIFI_MANAGER_HAS_STA 1
+#define WIFI_MANAGER_HAS_AP 0
+#else
+#define WIFI_MANAGER_HAS_STA 1
+#define WIFI_MANAGER_HAS_AP 1
+#endif
+
 typedef struct {
     char ssid[WIFI_MANAGER_SSID_MAX_LEN + 1];
     char password[WIFI_MANAGER_PASSWORD_MAX_LEN + 1];
@@ -326,6 +352,8 @@ static esp_err_t prepare_recovery_ap(void)
     ap_config.ap.ssid_len = (uint8_t)ssid_length;
     ap_config.ap.channel = 1;
     ap_config.ap.max_connection = 4;
+    ap_config.ap.beacon_interval = 100U;
+    ap_config.ap.ssid_hidden = 0U;
     ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
     ap_config.ap.pmf_cfg.capable = true;
     ap_config.ap.pmf_cfg.required = false;
@@ -337,24 +365,65 @@ static esp_err_t prepare_recovery_ap(void)
 
 static esp_err_t enable_recovery_ap(void)
 {
-    esp_err_t error = esp_wifi_set_mode(WIFI_MODE_APSTA);
+#if CONFIG_WIFI_MANAGER_MODE_APSTA
+    const esp_err_t error = esp_wifi_set_mode(WIFI_MODE_APSTA);
     if (error == ESP_OK) {
         status_set_ap_active(true);
     }
     return error;
+#else
+    /* AP-only is already running AP; STA-only intentionally never starts one. */
+    return ESP_OK;
+#endif
 }
 
-static void disable_recovery_ap_after_sta_ip(void)
+#if CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+static const char *wifi_auth_mode_name(wifi_auth_mode_t authmode)
 {
-    const esp_err_t error = esp_wifi_set_mode(WIFI_MODE_STA);
-    if (error == ESP_OK) {
-        status_set_ap_active(false);
-        ESP_LOGI(TAG, "STA obtained an IP; recovery AP stopped");
-    } else {
-        ESP_LOGW(TAG, "Could not stop recovery AP: %s", esp_err_to_name(error));
+    switch (authmode) {
+    case WIFI_AUTH_OPEN: return "OPEN";
+    case WIFI_AUTH_WEP: return "WEP";
+    case WIFI_AUTH_WPA_PSK: return "WPA";
+    case WIFI_AUTH_WPA2_PSK: return "WPA2";
+    case WIFI_AUTH_WPA_WPA2_PSK: return "WPA/WPA2";
+    case WIFI_AUTH_ENTERPRISE: return "WPA2-ENT";
+    case WIFI_AUTH_WPA3_PSK: return "WPA3";
+    case WIFI_AUTH_WPA2_WPA3_PSK: return "WPA2/WPA3";
+    case WIFI_AUTH_WAPI_PSK: return "WAPI";
+    case WIFI_AUTH_OWE: return "OWE";
+    case WIFI_AUTH_WPA3_ENT_192: return "WPA3-ENT-192";
+    case WIFI_AUTH_DPP: return "DPP";
+    case WIFI_AUTH_WPA3_ENTERPRISE: return "WPA3-ENT";
+    case WIFI_AUTH_WPA2_WPA3_ENTERPRISE: return "WPA2/WPA3-ENT";
+    case WIFI_AUTH_WPA_ENTERPRISE: return "WPA-ENT";
+    case WIFI_AUTH_UNKNOWN: return "UNKNOWN";
+    default: return "UNRECOGNIZED";
     }
 }
 
+#endif /* CONFIG_WIFI_MANAGER_MODE_STA_ONLY */
+
+static const char *wifi_disconnect_reason_name(uint16_t reason)
+{
+    switch (reason) {
+    case WIFI_REASON_AUTH_EXPIRE: return "AUTH_EXPIRE";
+    case WIFI_REASON_AUTH_LEAVE: return "AUTH_LEAVE";
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT: return "4WAY_HANDSHAKE_TIMEOUT";
+    case WIFI_REASON_NO_AP_FOUND: return "NO_AP_FOUND";
+    case WIFI_REASON_AUTH_FAIL: return "AUTH_FAIL";
+    case WIFI_REASON_ASSOC_FAIL: return "ASSOC_FAIL";
+    case WIFI_REASON_HANDSHAKE_TIMEOUT: return "HANDSHAKE_TIMEOUT";
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+        return "NO_AP_FOUND_COMPATIBLE_SECURITY";
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+        return "NO_AP_FOUND_AUTHMODE_THRESHOLD";
+    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD:
+        return "NO_AP_FOUND_RSSI_THRESHOLD";
+    default: return "OTHER";
+    }
+}
+
+#if WIFI_MANAGER_HAS_STA
 static esp_err_t configure_station_credentials(const char *ssid,
                                                const char *password)
 {
@@ -370,6 +439,64 @@ static esp_err_t configure_station_credentials(const char *ssid,
     memcpy(config.sta.password, password, password_length);
     return esp_wifi_set_config(WIFI_IF_STA, &config);
 }
+#endif /* WIFI_MANAGER_HAS_STA */
+
+#if CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+static void station_diagnostic_scan_task(void *arg)
+{
+    (void)arg;
+    ESP_LOGI(TAG, "STA-only diagnostic: scanning nearby Wi-Fi networks");
+
+    /* NULL uses ESP-IDF's default active scan settings across supported channels. */
+    const esp_err_t scan_error = esp_wifi_scan_start(NULL, true);
+    if (scan_error != ESP_OK) {
+        ESP_LOGW(TAG, "STA diagnostic scan failed: %s",
+                 esp_err_to_name(scan_error));
+        vTaskDelete(NULL);
+        return;
+    }
+
+    uint16_t ap_count = 0U;
+    esp_err_t error = esp_wifi_scan_get_ap_num(&ap_count);
+    if (error != ESP_OK) {
+        ESP_LOGW(TAG, "Could not read diagnostic scan count: %s",
+                 esp_err_to_name(error));
+        vTaskDelete(NULL);
+        return;
+    }
+
+    wifi_ap_record_t records[20] = {0};
+    uint16_t record_count = (ap_count < 20U) ? ap_count : 20U;
+    if (record_count > 0U) {
+        error = esp_wifi_scan_get_ap_records(&record_count, records);
+        if (error != ESP_OK) {
+            ESP_LOGW(TAG, "Could not read diagnostic scan records: %s",
+                     esp_err_to_name(error));
+            vTaskDelete(NULL);
+            return;
+        }
+    }
+
+    ESP_LOGI(TAG, "STA diagnostic scan: %u access point(s), listing %u",
+             (unsigned)ap_count, (unsigned)record_count);
+    for (uint16_t i = 0U; i < record_count; ++i) {
+        ESP_LOGI(TAG,
+                 "SCAN[%u] SSID=%.*s channel=%u RSSI=%d authmode=%s",
+                 (unsigned)i,
+                 (int)sizeof(records[i].ssid),
+                 (const char *)records[i].ssid,
+                 (unsigned)records[i].primary,
+                 (int)records[i].rssi,
+                 wifi_auth_mode_name(records[i].authmode));
+    }
+
+    memset(records, 0, sizeof(records));
+    ESP_LOGI(TAG,
+             "STA-only diagnostic ready; enter credentials from the device UI "
+             "or choose a saved network to test association");
+    vTaskDelete(NULL);
+}
+#endif
 
 static void wifi_event_handler(void *arg,
                                esp_event_base_t event_base,
@@ -385,10 +512,36 @@ static void wifi_event_handler(void *arg,
             status_set_state(WIFI_MANAGER_STATE_OBTAINING_IP, ESP_OK, 0);
             break;
 
+        case WIFI_EVENT_AP_PROBEREQRECVED: {
+            const wifi_event_ap_probe_req_rx_t *event =
+                (const wifi_event_ap_probe_req_rx_t *)event_data;
+            if (event != NULL) {
+                ESP_LOGI(TAG, "Recovery AP received probe request from " MACSTR
+                         " (RSSI=%d dBm)",
+                         MAC2STR(event->mac), event->rssi);
+            }
+            break;
+        }
+
         case WIFI_EVENT_AP_START:
             ESP_LOGI(TAG, "Recovery AP is broadcasting: SSID=%s IP=%s",
                      s_ap_ssid, WIFI_MANAGER_AP_IP);
             break;
+
+        case WIFI_EVENT_AP_WRONG_PASSWORD: {
+            const wifi_event_ap_wrong_password_t *event =
+                (const wifi_event_ap_wrong_password_t *)event_data;
+            if (event != NULL) {
+                ESP_LOGW(TAG,
+                         "Recovery AP rejected client " MACSTR
+                         ": WPA password did not match",
+                         MAC2STR(event->mac));
+            } else {
+                ESP_LOGW(TAG,
+                         "Recovery AP rejected a client: WPA password did not match");
+            }
+            break;
+        }
 
         case WIFI_EVENT_AP_STACONNECTED: {
             const wifi_event_ap_staconnected_t *event =
@@ -461,8 +614,13 @@ static void wifi_event_handler(void *arg,
             s_status.ip_address[0] = '\0';
             portEXIT_CRITICAL(&s_status_lock);
 
-            ESP_LOGW(TAG, "STA disconnected (reason=%u); recovery AP enabled",
-                     (unsigned)reason);
+#if CONFIG_WIFI_MANAGER_MODE_APSTA
+            ESP_LOGW(TAG, "STA disconnected (reason=%u: %s); recovery AP enabled",
+                     (unsigned)reason, wifi_disconnect_reason_name(reason));
+#else
+            ESP_LOGW(TAG, "STA disconnected (reason=%u: %s)",
+                     (unsigned)reason, wifi_disconnect_reason_name(reason));
+#endif
 
             if (s_had_station_connection &&
                 s_reconnect_attempts < WIFI_MANAGER_RECONNECT_LIMIT) {
@@ -539,7 +697,26 @@ static void wifi_event_handler(void *arg,
 
         ESP_LOGI(TAG, "STA connected: %s (SSID=%s)",
                  ip_text, s_status.ssid);
-        disable_recovery_ap_after_sta_ip();
+#if CONFIG_WIFI_MANAGER_MODE_APSTA
+        /* Keep both interfaces enabled; AP and STA share the radio/channel. */
+        wifi_mode_t current_mode = WIFI_MODE_NULL;
+        uint8_t primary_channel = 0U;
+        wifi_second_chan_t secondary_channel = WIFI_SECOND_CHAN_NONE;
+        const esp_err_t mode_error = esp_wifi_get_mode(&current_mode);
+        const esp_err_t channel_error =
+            esp_wifi_get_channel(&primary_channel, &secondary_channel);
+        if (mode_error == ESP_OK && channel_error == ESP_OK) {
+            ESP_LOGI(TAG,
+                     "Recovery AP remains enabled (mode=%s, shared channel=%u)",
+                     current_mode == WIFI_MODE_APSTA ? "AP+STA" : "mode changed",
+                     (unsigned)primary_channel);
+        } else {
+            ESP_LOGW(TAG,
+                     "STA connected; could not read AP+STA runtime state "
+                     "(mode=%s, channel=%s)",
+                     esp_err_to_name(mode_error), esp_err_to_name(channel_error));
+        }
+#endif
         start_network_time_service();
     }
 }
@@ -579,6 +756,29 @@ esp_err_t wifi_manager_init(void)
         return init_failed(error);
     }
 
+    /*
+     * Match the ESP-IDF SoftAP startup sequence: create and attach the
+     * default network interfaces before initializing the Wi-Fi driver.
+     * The default AP/STA netif helpers install their own driver handlers.
+     */
+    if (WIFI_MANAGER_HAS_STA) {
+        s_sta_netif = esp_netif_create_default_wifi_sta();
+        if (s_sta_netif == NULL) {
+            return init_failed(ESP_ERR_NO_MEM);
+        }
+        error = esp_netif_set_hostname(s_sta_netif, WIFI_CONFIG_HOSTNAME);
+        if (error != ESP_OK) {
+            return init_failed(error);
+        }
+    }
+
+    if (WIFI_MANAGER_HAS_AP) {
+        s_ap_netif = esp_netif_create_default_wifi_ap();
+        if (s_ap_netif == NULL) {
+            return init_failed(ESP_ERR_NO_MEM);
+        }
+    }
+
     wifi_init_config_t wifi_init_config = WIFI_INIT_CONFIG_DEFAULT();
     error = esp_wifi_init(&wifi_init_config);
     if (error != ESP_OK) {
@@ -586,17 +786,6 @@ esp_err_t wifi_manager_init(void)
     }
 
     error = esp_wifi_set_storage(WIFI_STORAGE_RAM);
-    if (error != ESP_OK) {
-        return init_failed(error);
-    }
-
-    s_sta_netif = esp_netif_create_default_wifi_sta();
-    s_ap_netif = esp_netif_create_default_wifi_ap();
-    if (s_sta_netif == NULL || s_ap_netif == NULL) {
-        return init_failed(ESP_ERR_NO_MEM);
-    }
-
-    error = esp_netif_set_hostname(s_sta_netif, WIFI_CONFIG_HOSTNAME);
     if (error != ESP_OK) {
         return init_failed(error);
     }
@@ -615,14 +804,46 @@ esp_err_t wifi_manager_init(void)
         return init_failed(error);
     }
 
-    error = esp_wifi_set_mode(WIFI_MODE_APSTA);
+    wifi_mode_t radio_mode = WIFI_MODE_APSTA;
+#if CONFIG_WIFI_MANAGER_MODE_AP_ONLY
+    radio_mode = WIFI_MODE_AP;
+#elif CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+    radio_mode = WIFI_MODE_STA;
+#endif
+    error = esp_wifi_set_mode(radio_mode);
     if (error != ESP_OK) {
         return init_failed(error);
     }
 
-    error = prepare_recovery_ap();
+#if WIFI_MANAGER_HAS_AP
+    /*
+     * Keep the recovery AP at HT20 in both AP-only and AP+STA modes.
+     * The ESP32-S3 defaults to HT40; 20 MHz is the more interoperable
+     * provisioning width and avoids making the AP depend on HT40 support
+     * in phones/tablets. STA remains enabled in AP+STA mode.
+     */
+    error = esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW20);
     if (error != ESP_OK) {
+        ESP_LOGE(TAG, "Could not set recovery AP bandwidth to HT20: %s",
+                 esp_err_to_name(error));
         return init_failed(error);
+    }
+    wifi_bandwidth_t ap_bandwidth = WIFI_BW20;
+    error = esp_wifi_get_bandwidth(WIFI_IF_AP, &ap_bandwidth);
+    if (error == ESP_OK) {
+        ESP_LOGI(TAG, "Recovery AP bandwidth: %s",
+                 ap_bandwidth == WIFI_BW20 ? "HT20" : "HT40");
+    } else {
+        ESP_LOGW(TAG, "Could not read recovery AP bandwidth: %s",
+                 esp_err_to_name(error));
+    }
+#endif
+
+    if (WIFI_MANAGER_HAS_AP) {
+        error = prepare_recovery_ap();
+        if (error != ESP_OK) {
+            return init_failed(error);
+        }
     }
 
     error = esp_wifi_start();
@@ -631,12 +852,30 @@ esp_err_t wifi_manager_init(void)
     }
 
     s_initialized = true;
-    status_set_ap_active(true);
+    status_set_ap_active(WIFI_MANAGER_HAS_AP != 0);
     status_set_state(WIFI_MANAGER_STATE_DISCONNECTED, ESP_OK, 0);
 
+#if CONFIG_WIFI_MANAGER_MODE_AP_ONLY
+    ESP_LOGW(TAG, "AP-only diagnostic mode: SSID=%s IP=%s; STA is disabled",
+             s_ap_ssid, WIFI_MANAGER_AP_IP);
+#elif CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+    ESP_LOGW(TAG, "STA-only diagnostic mode: AP is disabled; starting scan");
+    if (xTaskCreate(station_diagnostic_scan_task, "wifi_diag_scan",
+                    4096, NULL, 4, NULL) != pdPASS) {
+        ESP_LOGW(TAG, "Could not create STA diagnostic scan task");
+    }
+#else
     ESP_LOGW(TAG, "Recovery AP started: SSID %s IP %s",
              s_ap_ssid, WIFI_MANAGER_AP_IP);
+#endif
 
+#if CONFIG_WIFI_MANAGER_MODE_APSTA
+#if defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_SKIP_BOOT_STA_CONNECT) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_SKIP_BOOT_STA_CONNECT
+    ESP_LOGW(TAG,
+             "Diagnostic: skipping saved-network auto-connect at boot; "
+             "%u saved network(s) retained for manual connection",
+             (unsigned)s_saved_network_count);
+#else
     if (s_saved_network_count > 0U) {
         wifi_saved_credential_t first = {0};
         if (xSemaphoreTake(s_config_mutex, portMAX_DELAY) == pdTRUE) {
@@ -664,14 +903,33 @@ esp_err_t wifi_manager_init(void)
     } else {
         ESP_LOGI(TAG, "No saved network; recovery AP is ready for first-time setup");
     }
+#endif /* CONFIG_WIFI_MANAGER_DIAGNOSTIC_SKIP_BOOT_STA_CONNECT */
+#elif CONFIG_WIFI_MANAGER_MODE_AP_ONLY
+    ESP_LOGI(TAG, "AP-only diagnostic mode does not attempt station connections");
+#else
+    ESP_LOGI(TAG, "STA-only diagnostic mode skips saved-network auto-connect");
+#endif
 
-    ESP_LOGI(TAG, "Wi-Fi manager started (hostname=%s, timezone=%s)",
-             WIFI_CONFIG_HOSTNAME, CONFIG_WIFI_MANAGER_TIMEZONE);
+    ESP_LOGI(TAG, "Wi-Fi manager started (mode=%s, hostname=%s, timezone=%s)",
+#if CONFIG_WIFI_MANAGER_MODE_AP_ONLY
+             "AP-only",
+#elif CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+             "STA-only",
+#else
+             "AP+STA",
+#endif
+             WIFI_MANAGER_HAS_STA ? WIFI_CONFIG_HOSTNAME : "disabled",
+             CONFIG_WIFI_MANAGER_TIMEZONE);
     return ESP_OK;
 }
 
 esp_err_t wifi_manager_connect(const char *ssid, const char *password)
 {
+#if !WIFI_MANAGER_HAS_STA
+    (void)ssid;
+    (void)password;
+    return ESP_ERR_NOT_SUPPORTED;
+#else
     if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -747,6 +1005,7 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
     }
 
     return ESP_OK;
+#endif /* WIFI_MANAGER_HAS_STA */
 }
 
 esp_err_t wifi_manager_connect_saved(size_t index)
@@ -772,6 +1031,9 @@ esp_err_t wifi_manager_connect_saved(size_t index)
 
 esp_err_t wifi_manager_disconnect(void)
 {
+#if !WIFI_MANAGER_HAS_STA
+    return ESP_ERR_NOT_SUPPORTED;
+#else
     if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -819,6 +1081,7 @@ esp_err_t wifi_manager_disconnect(void)
     s_reconnect_attempts = 0U;
     ESP_LOGI(TAG, "Manual STA disconnect requested");
     return ESP_OK;
+#endif /* WIFI_MANAGER_HAS_STA */
 }
 
 esp_err_t wifi_manager_get_saved_networks(wifi_manager_saved_network_t *networks,

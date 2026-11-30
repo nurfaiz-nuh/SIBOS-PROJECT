@@ -41,11 +41,10 @@
 #define CONFIG_SAVED_NETWORK_ROW_PADDING_X      7
 #define CONFIG_SAVED_NETWORK_ROW_PADDING_Y      7
 #define CONFIG_SAVED_NETWORK_ROW_CONTROL_GAP    6
-#define CONFIG_SAVED_NETWORK_CONNECT_WIDTH      70
+#define CONFIG_SAVED_NETWORK_CONNECT_MIN_WIDTH  70
+#define CONFIG_SAVED_NETWORK_BUTTON_TEXT_PAD    12
 #define CONFIG_SAVED_NETWORK_REMOVE_WIDTH       25
 #define CONFIG_SAVED_NETWORK_REMOVE_X           (CONFIG_SAVED_NETWORK_ROW_WIDTH - CONFIG_SAVED_NETWORK_ROW_PADDING_X - CONFIG_SAVED_NETWORK_REMOVE_WIDTH)
-#define CONFIG_SAVED_NETWORK_CONNECT_X         (CONFIG_SAVED_NETWORK_REMOVE_X - CONFIG_SAVED_NETWORK_ROW_CONTROL_GAP - CONFIG_SAVED_NETWORK_CONNECT_WIDTH)
-#define CONFIG_SAVED_NETWORK_SSID_WIDTH        (CONFIG_SAVED_NETWORK_CONNECT_X - CONFIG_SAVED_NETWORK_ROW_PADDING_X - 4)
 #define CONFIG_SAVED_NETWORK_BUTTON_HEIGHT      (CONFIG_SAVED_NETWORK_ROW_HEIGHT - (2 * CONFIG_SAVED_NETWORK_ROW_PADDING_Y))
 #define CONFIG_SAVED_NETWORK_LIST_HEIGHT        147
 
@@ -965,8 +964,31 @@ static void config_saved_networks_refresh_rows(void)
         lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
         lv_obj_set_scrollable(row, false);
 
+        const bool network_is_connected =
+            connected && strcmp(networks[i].ssid, connected_ssid) == 0;
+        const char *connect_text =
+            network_is_connected ? "DISCONNECT" : "CONNECT";
+
+        /* Size the action button from its actual label so DISCONNECT gets
+         * more room than CONNECT without colliding with the remove button. */
+        lv_point_t connect_text_size = {0};
+        lv_text_get_size(&connect_text_size, connect_text,
+                         &lv_font_montserrat_10, 0, 0, LV_COORD_MAX,
+                         LV_TEXT_FLAG_NONE);
+        const int32_t measured_connect_width =
+            connect_text_size.x + CONFIG_SAVED_NETWORK_BUTTON_TEXT_PAD;
+        const int32_t connect_width =
+            measured_connect_width > CONFIG_SAVED_NETWORK_CONNECT_MIN_WIDTH
+                ? measured_connect_width
+                : CONFIG_SAVED_NETWORK_CONNECT_MIN_WIDTH;
+        const int32_t connect_x =
+            CONFIG_SAVED_NETWORK_REMOVE_X -
+            CONFIG_SAVED_NETWORK_ROW_CONTROL_GAP - connect_width;
+        const int32_t ssid_width =
+            connect_x - CONFIG_SAVED_NETWORK_ROW_PADDING_X - 4;
+
         lv_obj_t *ssid = lv_label_create(row);
-        lv_obj_set_width(ssid, CONFIG_SAVED_NETWORK_SSID_WIDTH);
+        lv_obj_set_width(ssid, ssid_width);
         lv_label_set_long_mode(ssid, LV_LABEL_LONG_MODE_DOTS);
         lv_label_set_text(ssid, networks[i].ssid);
         lv_obj_set_style_text_font(ssid, &lv_font_montserrat_10, LV_PART_MAIN);
@@ -974,15 +996,11 @@ static void config_saved_networks_refresh_rows(void)
         lv_obj_align(ssid, LV_ALIGN_LEFT_MID,
                      CONFIG_SAVED_NETWORK_ROW_PADDING_X, 0);
 
-        const bool network_is_connected =
-            connected && strcmp(networks[i].ssid, connected_ssid) == 0;
         lv_obj_t *connect = config_create_text_button(
-            row, CONFIG_SAVED_NETWORK_CONNECT_X,
-            CONFIG_SAVED_NETWORK_ROW_PADDING_Y,
-            CONFIG_SAVED_NETWORK_CONNECT_WIDTH,
-            CONFIG_SAVED_NETWORK_BUTTON_HEIGHT,
-            network_is_connected ? "DISCONNECT" : "CONNECT",
-            config_saved_network_connect_event_cb, (void *)(intptr_t)i);
+            row, connect_x, CONFIG_SAVED_NETWORK_ROW_PADDING_Y,
+            connect_width, CONFIG_SAVED_NETWORK_BUTTON_HEIGHT,
+            connect_text, config_saved_network_connect_event_cb,
+            (void *)(intptr_t)i);
         lv_obj_set_style_text_color(
             connect,
             lv_color_hex(network_is_connected ? UI_COLOR_RED : UI_COLOR_GREEN),
@@ -1044,7 +1062,7 @@ static void config_saved_networks_open_event_cb(lv_event_t *event)
     lv_obj_set_scrollbar_mode(s_saved_network_rows, LV_SCROLLBAR_MODE_AUTO);
 
     (void)config_create_text_button(dialog, 220, 190, 76, 25,
-                                    "CLOSE",
+                                    LV_SYMBOL_CLOSE " CLOSE",
                                     config_saved_network_close_event_cb, NULL);
     config_saved_networks_refresh_rows();
 }
@@ -1210,10 +1228,10 @@ static void config_network_time_open_event_cb(lv_event_t *event)
                  CONFIG_NETWORK_TIME_STATUS_Y_OFFSET);
 
     (void)config_create_text_button(dialog, 76, 138, 72, 25,
-                                    "CANCEL",
+                                    LV_SYMBOL_CLOSE " CANCEL",
                                     config_network_time_cancel_event_cb, NULL);
     s_network_time_save_button = config_create_text_button(
-        dialog, 156, 138, 72, 25, "SAVE",
+        dialog, 156, 138, 72, 25, LV_SYMBOL_OK " SAVE",
         config_network_time_save_event_cb, NULL);
     config_update_network_time_popup();
 }

@@ -1,4 +1,5 @@
 #include "core0_task.h"
+#include "core1_task.h"
 
 #include "device_data.h"
 #include "device_monitor.h"
@@ -7,11 +8,33 @@
 #include "wifi_manager.h"
 #include "web_server.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "core0_task";
+#define CORE1_STARTUP_DELAY_MS 2000U
+
+#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) || \
+    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) || \
+    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED)
+static void log_diagnostic_internal_heap(const char *stage)
+{
+    const uint32_t internal_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    const uint32_t psram_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    ESP_LOGI(TAG,
+             "DIAG HEAP %s: internal_free=%u internal_largest=%u internal_min=%u "
+             "psram_free=%u psram_largest=%u psram_min=%u",
+             stage,
+             (unsigned)heap_caps_get_free_size(internal_caps),
+             (unsigned)heap_caps_get_largest_free_block(internal_caps),
+             (unsigned)heap_caps_get_minimum_free_size(internal_caps),
+             (unsigned)heap_caps_get_free_size(psram_caps),
+             (unsigned)heap_caps_get_largest_free_block(psram_caps),
+             (unsigned)heap_caps_get_minimum_free_size(psram_caps));
+}
+#endif
 
 void core0_task(void *arg)
 {
@@ -26,7 +49,17 @@ void core0_task(void *arg)
     }
 
     /* Wi-Fi owns its own event task; initialize it on Core 0, not LVGL Core 1. */
+#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) || \
+    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) || \
+    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED)
+    log_diagnostic_internal_heap("before_wifi_manager");
+#endif
     err = wifi_manager_init();
+#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) || \
+    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) || \
+    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED)
+    log_diagnostic_internal_heap("after_wifi_manager");
+#endif
     if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
         ESP_LOGW(TAG, "Wi-Fi station is unavailable: %s", esp_err_to_name(err));
     }
@@ -36,6 +69,75 @@ void core0_task(void *arg)
     if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
         ESP_LOGW(TAG, "Web server did not initialize: %s", esp_err_to_name(err));
     }
+
+#if defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY
+    log_diagnostic_internal_heap("after_web_server");
+    ESP_LOGW(TAG, "Wi-Fi + production HTTP diagnostic active; UI, terminal, and sensor workloads are intentionally disabled");
+    while (true) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+#elif defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY
+    log_diagnostic_internal_heap("after_web_server");
+    ESP_LOGW(TAG, "Wi-Fi + production HTTP + LVGL/Core 1 diagnostic active; terminal and sensor workloads are intentionally disabled");
+    ESP_LOGI(TAG, "Waiting %u ms before starting the display/UI task",
+             (unsigned)CORE1_STARTUP_DELAY_MS);
+    vTaskDelay(pdMS_TO_TICKS(CORE1_STARTUP_DELAY_MS));
+    log_diagnostic_internal_heap("before_core1_start");
+    const BaseType_t core1_result =
+        xTaskCreatePinnedToCore(core1_task, "core1_task", 16384, NULL, 8, NULL, 1);
+    if (core1_result != pdPASS) {
+        ESP_LOGE(TAG, "Could not create diagnostic Core 1 task");
+    } else {
+        ESP_LOGI(TAG, "Diagnostic Core 1 task created; terminal and sensor workloads remain disabled");
+        log_diagnostic_internal_heap("after_core1_task_create");
+        for (unsigned sample = 0; sample < 45U; ++sample) {
+            log_diagnostic_internal_heap("periodic_after_core1");
+            vTaskDelay(pdMS_TO_TICKS(1000));
+        }
+        ESP_LOGI(TAG, "UI-only diagnostic heap sampling complete; continuing idle");
+    }
+    while (true) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+#elif defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED
+    log_diagnostic_internal_heap("after_web_server");
+    ESP_LOGW(TAG, "Waiting %u ms before starting Core 1 so AP+STA and HTTP can settle",
+             (unsigned)CORE1_STARTUP_DELAY_MS);
+    vTaskDelay(pdMS_TO_TICKS(CORE1_STARTUP_DELAY_MS));
+    log_diagnostic_internal_heap("before_core1_start");
+    const BaseType_t core1_result =
+        xTaskCreatePinnedToCore(core1_task, "core1_task", 16384, NULL, 8, NULL, 1);
+    if (core1_result != pdPASS) {
+        ESP_LOGE(TAG, "Could not create diagnostic Core 1 task");
+    } else {
+        ESP_LOGI(TAG, "Diagnostic Core 1 task created after Wi-Fi + HTTP startup");
+    }
+    for (unsigned sample = 0; sample < 45U; ++sample) {
+        log_diagnostic_internal_heap("periodic_after_core1");
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    ESP_LOGI(TAG, "Timed diagnostic heap sampling complete; continuing idle");
+    while (true) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+#else
+    /*
+     * Production startup order: bring up AP+STA and the HTTP service first,
+     * then give the network stack time to settle before initializing the
+     * display/LVGL workload on Core 1.
+     */
+    ESP_LOGI(TAG, "Waiting %u ms before starting the display/UI task",
+             (unsigned)CORE1_STARTUP_DELAY_MS);
+    vTaskDelay(pdMS_TO_TICKS(CORE1_STARTUP_DELAY_MS));
+
+    const BaseType_t core1_result =
+        xTaskCreatePinnedToCore(core1_task, "core1_task", 16384, NULL, 8, NULL, 1);
+    if (core1_result != pdPASS) {
+        ESP_LOGE(TAG, "Could not create Core 1 display/UI task");
+    } else {
+        ESP_LOGI(TAG, "Core 1 display/UI task created after Wi-Fi + HTTP startup");
+    }
+#endif
 
 #if defined(CONFIG_TERMINAL_COMMAND_ENABLE) && CONFIG_TERMINAL_COMMAND_ENABLE
     err = terminal_command_start();

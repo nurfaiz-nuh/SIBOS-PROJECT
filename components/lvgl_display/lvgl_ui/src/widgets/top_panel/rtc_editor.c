@@ -1043,9 +1043,9 @@ static void rtc_editor_open_date_popup_event_cb(lv_event_t *event)
     lv_obj_set_pos(s_modal_status_label, 10, 194);
     rtc_editor_date_update_selected_label();
 
-    rtc_editor_create_action_button(dialog, 148, 194, 62, "CANCEL",
+    rtc_editor_create_action_button(dialog, 148, 194, 67, LV_SYMBOL_CLOSE " CANCEL",
                                      rtc_editor_modal_cancel_event_cb);
-    rtc_editor_create_action_button(dialog, 220, 194, 72, "SAVE",
+    rtc_editor_create_action_button(dialog, 225, 194, 67, LV_SYMBOL_OK " SAVE",
                                      rtc_editor_date_save_event_cb);
 }
 
@@ -1128,9 +1128,9 @@ static void rtc_editor_open_time_popup_event_cb(lv_event_t *event)
     lv_obj_set_style_text_align(s_modal_status_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_pos(s_modal_status_label, 10, 168);
 
-    rtc_editor_create_action_button(dialog, 148, 188, 62, "CANCEL",
+    rtc_editor_create_action_button(dialog, 148, 188, 67, LV_SYMBOL_CLOSE " CANCEL",
                                      rtc_editor_modal_cancel_event_cb);
-    rtc_editor_create_action_button(dialog, 220, 188, 72, "SAVE",
+    rtc_editor_create_action_button(dialog, 225, 188, 67, LV_SYMBOL_OK " SAVE",
                                      rtc_editor_time_save_event_cb);
 }
 

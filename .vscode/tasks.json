@@ -13,7 +13,7 @@
       "command": "bash",
       "args": [
         "-c",
-        ". $HOME/.espressif/v6.1/esp-idf/export.sh && echo 'ESP-IDF environment loaded successfully!'"
+        ". '/home/profe_yotta/.espressif/tools/python/v6.1/venv/bin/python3' '/home/profe_yotta/.espressif/v6.1/esp-idf/tools/activate.py' && echo 'ESP-IDF environment loaded successfully!'"
       ],
       "presentation": {
         "reveal": "always",

@@ -28,6 +28,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 
 #ifndef CONFIG_WEB_SERVER_PORT
 #define CONFIG_WEB_SERVER_PORT 80
@@ -878,6 +879,8 @@ static esp_err_t http_server_start(void)
     config.stack_size = 6144;
     config.max_uri_handlers = 12;
     config.lru_purge_enable = true;
+    /* Preserve scarce internal RAM for Wi-Fi/PHY while HTTPD runs. */
+    config.task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 
     httpd_handle_t server = NULL;
     esp_err_t error = httpd_start(&server, &config);
@@ -1080,7 +1083,7 @@ static void wifi_event_notify_handler(void *arg,
     }
 }
 
-esp_err_t web_server_init(void)
+static esp_err_t web_server_prepare(void)
 {
     if (s_initialized) {
         return ESP_OK;
@@ -1135,9 +1138,27 @@ esp_err_t web_server_init(void)
     s_requested = true;
     portEXIT_CRITICAL(&s_status_lock);
 
-    error = xTaskCreate(web_server_service_task, "web_server",
-                        WEB_SERVER_TASK_STACK_SIZE, NULL,
-                        WEB_SERVER_TASK_PRIORITY, &s_service_task) == pdPASS
+    return ESP_OK;
+}
+
+esp_err_t web_server_init(void)
+{
+    if (s_initialized) {
+        return ESP_OK;
+    }
+
+    esp_err_t error = web_server_prepare();
+    if (error != ESP_OK) {
+        return error;
+    }
+
+    /* Keep the supervisor stack out of scarce internal RAM while HTTPD and
+     * the Wi-Fi driver are active. Its TCB remains in internal RAM. */
+    error = xTaskCreatePinnedToCoreWithCaps(
+                web_server_service_task, "web_server",
+                WEB_SERVER_TASK_STACK_SIZE, NULL,
+                WEB_SERVER_TASK_PRIORITY, &s_service_task,
+                tskNO_AFFINITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS
                 ? ESP_OK : ESP_ERR_NO_MEM;
     if (error != ESP_OK) {
         vSemaphoreDelete(s_output_mutex);

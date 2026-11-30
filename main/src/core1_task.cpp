@@ -7,6 +7,7 @@
 #include "graphics_tests.h"
 #include "lvgl_port.hpp"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -19,6 +20,24 @@
 #include "color_test.h"
 
 static const char *TAG = "core1_task";
+
+
+#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
+    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
+static void log_core1_diagnostic_heap(const char *stage)
+{
+    const uint32_t internal_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    const uint32_t psram_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    ESP_LOGI(TAG,
+             "DIAG CORE1 HEAP %s: internal_free=%u internal_largest=%u "
+             "psram_free=%u psram_largest=%u",
+             stage,
+             (unsigned)heap_caps_get_free_size(internal_caps),
+             (unsigned)heap_caps_get_largest_free_block(internal_caps),
+             (unsigned)heap_caps_get_free_size(psram_caps),
+             (unsigned)heap_caps_get_largest_free_block(psram_caps));
+}
+#endif
 
 // ============================================================
 // Display configuration
@@ -44,8 +63,16 @@ void core1_task(void *arg)
 {
     (void)arg;
     ESP_LOGI(TAG, "Core 1 task started");
+#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
+    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
+    log_core1_diagnostic_heap("before_lcd_init");
+#endif
 
     lcd_init();
+#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
+    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
+    log_core1_diagnostic_heap("after_lcd_init");
+#endif
     lv_init();
     lv_tick_set_cb(lvgl_tick_cb);
 
@@ -70,6 +97,11 @@ void core1_task(void *arg)
         }
     }
 
+#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
+    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
+    log_core1_diagnostic_heap("after_display_port_init");
+#endif
+
 #if defined(CONFIG_GRAPHICS_TESTS_AUTO_START) && CONFIG_GRAPHICS_TESTS_AUTO_START
     esp_err_t test_err = graphics_tests_start(display);
     if (test_err != ESP_OK) {
@@ -82,6 +114,10 @@ void core1_task(void *arg)
     lvgl_master_create();
     // color_test_start(display);
     ESP_LOGI(TAG, "Application UI started");
+#endif
+#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
+    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
+    log_core1_diagnostic_heap("after_app_ui_start");
 #endif
 
     /*

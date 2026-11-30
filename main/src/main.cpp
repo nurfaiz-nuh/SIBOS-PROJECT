@@ -2,6 +2,7 @@
 #include "core1_task.h"
 
 #include "esp_log.h"
+#include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -11,6 +12,21 @@ extern "C" void app_main(void)
 {
     ESP_LOGI(TAG, "Starting lvgl_wifi");
 
+#if defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY
+    ESP_LOGW(TAG, "Starting diagnostic: Core 0 Wi-Fi manager + HTTP server only");
     xTaskCreatePinnedToCore(core0_task, "core0_task", 4096, NULL, 5, NULL, 0);
-    xTaskCreatePinnedToCore(core1_task, "core1_task", 16384, NULL, 8, NULL, 1);
+#elif defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY
+    ESP_LOGW(TAG, "Starting diagnostic: production Wi-Fi + HTTP; Core 1 UI starts after network initialization");
+    /* core0_task creates Core 1 after Wi-Fi/HTTP startup and the settling delay. */
+    xTaskCreatePinnedToCore(core0_task, "core0_task", 4096, NULL, 5, NULL, 0);
+#elif defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED
+    ESP_LOGW(TAG, "Starting diagnostic: production Wi-Fi + HTTP first; LVGL/Core 1 starts afterward");
+    xTaskCreatePinnedToCore(core0_task, "core0_task", 4096, NULL, 5, NULL, 0);
+#else
+    /*
+     * Core 0 initializes Wi-Fi and HTTP before creating the display task.
+     * This keeps radio/network startup from overlapping LVGL/display startup.
+     */
+    xTaskCreatePinnedToCore(core0_task, "core0_task", 4096, NULL, 5, NULL, 0);
+#endif
 }

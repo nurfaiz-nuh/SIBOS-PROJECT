@@ -9,6 +9,67 @@ menu "Wi-Fi manager"
             networks and SNTP network-time support. This is disabled for
             virtual/QEMU display presets.
 
+    choice WIFI_MANAGER_RADIO_MODE
+        prompt "Wi-Fi radio mode"
+        depends on WIFI_MANAGER_ENABLE
+        default WIFI_MANAGER_MODE_APSTA
+        help
+            Select AP+STA for normal operation, or isolate one radio role
+            while diagnosing connection and authentication problems.
+
+        config WIFI_MANAGER_MODE_APSTA
+            bool "AP + STA (normal operation)"
+
+        config WIFI_MANAGER_MODE_AP_ONLY
+            bool "AP only (diagnostic)"
+
+        config WIFI_MANAGER_MODE_STA_ONLY
+            bool "STA only (diagnostic)"
+    endchoice
+
+    config WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY
+        bool "Diagnostic: production Wi-Fi manager + HTTP server only"
+        depends on WIFI_MANAGER_ENABLE && (WIFI_MANAGER_MODE_APSTA || WIFI_MANAGER_MODE_AP_ONLY)
+        default n
+        help
+            Start Core 0 only, initialize the production Wi-Fi manager and
+            production HTTP server, then idle. Do not start LVGL/Core 1,
+            terminal commands, terminal tests, or the sensor monitor.
+            Intended to isolate AP association from application workload in
+            AP-only or AP+STA mode.
+
+    config WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY
+        bool "Diagnostic: production Wi-Fi + HTTP + LVGL/Core 1 only"
+        depends on WIFI_MANAGER_ENABLE && (WIFI_MANAGER_MODE_APSTA || WIFI_MANAGER_MODE_AP_ONLY) && !WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY
+        default n
+        help
+            Start the production Wi-Fi manager and HTTP server on Core 0,
+            together with the normal LVGL/display task on Core 1. Skip
+            terminal commands, terminal tests, and the sensor monitor.
+            Intended to determine whether the display/UI workload affects
+            AP+STA association.
+
+    config WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED
+        bool "Diagnostic: start Wi-Fi + HTTP before LVGL/Core 1"
+        depends on WIFI_MANAGER_ENABLE && WIFI_MANAGER_MODE_APSTA && !WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY && !WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY
+        default n
+        help
+            Start the production Wi-Fi manager and HTTP server first, wait
+            briefly, then start the normal LVGL/display task on Core 1.
+            Keep terminal commands, terminal tests, and sensor monitoring
+            disabled. Log internal and PSRAM heap through display startup
+            and during the subsequent AP association test.
+
+    config WIFI_MANAGER_DIAGNOSTIC_SKIP_BOOT_STA_CONNECT
+        bool "Diagnostic: skip saved STA auto-connect at boot"
+        depends on WIFI_MANAGER_ENABLE && WIFI_MANAGER_MODE_APSTA
+        default n
+        help
+            Preserve saved network credentials but leave the STA disconnected
+            during boot. Manual connection from the application remains
+            available. Use this to isolate AP authentication from boot-time
+            station connection attempts.
+
     config WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS
         bool "Show sample saved networks in virtual/QEMU builds"
         depends on DISPLAY_PORT_BACKEND_QEMU && !WIFI_MANAGER_ENABLE

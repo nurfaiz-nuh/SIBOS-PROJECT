@@ -1,5 +1,6 @@
 set(master
     lvgl_master.c
+    lvgl_mem_psram_allocator.c
 )
 
 set(screens
@@ -34,5 +35,12 @@ list(TRANSFORM widgets PREPEND "src/widgets/")
 idf_component_register(
     SRCS ${master} ${screens} ${widgets}
     INCLUDE_DIRS "include"
-    REQUIRES lvgl sensors wifi_manager web_server
+    REQUIRES lvgl sensors wifi_manager web_server heap esp_hw_support
 )
+
+# LVGL and lvgl_ui are mutually dependent static libraries. Force extraction
+# of the custom allocator object when this allocator mode is selected, even
+# when LVGL's archive is scanned before lvgl_ui's archive.
+if(CONFIG_LV_USE_CUSTOM_MALLOC)
+    target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,-u,lv_mem_init")
+endif()

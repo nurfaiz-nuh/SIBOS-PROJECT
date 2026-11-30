@@ -31,7 +31,10 @@ The UI can preview the synchronized local time and save it into the DS3231. The 
 
 ## Configuration
 
-- `CONFIG_WIFI_MANAGER_ENABLE` enables Wi-Fi STA + recovery AP, saved networks and SNTP. It defaults on for the physical LGFX display backend and off for virtual/QEMU presets.
+- `CONFIG_WIFI_MANAGER_ENABLE` enables the real Wi-Fi radio manager, saved networks and SNTP. It defaults on for the physical LGFX display backend and off for virtual/QEMU presets.
+- `CONFIG_WIFI_MANAGER_MODE_APSTA` is the normal AP+STA mode and remains the default.
+- `CONFIG_WIFI_MANAGER_MODE_AP_ONLY` runs only the recovery Soft-AP for isolated AP association/DHCP testing. STA connection APIs return `ESP_ERR_NOT_SUPPORTED`.
+- `CONFIG_WIFI_MANAGER_MODE_STA_ONLY` runs only the STA interface, skips saved-network auto-connect, and performs a startup scan. The scan logs SSID, channel, RSSI and readable authentication mode; manual connections remain available through the device UI.
 - WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS supplies removable sample SSIDs in the virtual Saved Networks dialog. It defaults on only for QEMU builds where the real Wi-Fi manager is disabled.
 - `CONFIG_WIFI_MANAGER_AP_SSID` sets the recovery AP SSID.
 - `CONFIG_WIFI_MANAGER_AP_PASSWORD` optionally sets a fixed AP password; leave it empty to generate and persist a random password.
@@ -40,7 +43,7 @@ The UI can preview the synchronized local time and save it into the DS3231. The 
 
 ## Public API
 
-- `wifi_manager_init()`: initialize STA + recovery AP, load NVS settings and try the most recently connected network.
+- `wifi_manager_init()`: initialize the configured AP+STA, AP-only or STA-only radio mode; load NVS settings and auto-connect only in normal AP+STA mode.
 - `wifi_manager_connect(ssid, password)`: attempt STA connection and save credentials after DHCP succeeds.
 - `wifi_manager_disconnect()`: disconnect STA without removing its saved credentials and restore the recovery AP.
 - `wifi_manager_get_saved_networks()`, `wifi_manager_connect_saved()`, `wifi_manager_remove_saved_network()`: manage the saved-network list.
