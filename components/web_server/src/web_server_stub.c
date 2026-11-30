@@ -35,6 +35,23 @@ esp_err_t web_server_get_status(web_server_status_t *status)
     return ESP_OK;
 }
 
+esp_err_t web_server_get_clients(web_server_client_t *clients, size_t capacity,
+                                 size_t *count)
+{
+    (void)clients;
+    (void)capacity;
+    if (count == NULL) return ESP_ERR_INVALID_ARG;
+    *count = 0U;
+    return ESP_OK;
+}
+
+esp_err_t web_server_get_auth_status(bool *configured)
+{
+    if (configured == NULL) return ESP_ERR_INVALID_ARG;
+    *configured = false;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
 esp_err_t web_server_set_output(bool enabled)
 {
     (void)enabled;

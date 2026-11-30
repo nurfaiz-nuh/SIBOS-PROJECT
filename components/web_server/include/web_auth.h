@@ -14,6 +14,7 @@ esp_err_t web_auth_init(void);
 bool web_auth_is_configured(void);
 bool web_auth_request_authenticated(httpd_req_t *request);
 const char *web_auth_request_username(httpd_req_t *request);
+const char *web_auth_peek_username(httpd_req_t *request);
 
 esp_err_t web_auth_status_handler(httpd_req_t *request);
 esp_err_t web_auth_setup_handler(httpd_req_t *request);

@@ -1,29 +1,52 @@
 # wifi_manager
 
-Active ESP-IDF component for the device's raw Wi-Fi station lifecycle.
+ESP-IDF Wi-Fi lifecycle manager for STA connectivity, persistent networks, recovery Soft-AP and SNTP time.
 
-## Current scope
+## Lifecycle
 
-- Initializes NVS, ESP-NETIF, the default event loop and the ESP-IDF Wi-Fi driver.
-- Creates only the default station network interface and explicitly selects `WIFI_MODE_STA`.
-- Starts disconnected at boot. A connection is attempted only when the top-panel form submits an SSID and password.
-- Reports association, DHCP/IP acquisition, connected and failure states through a thread-safe status snapshot.
-- Keeps credentials in Wi-Fi driver RAM (`WIFI_STORAGE_RAM`); credentials are not persisted across reboot.
-- Does not create a Soft-AP, automatically reconnect, or fall back to AP mode.
+- Initializes NVS, ESP-NETIF, the default event loop and the Wi-Fi driver.
+- Starts in AP+STA mode with a WPA2-protected recovery AP, including on first boot.
+- If a saved station network exists, it is attempted automatically while the recovery AP remains available.
+- Once STA receives a DHCP address, the recovery AP is stopped and the manager switches to STA-only mode.
+- If the station later disconnects, the recovery AP is brought back immediately and the manager attempts up to three automatic STA reconnects.
+- If no network is saved or the connection fails, the recovery AP remains available so the user can enter another network from the device UI.
+
+The default recovery AP SSID is `Yotta-Setup`. By default, a random password is generated on first initialization and stored in the Wi-Fi manager NVS namespace. The password is shown on the device's Wi-Fi configuration page, but is not printed in the serial log. The AP uses `192.168.4.1`.
+
+When the HTTP server component is enabled, its dashboard is reachable through the recovery AP at `http://192.168.4.1/` while the AP is active.
+
+## Saved networks
+
+Up to five networks are stored in the dedicated `wifi_mgr` NVS namespace. Entries are ordered from most-recently connected to least-recently connected. Credentials are persisted only after the station obtains an IP address. The top-panel Saved Networks dialog can connect to or forget an entry.
+
+The virtual/QEMU preset keeps the Wi-Fi radio disabled but supplies four in-memory simulated access points to the Saved Networks dialog. Each sample SSID begins with the prefix Exist_; its password is the remainder of the SSID after that prefix. For example, Exist_Demo_Home_2.4G accepts Demo_Home_2.4G. A manually entered connection succeeds only when the SSID starts with Exist_ and the password matches that suffix exactly. Successful connections are added to the Saved Networks list (most recent first), where they can be connected again or removed. Unknown SSIDs and incorrect passwords produce distinct failure statuses. The sample list and simulated connection state reset when the simulator restarts; no real Wi-Fi radio or network traffic is involved.
+
+Wi-Fi credentials and the generated recovery-AP password are stored in NVS. They are not encrypted by this component itself; enable ESP-IDF NVS encryption / flash encryption in a production build to protect them at rest.
+
+## Network time
+
+After STA receives an IP address, the manager starts SNTP using `pool.ntp.org`. The POSIX timezone configured by `CONFIG_WIFI_MANAGER_TIMEZONE` is applied before converting synchronized epoch time to local wall-clock time. The default `WIB-7` is Western Indonesia Time (UTC+7).
+
+The UI can preview the synchronized local time and save it into the DS3231. The preference to use network time is stored in NVS. When enabled, subsequent SNTP syncs are also queued to the RTC; when disabled, manual RTC editing remains in control.
 
 ## Configuration
 
-- `CONFIG_WIFI_MANAGER_ENABLE` enables station support. It defaults on for the physical LGFX display backend and off for virtual/QEMU presets.
-- `include/wifi_config.h` is the single hostname configuration point: `WIFI_CONFIG_HOSTNAME`.
-- Top-panel SSID and password input is owned by `components/lvgl_ui/src/widgets/insert_wifi.c`; it submits credentials through the public manager API.
+- `CONFIG_WIFI_MANAGER_ENABLE` enables Wi-Fi STA + recovery AP, saved networks and SNTP. It defaults on for the physical LGFX display backend and off for virtual/QEMU presets.
+- WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS supplies removable sample SSIDs in the virtual Saved Networks dialog. It defaults on only for QEMU builds where the real Wi-Fi manager is disabled.
+- `CONFIG_WIFI_MANAGER_AP_SSID` sets the recovery AP SSID.
+- `CONFIG_WIFI_MANAGER_AP_PASSWORD` optionally sets a fixed AP password; leave it empty to generate and persist a random password.
+- `CONFIG_WIFI_MANAGER_TIMEZONE` sets the POSIX timezone used for local network time.
+- `include/wifi_config.h` remains the single hostname configuration point: `WIFI_CONFIG_HOSTNAME`.
 
 ## Public API
 
-- `wifi_manager_init()`: initialize and start STA mode without connecting.
-- `wifi_manager_connect(ssid, password)`: attempt one connection using in-memory credentials.
-- `wifi_manager_get_status(status)`: copy the latest thread-safe connection snapshot.
-- `wifi_manager_status_message(status)`: obtain a user-facing message for the snapshot.
+- `wifi_manager_init()`: initialize STA + recovery AP, load NVS settings and try the most recently connected network.
+- `wifi_manager_connect(ssid, password)`: attempt STA connection and save credentials after DHCP succeeds.
+- `wifi_manager_disconnect()`: disconnect STA without removing its saved credentials and restore the recovery AP.
+- `wifi_manager_get_saved_networks()`, `wifi_manager_connect_saved()`, `wifi_manager_remove_saved_network()`: manage the saved-network list.
+- `wifi_manager_get_ap_info()`: read recovery AP SSID/password/IP and active state.
+- `wifi_manager_get_network_time()`: read SNTP-synchronized local time and sync generation.
+- `wifi_manager_get_network_time_enabled()`, `wifi_manager_set_network_time_enabled()`: read/write the automatic RTC synchronization preference.
+- `wifi_manager_get_status()`: copy the latest thread-safe STA/AP connection snapshot.
 
-## Future direction
-
-STA/AP fallback and AP-mode lifecycle can be added later without moving credentials or Wi-Fi event handling into LVGL. Keep ESP-IDF event callbacks free of LVGL operations; the top panel polls the status snapshot from LVGL's timer context.
+ESP-IDF event callbacks never access LVGL. The top panel polls manager state from the LVGL timer context and submits RTC updates through the existing device-monitor queue.

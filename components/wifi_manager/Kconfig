@@ -1,12 +1,48 @@
 menu "Wi-Fi manager"
 
     config WIFI_MANAGER_ENABLE
-        bool "Enable Wi-Fi station connectivity"
+        bool "Enable Wi-Fi station connectivity and recovery AP"
         default y if DISPLAY_PORT_BACKEND_LGFX
         default n
         help
-            Initialize the ESP32-S3 Wi-Fi station interface and allow the
-            top-panel form to connect to an access point. This is disabled
-            for virtual/QEMU display presets. Soft-AP mode is not enabled.
+            Enable Wi-Fi STA, a first-boot/recovery Soft-AP, saved station
+            networks and SNTP network-time support. This is disabled for
+            virtual/QEMU display presets.
+
+    config WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS
+        bool "Show sample saved networks in virtual/QEMU builds"
+        depends on DISPLAY_PORT_BACKEND_QEMU && !WIFI_MANAGER_ENABLE
+        default y
+        help
+            Populate the Saved Networks dialog with in-memory sample SSIDs when
+            running the virtual/QEMU display preset. The Connect action remains
+            unavailable because the virtual preset has no Wi-Fi radio.
+
+    config WIFI_MANAGER_AP_SSID
+        string "Recovery AP SSID"
+        depends on WIFI_MANAGER_ENABLE
+        default "SIBOS AP"
+        help
+            SSID advertised by the local recovery/provisioning access point.
+            Keep this within the Wi-Fi 32-byte SSID limit.
+
+    config WIFI_MANAGER_AP_PASSWORD
+        string "Recovery AP password (empty = generate and save one)"
+        depends on WIFI_MANAGER_ENABLE
+        default "sistem_boiler_surya-access_point"
+        help
+            Optional fixed WPA2 password for the recovery AP. Leave empty
+            to generate a device-specific random password and store it in
+            the Wi-Fi manager NVS namespace. Passwords must contain 8-64
+            characters.
+
+    config WIFI_MANAGER_TIMEZONE
+        string "Local timezone (POSIX TZ format)"
+        depends on WIFI_MANAGER_ENABLE
+        default "WIB-7"
+        help
+            POSIX timezone string used to display SNTP-derived network time.
+            The default WIB-7 represents Western Indonesia Time (UTC+7).
+            Examples: WITA-8 (UTC+8), WIT-9 (UTC+9), UTC0.
 
 endmenu

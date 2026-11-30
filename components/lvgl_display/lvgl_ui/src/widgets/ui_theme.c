@@ -1,0 +1,253 @@
+#include "widgets/ui_theme.h"
+
+#include "widgets/ui_components.h"
+#include "widgets/insert_wifi.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+
+static lv_display_t *s_display;
+static ui_theme_mode_t s_mode = UI_THEME_MODE_DARK;
+
+/*
+ * The first palette is the existing dark UI. The second palette is its
+ * light counterpart. Accent, warning, success and danger colors stay fixed.
+ */
+typedef enum {
+    THEME_COLOR_BACKGROUND = 0,
+    THEME_COLOR_PANEL,
+    THEME_COLOR_CARD,
+    THEME_COLOR_BORDER,
+    THEME_COLOR_TEXT,
+    THEME_COLOR_MUTED,
+    THEME_COLOR_GRID,
+    THEME_COLOR_WELCOME_BACKGROUND,
+    THEME_COLOR_WELCOME_GRADIENT,
+    THEME_COLOR_WELCOME_BORDER,
+    THEME_COLOR_WELCOME_EYEBROW,
+    THEME_COLOR_WELCOME_MUTED,
+    THEME_COLOR_SIDEBAR_TOGGLE,
+    THEME_COLOR_SIDEBAR_TOGGLE_GRADIENT,
+    THEME_COLOR_COUNT
+} theme_color_index_t;
+
+/*
+ * Keep gradients localized to the welcome banner and sidebar expander.
+ * Light mode uses the requested pastel green-to-cyan pair. Dark mode keeps
+ * the same hue progression but lowers luminance for a calmer, readable UI.
+ *
+ * IMPORTANT: Every color across both palettes must remain unique after
+ * RGB565 quantization. remap_palette_color() compares lv_color_t values,
+ * which are only 16 bits in this project; distinct RGB888 values can compare
+ * equal after quantization and cause an unrelated palette entry to be chosen.
+ */
+static const uint32_t s_dark_palette[THEME_COLOR_COUNT] = {
+    UI_COLOR_BACKGROUND, /* background */
+    UI_COLOR_PANEL,      /* panel */
+    UI_COLOR_CARD,       /* card */
+    UI_COLOR_BORDER,     /* border */
+    UI_COLOR_TEXT,       /* text (kept RGB565-distinct from light background) */
+    UI_COLOR_MUTED,      /* muted text */
+    UI_COLOR_GRID,       /* chart grid */
+    0x1A4B43, /* welcome gradient: green start */
+    0x1C5A66, /* welcome gradient: cyan end */
+    0x3E7F75, /* welcome border */
+    0xB6EAD5, /* welcome eyebrow text */
+    0xB6D2CC, /* welcome secondary text */
+    0x23574A, /* sidebar gradient: green start (RGB565-distinct) */
+    0x1F596A  /* sidebar gradient: cyan end */
+};
+
+static const uint32_t s_light_palette[THEME_COLOR_COUNT] = {
+    0xF4F7FB, /* background */
+    0xE8EEF5, /* panel */
+    0xFFFFFF, /* card */
+    0xC9D4E0, /* border */
+    0x172435, /* text */
+    0x64748B, /* muted text */
+    0xD5DEE8, /* chart grid */
+    0xC4EB8E, /* welcome gradient: green start */
+    0x5AC2CB, /* welcome gradient: cyan end */
+    0x31756C, /* welcome border */
+    0x205B4F, /* welcome eyebrow text */
+    0x164C50, /* welcome secondary text */
+    0x39794B, /* sidebar gradient: green start */
+    0x237E88  /* sidebar gradient: cyan end */
+};
+
+static lv_color_t theme_color_for(theme_color_index_t index)
+{
+    return lv_color_hex(s_mode == UI_THEME_MODE_DARK
+                            ? s_dark_palette[index]
+                            : s_light_palette[index]);
+}
+
+static void apply_default_lvgl_theme(void)
+{
+#if LV_USE_THEME_DEFAULT
+    if (s_display == NULL) {
+        return;
+    }
+
+    lv_theme_t *theme = lv_theme_default_init(
+        s_display,
+        lv_palette_main(LV_PALETTE_BLUE),
+        lv_palette_main(LV_PALETTE_RED),
+        s_mode == UI_THEME_MODE_DARK,
+        LV_FONT_DEFAULT);
+
+    if (theme != NULL && lv_display_get_theme(s_display) != theme) {
+        lv_display_set_theme(s_display, theme);
+    }
+#endif
+}
+
+static bool remap_palette_color(lv_color_t source, lv_color_t *target)
+{
+    for (size_t i = 0; i < THEME_COLOR_COUNT; ++i) {
+        const lv_color_t dark_color = lv_color_hex(s_dark_palette[i]);
+        const lv_color_t light_color = lv_color_hex(s_light_palette[i]);
+
+        if (lv_color_eq(source, dark_color) || lv_color_eq(source, light_color)) {
+            *target = theme_color_for((theme_color_index_t)i);
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void refresh_object_part(lv_obj_t *obj, lv_part_t part)
+{
+    lv_color_t mapped;
+
+    if (lv_obj_get_style_bg_opa(obj, part) > LV_OPA_MIN &&
+        remap_palette_color(lv_obj_get_style_bg_color(obj, part), &mapped)) {
+        lv_obj_set_style_bg_color(obj, mapped, part);
+    }
+
+    /* Gradient colors are palette-backed too, so mode changes update both stops. */
+    if (remap_palette_color(lv_obj_get_style_bg_grad_color(obj, part), &mapped)) {
+        lv_obj_set_style_bg_grad_color(obj, mapped, part);
+    }
+
+    if (remap_palette_color(lv_obj_get_style_text_color(obj, part), &mapped)) {
+        lv_obj_set_style_text_color(obj, mapped, part);
+    }
+
+    /* Recolor alpha-mask images (for example, the configuration pull tab)
+     * with the active palette just like object backgrounds and text. */
+    if (lv_obj_get_style_image_recolor_opa(obj, part) > LV_OPA_MIN &&
+        remap_palette_color(lv_obj_get_style_image_recolor(obj, part), &mapped)) {
+        lv_obj_set_style_image_recolor(obj, mapped, part);
+    }
+
+    if (lv_obj_get_style_border_width(obj, part) > 0 &&
+        remap_palette_color(lv_obj_get_style_border_color(obj, part), &mapped)) {
+        lv_obj_set_style_border_color(obj, mapped, part);
+    }
+
+    if (lv_obj_get_style_line_width(obj, part) > 0 &&
+        remap_palette_color(lv_obj_get_style_line_color(obj, part), &mapped)) {
+        lv_obj_set_style_line_color(obj, mapped, part);
+    }
+}
+
+static void refresh_object_tree(lv_obj_t *obj)
+{
+    if (obj == NULL) {
+        return;
+    }
+
+    /* Include pressed-state styles so the sidebar toggle stays themed while touched. */
+    refresh_object_part(obj, LV_PART_MAIN);
+    refresh_object_part(obj, LV_PART_MAIN | LV_STATE_PRESSED);
+    refresh_object_part(obj, LV_PART_ITEMS);
+    refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_PRESSED);
+    refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED);
+    refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED | LV_STATE_PRESSED);
+
+    const uint32_t child_count = lv_obj_get_child_count(obj);
+    for (uint32_t i = 0; i < child_count; ++i) {
+        refresh_object_tree(lv_obj_get_child(obj, (int32_t)i));
+    }
+}
+
+void ui_theme_init(lv_display_t *display)
+{
+    s_display = display;
+    s_mode = UI_THEME_MODE_DARK;
+    apply_default_lvgl_theme();
+}
+
+void ui_theme_set_mode(ui_theme_mode_t mode)
+{
+    if (mode != UI_THEME_MODE_LIGHT && mode != UI_THEME_MODE_DARK) {
+        return;
+    }
+
+    s_mode = mode;
+    apply_default_lvgl_theme();
+    ui_theme_refresh();
+}
+
+ui_theme_mode_t ui_theme_get_mode(void)
+{
+    return s_mode;
+}
+
+lv_color_t ui_theme_get_color(ui_theme_color_t color)
+{
+    if (color < UI_THEME_COLOR_BACKGROUND || color > UI_THEME_COLOR_GRID) {
+        return theme_color_for(THEME_COLOR_TEXT);
+    }
+
+    return theme_color_for((theme_color_index_t)color);
+}
+
+void ui_theme_apply_gradient(lv_obj_t *obj,
+                             ui_theme_gradient_t gradient,
+                             lv_style_selector_t selector)
+{
+    if (obj == NULL) {
+        return;
+    }
+
+    theme_color_index_t start_color;
+    theme_color_index_t end_color;
+
+    switch (gradient) {
+    case UI_THEME_GRADIENT_WELCOME:
+        start_color = THEME_COLOR_WELCOME_BACKGROUND;
+        end_color = THEME_COLOR_WELCOME_GRADIENT;
+        break;
+    case UI_THEME_GRADIENT_SIDEBAR_TOGGLE:
+        start_color = THEME_COLOR_SIDEBAR_TOGGLE;
+        end_color = THEME_COLOR_SIDEBAR_TOGGLE_GRADIENT;
+        break;
+    default:
+        return;
+    }
+
+    lv_obj_set_style_bg_color(obj, theme_color_for(start_color), selector);
+    lv_obj_set_style_bg_grad_color(obj, theme_color_for(end_color), selector);
+    lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_HOR, selector);
+    lv_obj_set_style_bg_main_stop(obj, 0, selector);
+    lv_obj_set_style_bg_grad_stop(obj, 255, selector);
+}
+
+void ui_theme_refresh(void)
+{
+    if (s_display == NULL) {
+        s_display = lv_display_get_default();
+    }
+    if (s_display == NULL) {
+        return;
+    }
+
+    refresh_object_tree(lv_display_get_screen_active(s_display));
+    refresh_object_tree(lv_display_get_layer_top(s_display));
+
+    /* Keep the Wi-Fi keyboard's high-contrast key palette after remapping. */
+    simple_ui_refresh_keyboard_theme();
+}

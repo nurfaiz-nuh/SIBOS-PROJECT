@@ -13,6 +13,7 @@
 #include "lvgl.h"
 #include "lvgl_master.h"
 #include "terminal_command.h"
+#include "web_server.h"
 #include "sdkconfig.h"
 
 #include "color_test.h"
@@ -89,6 +90,7 @@ void core1_task(void *arg)
      * latest-value reads from either core.
      */
     device_data_snapshot_t queued_snapshot = {};
+    int64_t last_client_refresh_us = 0;
     while (true) {
         bool received_snapshot = false;
         while (device_data_receive(&queued_snapshot, 0) == ESP_OK) {
@@ -97,6 +99,39 @@ void core1_task(void *arg)
 #if !defined(CONFIG_GRAPHICS_TESTS_AUTO_START) || !CONFIG_GRAPHICS_TESTS_AUTO_START
         if (received_snapshot) {
             lvgl_master_set_device_snapshot(&queued_snapshot);
+        }
+#endif
+
+#if !defined(CONFIG_GRAPHICS_TESTS_AUTO_START) || !CONFIG_GRAPHICS_TESTS_AUTO_START
+        const int64_t now_us = esp_timer_get_time();
+        if (lvgl_master_get_active_page() == LVGL_MASTER_PAGE_LOGGED_USERS &&
+            now_us - last_client_refresh_us >= 2000000LL) {
+            web_server_client_t tracked[WEB_SERVER_CLIENT_LIMIT] = {};
+            lvgl_master_user_entry_t visible[WEB_SERVER_CLIENT_LIMIT] = {};
+            size_t client_count = 0U;
+            bool account_configured = false;
+            const bool account_status_available =
+                web_server_get_auth_status(&account_configured) == ESP_OK;
+            lvgl_master_set_web_auth_status(account_status_available,
+                                            account_configured);
+
+            if (web_server_get_clients(tracked, WEB_SERVER_CLIENT_LIMIT,
+                                       &client_count) == ESP_OK) {
+                for (size_t i = 0; i < client_count; ++i) {
+                    visible[i].username = tracked[i].authenticated
+                        ? tracked[i].username : "Visitor";
+                    visible[i].role = tracked[i].authenticated
+                        ? "Authenticated" : "Unauthenticated";
+                    visible[i].ip_address = tracked[i].ip_address;
+                    visible[i].browser = tracked[i].browser;
+                    visible[i].last_seen_seconds = tracked[i].last_seen_seconds;
+                    visible[i].request_count = tracked[i].request_count;
+                    visible[i].authenticated = tracked[i].authenticated;
+                    visible[i].active = tracked[i].active;
+                }
+                lvgl_master_set_logged_users(visible, client_count);
+            }
+            last_client_refresh_us = now_us;
         }
 #endif
 

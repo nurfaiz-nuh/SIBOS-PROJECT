@@ -4,6 +4,7 @@
     status: null, apiAvailable: false, pending: false,
     telemetry: null, telemetryPending: false,
     filesPending: false, files: null, filesPath: "/",
+    clientsPending: false,
     activePage: "home", toastTimer: null,
     auth: { configured: false, authenticated: false, username: "", setupMode: false, busy: false },
     lastHistorySequence: null,
@@ -73,6 +74,7 @@
     document.title = pageMeta[name].title + " · Yotta Energy Monitor";
     closeSidebar();
     if (name === "files") refreshFiles();
+    if (name === "users") refreshClients();
     window.scrollTo({top:0,behavior:"smooth"});
     if (window.location.hash !== "#" + name) history.replaceState(null,"","#" + name);
   }
@@ -513,6 +515,70 @@
     }
   }
 
+  function renderClients(data) {
+    const list = $("#users-client-list");
+    const count = Number(data.count) || 0;
+    $("#users-client-count").textContent = count + (count === 1 ? " CLIENT" : " CLIENTS");
+    list.replaceChildren();
+
+    if (!Array.isArray(data.clients) || data.clients.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "client-empty";
+      empty.textContent = "No web clients observed yet. Open the dashboard from another device to see it here.";
+      list.append(empty);
+      return;
+    }
+
+    data.clients.forEach((client) => {
+      const row = document.createElement("article");
+      row.className = "client-row";
+      const identity = document.createElement("div");
+      identity.className = "client-identity";
+      const title = document.createElement("strong");
+      title.textContent = client.authenticated ? (client.username || "Administrator") : "Visitor";
+      const subtitle = document.createElement("span");
+      subtitle.textContent = String(client.ip || "Unknown IP") + " · " + String(client.browser || "Unknown browser");
+      identity.append(title, subtitle);
+
+      const details = document.createElement("div");
+      details.className = "client-details";
+      const stateTag = document.createElement("span");
+      stateTag.className = "client-state " + (client.authenticated ? "is-authenticated" : "is-visitor");
+      stateTag.textContent = client.authenticated ? "LOGGED IN" : "VISITOR";
+      const activity = document.createElement("span");
+      const age = Math.max(0, Number(client.last_seen_seconds) || 0);
+      activity.textContent = (client.active ? "Active" : "Inactive") + " · " +
+        (age < 60 ? age + "s ago" : Math.floor(age / 60) + "m ago") +
+        " · " + (Number(client.requests) || 0) + " requests";
+      details.append(stateTag, activity);
+      row.append(identity, details);
+      list.append(row);
+    });
+  }
+
+  async function refreshClients() {
+    if (!state.auth.authenticated || state.clientsPending) return;
+    state.clientsPending = true;
+    try {
+      const data = await requestJson("/api/clients");
+      renderClients(data);
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+      } else {
+        const list = $("#users-client-list");
+        if (list && !list.children.length) {
+          const message = document.createElement("div");
+          message.className = "client-empty";
+          message.textContent = "Client tracking is temporarily unavailable.";
+          list.append(message);
+        }
+      }
+    } finally {
+      state.clientsPending = false;
+    }
+  }
+
   async function refreshTelemetry() {
     if (!state.auth.authenticated || state.telemetryPending) return;
     state.telemetryPending = true;
@@ -730,6 +796,8 @@
     window.setInterval(refreshStatus,2500);
     window.setInterval(refreshTelemetry,2500);
     window.setInterval(() => { if (state.activePage === "files") refreshFiles(); },15000);
+    window.setInterval(() => { if (state.activePage === "users") refreshClients(); },3000);
+    window.setInterval(() => { if (!state.auth.authenticated) requestJson("/api/auth/status").catch(() => {}); },15000);
   }
 
   document.addEventListener("DOMContentLoaded",init,{once:true});

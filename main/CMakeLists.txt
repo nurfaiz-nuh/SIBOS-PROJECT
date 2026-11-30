@@ -17,6 +17,6 @@ idf_component_register(
         graphics
         terminal
         lvgl_ui
-        graphic_display_port
+        lvgl_graphics
         esp_timer
 )

@@ -8,6 +8,8 @@
 #include "esp_timer.h"
 #include "psa/crypto.h"
 #include "nvs.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #define WEB_AUTH_NVS_NAMESPACE       "yotta_auth"
 #define WEB_AUTH_CREDENTIAL_KEY     "credential"
@@ -41,17 +43,33 @@ typedef struct {
 static web_auth_credential_t s_credential;
 static char s_username[WEB_AUTH_USERNAME_MAX + 1U];
 static web_auth_session_t s_sessions[WEB_AUTH_SESSION_COUNT];
+/* ESP-IDF retains response-header value pointers until the response is sent. */
+static char s_session_cookie_header[160];
 static bool s_initialized;
 static bool s_configured;
 static uint32_t s_failed_logins;
 static int64_t s_lockout_until_us;
+
+/*
+ * PBKDF2-HMAC-SHA256, expressed as individual MAC operations so the HTTP
+ * server task can yield between bounded batches. The PSA one-shot PBKDF2
+ * derivation monopolizes the calling core for the entire 60k-round loop,
+ * starving IDLE0 and triggering the task watchdog on this ESP32-S3 build.
+ */
+#define WEB_AUTH_KDF_YIELD_INTERVAL 256U
 
 static bool password_hash(const char *password,
                           const uint8_t salt[WEB_AUTH_SALT_SIZE],
                           uint32_t iterations,
                           uint8_t output[WEB_AUTH_HASH_SIZE])
 {
-    if (password == NULL || iterations == 0U) {
+    if (password == NULL || salt == NULL || output == NULL ||
+        iterations == 0U) {
+        return false;
+    }
+
+    const size_t password_length = strlen(password);
+    if (password_length == 0U) {
         return false;
     }
 
@@ -60,31 +78,72 @@ static bool password_hash(const char *password,
         return false;
     }
 
-    psa_key_derivation_operation_t operation =
-        PSA_KEY_DERIVATION_OPERATION_INIT;
-    status = psa_key_derivation_setup(
-        &operation, PSA_ALG_PBKDF2_HMAC(PSA_ALG_SHA_256));
-    if (status == PSA_SUCCESS) {
-        status = psa_key_derivation_input_integer(
-            &operation, PSA_KEY_DERIVATION_INPUT_COST, iterations);
-    }
-    if (status == PSA_SUCCESS) {
-        status = psa_key_derivation_input_bytes(
-            &operation, PSA_KEY_DERIVATION_INPUT_SALT,
-            salt, WEB_AUTH_SALT_SIZE);
-    }
-    if (status == PSA_SUCCESS) {
-        status = psa_key_derivation_input_bytes(
-            &operation, PSA_KEY_DERIVATION_INPUT_PASSWORD,
-            (const uint8_t *)password, strlen(password));
-    }
-    if (status == PSA_SUCCESS) {
-        status = psa_key_derivation_output_bytes(
-            &operation, output, WEB_AUTH_HASH_SIZE);
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+    psa_set_key_bits(&attributes, password_length * 8U);
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_algorithm(&attributes, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+
+    mbedtls_svc_key_id_t password_key = 0;
+    status = psa_import_key(&attributes, (const uint8_t *)password,
+                            password_length, &password_key);
+    psa_reset_key_attributes(&attributes);
+    if (status != PSA_SUCCESS) {
+        return false;
     }
 
-    (void)psa_key_derivation_abort(&operation);
-    return status == PSA_SUCCESS;
+    uint8_t salt_block[WEB_AUTH_SALT_SIZE + 4U] = {0};
+    uint8_t u[WEB_AUTH_HASH_SIZE] = {0};
+    uint8_t next_u[WEB_AUTH_HASH_SIZE] = {0};
+    size_t mac_length = 0U;
+
+    memcpy(salt_block, salt, WEB_AUTH_SALT_SIZE);
+    /* PBKDF2 block index 1, encoded as a 32-bit big-endian integer. */
+    salt_block[WEB_AUTH_SALT_SIZE + 3U] = 1U;
+
+    status = psa_mac_compute(password_key, PSA_ALG_HMAC(PSA_ALG_SHA_256),
+                             salt_block, sizeof(salt_block),
+                             u, sizeof(u), &mac_length);
+    if (status == PSA_SUCCESS && mac_length == WEB_AUTH_HASH_SIZE) {
+        memcpy(output, u, sizeof(u));
+    } else if (status == PSA_SUCCESS) {
+        status = PSA_ERROR_GENERIC_ERROR;
+    }
+
+    for (uint32_t iteration = 1U;
+         status == PSA_SUCCESS && iteration < iterations;
+         ++iteration) {
+        mac_length = 0U;
+        status = psa_mac_compute(password_key, PSA_ALG_HMAC(PSA_ALG_SHA_256),
+                                 u, sizeof(u), next_u, sizeof(next_u),
+                                 &mac_length);
+        if (status != PSA_SUCCESS || mac_length != WEB_AUTH_HASH_SIZE) {
+            if (status == PSA_SUCCESS) {
+                status = PSA_ERROR_GENERIC_ERROR;
+            }
+            break;
+        }
+
+        memcpy(u, next_u, sizeof(u));
+        for (size_t index = 0; index < WEB_AUTH_HASH_SIZE; ++index) {
+            output[index] ^= u[index];
+        }
+
+        if ((iteration % WEB_AUTH_KDF_YIELD_INTERVAL) == 0U) {
+            /* One RTOS tick lets IDLE0 and other ready tasks run. */
+            vTaskDelay(1);
+        }
+    }
+
+    (void)psa_destroy_key(password_key);
+    memset(salt_block, 0, sizeof(salt_block));
+    memset(u, 0, sizeof(u));
+    memset(next_u, 0, sizeof(next_u));
+    if (status != PSA_SUCCESS) {
+        memset(output, 0, WEB_AUTH_HASH_SIZE);
+        return false;
+    }
+    return true;
 }
 
 static void set_session_cookie(httpd_req_t *request,
@@ -269,6 +328,33 @@ const char *web_auth_request_username(httpd_req_t *request)
     return session != NULL ? session->username : "";
 }
 
+/*
+ * Observe session identity without extending its expiry or adding response
+ * headers. Client tracking uses this so it cannot interfere with the handler's
+ * normal authentication check or response-cookie renewal.
+ */
+const char *web_auth_peek_username(httpd_req_t *request)
+{
+    uint8_t token[WEB_AUTH_SESSION_TOKEN_SIZE] = {0};
+    if (request == NULL || !token_from_cookie(request, token)) {
+        memset(token, 0, sizeof(token));
+        return "";
+    }
+
+    const int64_t now = esp_timer_get_time();
+    for (size_t index = 0; index < WEB_AUTH_SESSION_COUNT; ++index) {
+        const web_auth_session_t *session = &s_sessions[index];
+        if (session->active && session->expires_at_us > now &&
+            constant_time_equal(session->token, token, sizeof(token))) {
+            memset(token, 0, sizeof(token));
+            return session->username;
+        }
+    }
+
+    memset(token, 0, sizeof(token));
+    return "";
+}
+
 esp_err_t web_auth_require_session(httpd_req_t *request)
 {
     if (web_auth_request_authenticated(request)) {
@@ -344,17 +430,24 @@ static void set_session_cookie(httpd_req_t *request,
                                const uint8_t token[WEB_AUTH_SESSION_TOKEN_SIZE])
 {
     static const char digits[] = "0123456789abcdef";
-    char cookie[160];
+    /*
+     * httpd_resp_set_hdr() stores this pointer rather than copying the value.
+     * The HTTP server sends the response after this function returns, so a
+     * stack-local cookie buffer would be invalid/corrupted by then. ESP-IDF
+     * dispatches URI handlers serially on the HTTP server task, making this
+     * persistent buffer safe for the current single-server design.
+     */
     size_t offset = (size_t)snprintf(
-        cookie, sizeof(cookie),
+        s_session_cookie_header, sizeof(s_session_cookie_header),
         "yotta_session=");
     for (size_t index = 0; index < WEB_AUTH_SESSION_TOKEN_SIZE; ++index) {
-        cookie[offset++] = digits[token[index] >> 4];
-        cookie[offset++] = digits[token[index] & 0x0fU];
+        s_session_cookie_header[offset++] = digits[token[index] >> 4];
+        s_session_cookie_header[offset++] = digits[token[index] & 0x0fU];
     }
-    (void)snprintf(cookie + offset, sizeof(cookie) - offset,
+    (void)snprintf(s_session_cookie_header + offset,
+                   sizeof(s_session_cookie_header) - offset,
                    "; Path=/; Max-Age=28800; HttpOnly; SameSite=Strict");
-    (void)httpd_resp_set_hdr(request, "Set-Cookie", cookie);
+    (void)httpd_resp_set_hdr(request, "Set-Cookie", s_session_cookie_header);
 }
 
 static void clear_session_cookie(httpd_req_t *request)

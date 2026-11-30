@@ -1,8 +1,10 @@
 #ifndef WIFI_MANAGER_H
 #define WIFI_MANAGER_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 #include "esp_err.h"
 
@@ -10,9 +12,12 @@
 extern "C" {
 #endif
 
-#define WIFI_MANAGER_SSID_MAX_LEN     32
-#define WIFI_MANAGER_PASSWORD_MAX_LEN 64
-#define WIFI_MANAGER_IP_TEXT_LEN       16
+#define WIFI_MANAGER_SSID_MAX_LEN       32
+#define WIFI_MANAGER_PASSWORD_MAX_LEN   64
+#define WIFI_MANAGER_IP_TEXT_LEN        16
+#define WIFI_MANAGER_SAVED_NETWORK_LIMIT 5
+#define WIFI_MANAGER_AP_SSID_MAX_LEN    32
+#define WIFI_MANAGER_AP_PASSWORD_MAX_LEN 64
 
 typedef enum {
     WIFI_MANAGER_STATE_DISABLED = 0,
@@ -30,29 +35,54 @@ typedef struct {
     uint16_t disconnect_reason;
     char ssid[WIFI_MANAGER_SSID_MAX_LEN + 1];
     char ip_address[WIFI_MANAGER_IP_TEXT_LEN];
+    bool ap_active;
 } wifi_manager_status_t;
 
-/**
- * Initialize ESP-NETIF and the Wi-Fi driver in STA-only mode.
- *
- * The station is started but remains disconnected until credentials are
- * submitted through wifi_manager_connect(). No Soft-AP is created.
- */
+typedef struct {
+    char ssid[WIFI_MANAGER_SSID_MAX_LEN + 1];
+} wifi_manager_saved_network_t;
+
+typedef struct {
+    char ssid[WIFI_MANAGER_AP_SSID_MAX_LEN + 1];
+    char password[WIFI_MANAGER_AP_PASSWORD_MAX_LEN + 1];
+    char ip_address[WIFI_MANAGER_IP_TEXT_LEN];
+    bool active;
+} wifi_manager_ap_info_t;
+
+/** Initialize STA + recovery AP, load saved networks and start auto-connect. */
 esp_err_t wifi_manager_init(void);
 
-/**
- * Attempt one station connection using the supplied credentials.
- *
- * Credentials are kept in RAM by the Wi-Fi driver and are not persisted.
- * An empty password is permitted for open access points.
- */
+/** Attempt a station connection; credentials are saved after DHCP succeeds. */
 esp_err_t wifi_manager_connect(const char *ssid, const char *password);
 
-/** Read a thread-safe snapshot of the current station state. */
+/** Connect using the saved-network entry at the supplied zero-based index. */
+esp_err_t wifi_manager_connect_saved(size_t index);
+
+/** Disconnect the active STA connection without deleting saved credentials. */
+esp_err_t wifi_manager_disconnect(void);
+
+/** Copy saved SSID names in most-recently-connected order. */
+esp_err_t wifi_manager_get_saved_networks(wifi_manager_saved_network_t *networks,
+                                          size_t capacity, size_t *count);
+
+/** Forget a saved network by its current zero-based index. */
+esp_err_t wifi_manager_remove_saved_network(size_t index);
+
+/** Read recovery Soft-AP details; password is needed to join the fallback AP. */
+esp_err_t wifi_manager_get_ap_info(wifi_manager_ap_info_t *info);
+
+/** Read a thread-safe snapshot of the current STA/AP state. */
 esp_err_t wifi_manager_get_status(wifi_manager_status_t *status);
 
 /** Return a user-facing status string for a status snapshot. */
 const char *wifi_manager_status_message(const wifi_manager_status_t *status);
+
+/** Read the latest synchronized local network time and its sync generation. */
+esp_err_t wifi_manager_get_network_time(struct tm *out, uint32_t *generation);
+
+/** Read or persist the preference to keep the RTC synchronized from network time. */
+esp_err_t wifi_manager_get_network_time_enabled(bool *enabled);
+esp_err_t wifi_manager_set_network_time_enabled(bool enabled);
 
 #ifdef __cplusplus
 }

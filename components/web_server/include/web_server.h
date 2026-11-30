@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 #include "esp_err.h"
 
@@ -20,6 +21,21 @@ typedef enum {
     WEB_SERVER_STATE_ERROR,
 } web_server_state_t;
 
+#define WEB_SERVER_CLIENT_LIMIT 8U
+#define WEB_SERVER_CLIENT_IP_LEN 16U
+#define WEB_SERVER_CLIENT_BROWSER_LEN 32U
+#define WEB_SERVER_CLIENT_USERNAME_LEN 33U
+
+typedef struct {
+    char ip_address[WEB_SERVER_CLIENT_IP_LEN];
+    char browser[WEB_SERVER_CLIENT_BROWSER_LEN];
+    char username[WEB_SERVER_CLIENT_USERNAME_LEN];
+    uint32_t request_count;
+    uint32_t last_seen_seconds;
+    bool authenticated;
+    bool active;
+} web_server_client_t;
+
 typedef struct {
     web_server_state_t state;
     esp_err_t last_error;
@@ -32,12 +48,12 @@ typedef struct {
 /**
  * Initialize the local HTTP service and the BOARD_OPTO_AND_LED output.
  *
- * The service is enabled by default and automatically listens after the
- * Wi-Fi station receives an IPv4 address. The output is initialized OFF.
+ * The service is enabled by default and listens on the available STA address
+ * or recovery Soft-AP address (192.168.4.1). The output is initialized OFF.
  */
 esp_err_t web_server_init(void);
 
-/** Request that the HTTP service run whenever Wi-Fi STA has an IPv4 address. */
+/** Request that HTTP runs whenever the STA or recovery AP has an IPv4 address. */
 esp_err_t web_server_start(void);
 
 /** Stop the HTTP service and prevent automatic restart until web_server_start(). */
@@ -45,6 +61,13 @@ esp_err_t web_server_stop(void);
 
 /** Copy a thread-safe snapshot of the HTTP service and board output state. */
 esp_err_t web_server_get_status(web_server_status_t *status);
+
+/** Copy the bounded list of recently observed HTTP clients. */
+esp_err_t web_server_get_clients(web_server_client_t *clients, size_t capacity,
+                                 size_t *count);
+
+/** Read whether the persistent administrator account has been initialized. */
+esp_err_t web_server_get_auth_status(bool *configured);
 
 /** Set the active-high BOARD_OPTO_AND_LED output. */
 esp_err_t web_server_set_output(bool enabled);

@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include "lwip/inet.h"
+#include "lwip/sockets.h"
 #if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
 #include <dirent.h>
 #include <sys/stat.h>
@@ -50,6 +52,114 @@ static web_server_status_t s_status = {
     .port = CONFIG_WEB_SERVER_PORT,
     .gpio_num = BOARD_OPTO_AND_LED,
 };
+
+/* Bounded, RAM-only client observations. Entries expire after ten minutes. */
+#define WEB_CLIENT_RETENTION_SECONDS 600U
+#define WEB_CLIENT_ACTIVE_SECONDS    60U
+static web_server_client_t s_clients[WEB_SERVER_CLIENT_LIMIT];
+static portMUX_TYPE s_clients_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static const char *client_browser_name(const char *agent)
+{
+    if (strstr(agent, "Edg/") != NULL) return "Edge";
+    if (strstr(agent, "Firefox/") != NULL) return "Firefox";
+    if (strstr(agent, "Chrome/") != NULL) return "Chrome";
+    if (strstr(agent, "Safari/") != NULL) return "Safari";
+    if (strstr(agent, "curl/") != NULL) return "curl";
+    if (strstr(agent, "Mozilla/") != NULL) return "Browser";
+    return "Unknown";
+}
+
+static void track_http_client(httpd_req_t *request)
+{
+    if (request == NULL) return;
+
+    struct sockaddr_in peer = {0};
+    socklen_t peer_length = sizeof(peer);
+    if (getpeername(httpd_req_to_sockfd(request), (struct sockaddr *)&peer, &peer_length) != 0 ||
+        peer.sin_family != AF_INET) return;
+
+    char ip[WEB_SERVER_CLIENT_IP_LEN] = {0};
+    (void)inet_ntoa_r(peer.sin_addr, ip, sizeof(ip));
+
+    char agent[192] = {0};
+    (void)httpd_req_get_hdr_value_str(request, "User-Agent", agent, sizeof(agent));
+    const char *browser = client_browser_name(agent);
+    const char *username = web_auth_peek_username(request);
+    const bool authenticated = username != NULL && username[0] != '\0';
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000000LL);
+
+    portENTER_CRITICAL(&s_clients_lock);
+    web_server_client_t *slot = NULL;
+    for (size_t i = 0; i < WEB_SERVER_CLIENT_LIMIT; ++i) {
+        web_server_client_t *entry = &s_clients[i];
+        if (entry->ip_address[0] == '\0') {
+            if (slot == NULL) slot = entry;
+            continue;
+        }
+        const uint32_t age = now - entry->last_seen_seconds;
+        if (age > WEB_CLIENT_RETENTION_SECONDS) {
+            memset(entry, 0, sizeof(*entry));
+            if (slot == NULL) slot = entry;
+            continue;
+        }
+        if (strcmp(entry->ip_address, ip) == 0 &&
+            strcmp(entry->browser, browser) == 0) {
+            slot = entry;
+            break;
+        }
+        if (slot == NULL || entry->last_seen_seconds < slot->last_seen_seconds)
+            slot = entry;
+    }
+
+    if (slot != NULL) {
+        const bool same_client = strcmp(slot->ip_address, ip) == 0 &&
+                                 strcmp(slot->browser, browser) == 0;
+        if (!same_client) memset(slot, 0, sizeof(*slot));
+        (void)strlcpy(slot->ip_address, ip, sizeof(slot->ip_address));
+        (void)strlcpy(slot->browser, browser, sizeof(slot->browser));
+        if (authenticated) {
+            (void)strlcpy(slot->username, username, sizeof(slot->username));
+            slot->authenticated = true;
+        } else {
+            slot->username[0] = '\0';
+            slot->authenticated = false;
+        }
+        if (slot->request_count < UINT32_MAX) slot->request_count++;
+        slot->last_seen_seconds = now;
+        slot->active = true;
+    }
+    portEXIT_CRITICAL(&s_clients_lock);
+}
+
+esp_err_t web_server_get_clients(web_server_client_t *clients, size_t capacity,
+                                 size_t *count)
+{
+    if (count == NULL || (capacity > 0U && clients == NULL))
+        return ESP_ERR_INVALID_ARG;
+
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000000LL);
+    size_t copied = 0U;
+    portENTER_CRITICAL(&s_clients_lock);
+    for (size_t i = 0; i < WEB_SERVER_CLIENT_LIMIT; ++i) {
+        web_server_client_t *entry = &s_clients[i];
+        if (entry->ip_address[0] == '\0') continue;
+        const uint32_t age = now - entry->last_seen_seconds;
+        if (age > WEB_CLIENT_RETENTION_SECONDS) {
+            memset(entry, 0, sizeof(*entry));
+            continue;
+        }
+        if (copied < capacity) {
+            clients[copied] = *entry;
+            clients[copied].last_seen_seconds = age;
+            clients[copied].active = age <= WEB_CLIENT_ACTIVE_SECONDS;
+            copied++;
+        }
+    }
+    portEXIT_CRITICAL(&s_clients_lock);
+    *count = copied;
+    return ESP_OK;
+}
 
 /* Static browser assets embedded from the project-level website/ directory. */
 extern const uint8_t index_html_start[] asm("_binary_index_html_start");
@@ -101,6 +211,19 @@ esp_err_t web_server_get_status(web_server_status_t *status)
     portENTER_CRITICAL(&s_status_lock);
     *status = s_status;
     portEXIT_CRITICAL(&s_status_lock);
+    return ESP_OK;
+}
+
+esp_err_t web_server_get_auth_status(bool *configured)
+{
+    if (configured == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!s_initialized) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    *configured = web_auth_is_configured();
     return ESP_OK;
 }
 
@@ -160,18 +283,21 @@ static esp_err_t send_embedded_asset(httpd_req_t *request,
 
 static esp_err_t index_get_handler(httpd_req_t *request)
 {
+    track_http_client(request);
     return send_embedded_asset(request, index_html_start, index_html_end,
                                "text/html; charset=utf-8", "no-cache");
 }
 
 static esp_err_t stylesheet_get_handler(httpd_req_t *request)
 {
+    track_http_client(request);
     return send_embedded_asset(request, style_css_start, style_css_end,
                                "text/css; charset=utf-8", "no-cache");
 }
 
 static esp_err_t javascript_get_handler(httpd_req_t *request)
 {
+    track_http_client(request);
     return send_embedded_asset(request, app_js_start, app_js_end,
                                "application/javascript; charset=utf-8",
                                "no-cache");
@@ -292,6 +418,7 @@ static void json_format_u32(char *buffer, size_t size,
 
 static esp_err_t telemetry_get_handler(httpd_req_t *request)
 {
+    track_http_client(request);
     if (web_auth_require_session(request) != ESP_OK) {
         return ESP_OK;
     }
@@ -483,6 +610,7 @@ static bool sd_relative_path_is_safe(const char *path)
 
 static esp_err_t files_get_handler(httpd_req_t *request)
 {
+    track_http_client(request);
     if (web_auth_require_session(request) != ESP_OK) {
         return ESP_OK;
     }
@@ -632,6 +760,7 @@ static esp_err_t files_get_handler(httpd_req_t *request)
 
 static esp_err_t output_post_handler(httpd_req_t *request)
 {
+    track_http_client(request);
     if (web_auth_require_session(request) != ESP_OK) {
         return ESP_OK;
     }
@@ -660,6 +789,82 @@ static esp_err_t output_post_handler(httpd_req_t *request)
     }
 
     return status_get_handler(request);
+}
+
+static esp_err_t status_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    return status_get_handler(request);
+}
+
+static esp_err_t auth_status_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    return web_auth_status_handler(request);
+}
+
+static esp_err_t auth_setup_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    return web_auth_setup_handler(request);
+}
+
+static esp_err_t auth_login_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    return web_auth_login_handler(request);
+}
+
+static esp_err_t auth_logout_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    const esp_err_t result = web_auth_logout_handler(request);
+    track_http_client(request);
+    return result;
+}
+
+static esp_err_t clients_get_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    if (web_auth_require_session(request) != ESP_OK) return ESP_OK;
+
+    web_server_client_t clients[WEB_SERVER_CLIENT_LIMIT] = {0};
+    size_t count = 0U;
+    if (web_server_get_clients(clients, WEB_SERVER_CLIENT_LIMIT, &count) != ESP_OK)
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Could not read client list.");
+
+    char response[1800] = {0};
+    const char quote = '"';
+    size_t used = (size_t)snprintf(response, sizeof(response),
+        "{%ccount%c:%u,%cclients%c:[", quote, quote, (unsigned)count,
+        quote, quote);
+    for (size_t i = 0; i < count && used < sizeof(response); ++i) {
+        const web_server_client_t *client = &clients[i];
+        const int written = snprintf(
+            response + used, sizeof(response) - used,
+            "%s{%cip%c:%c%s%c,%cbrowser%c:%c%s%c,%cusername%c:%c%s%c,"
+            "%cauthenticated%c:%s,%cactive%c:%s,%crequests%c:%lu,"
+            "%clast_seen_seconds%c:%lu}",
+            i == 0U ? "" : ",",
+            quote, quote, quote, client->ip_address, quote,
+            quote, quote, quote, client->browser, quote,
+            quote, quote, quote, client->username, quote,
+            quote, quote, client->authenticated ? "true" : "false",
+            quote, quote, client->active ? "true" : "false",
+            quote, quote, (unsigned long)client->request_count,
+            quote, quote, (unsigned long)client->last_seen_seconds);
+        if (written < 0 || (size_t)written >= sizeof(response) - used) break;
+        used += (size_t)written;
+    }
+    if (used + 3U >= sizeof(response))
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Client list response exceeded its buffer.");
+    memcpy(response + used, "]}", 3U);
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+    return httpd_resp_sendstr(request, response);
 }
 
 static esp_err_t http_server_start(void)
@@ -703,31 +908,31 @@ static esp_err_t http_server_start(void)
     static const httpd_uri_t auth_status_uri = {
         .uri = "/api/auth/status",
         .method = HTTP_GET,
-        .handler = web_auth_status_handler,
+        .handler = auth_status_tracked_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t auth_setup_uri = {
         .uri = "/api/auth/setup",
         .method = HTTP_POST,
-        .handler = web_auth_setup_handler,
+        .handler = auth_setup_tracked_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t auth_login_uri = {
         .uri = "/api/auth/login",
         .method = HTTP_POST,
-        .handler = web_auth_login_handler,
+        .handler = auth_login_tracked_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t auth_logout_uri = {
         .uri = "/api/auth/logout",
         .method = HTTP_POST,
-        .handler = web_auth_logout_handler,
+        .handler = auth_logout_tracked_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t status_uri = {
         .uri = "/api/status",
         .method = HTTP_GET,
-        .handler = status_get_handler,
+        .handler = status_tracked_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t telemetry_uri = {
@@ -748,6 +953,12 @@ static esp_err_t http_server_start(void)
         .handler = output_post_handler,
         .user_ctx = NULL,
     };
+    static const httpd_uri_t clients_uri = {
+        .uri = "/api/clients",
+        .method = HTTP_GET,
+        .handler = clients_get_handler,
+        .user_ctx = NULL,
+    };
 
     error = httpd_register_uri_handler(server, &index_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &stylesheet_uri);
@@ -760,6 +971,7 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &output_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &clients_uri);
 
     if (error != ESP_OK) {
         (void)httpd_stop(server);
@@ -803,12 +1015,21 @@ static void web_server_service_task(void *arg)
         (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 
         wifi_manager_status_t wifi_status = {0};
+        wifi_manager_ap_info_t ap_info = {0};
         const esp_err_t wifi_error = wifi_manager_get_status(&wifi_status);
+        const esp_err_t ap_error = wifi_manager_get_ap_info(&ap_info);
         const bool requested = server_requested();
-        const bool wifi_connected =
+        const bool sta_has_ip =
             wifi_error == ESP_OK &&
             wifi_status.state == WIFI_MANAGER_STATE_CONNECTED &&
             wifi_status.ip_address[0] != '\0';
+        const bool recovery_ap_has_ip =
+            ap_error == ESP_OK && ap_info.active &&
+            ap_info.ip_address[0] != '\0';
+        const bool listener_has_ip = sta_has_ip || recovery_ap_has_ip;
+        const char *listener_ip = sta_has_ip
+            ? wifi_status.ip_address
+            : (recovery_ap_has_ip ? ap_info.ip_address : NULL);
 
         if (!requested) {
             const esp_err_t stop_error = http_server_stop();
@@ -818,7 +1039,7 @@ static void web_server_service_task(void *arg)
             continue;
         }
 
-        if (!wifi_connected) {
+        if (!listener_has_ip) {
             const esp_err_t stop_error = http_server_stop();
             const esp_err_t state_error =
                 (stop_error != ESP_OK) ? stop_error : wifi_error;
@@ -828,15 +1049,18 @@ static void web_server_service_task(void *arg)
             continue;
         }
 
+        const bool server_was_running = s_http_server != NULL;
         esp_err_t start_error = http_server_start();
         if (start_error == ESP_OK) {
-            status_set(WEB_SERVER_STATE_RUNNING, ESP_OK,
-                       wifi_status.ip_address);
+            status_set(WEB_SERVER_STATE_RUNNING, ESP_OK, listener_ip);
+            if (!server_was_running) {
+                ESP_LOGI(TAG, "Open the device UI at http://%s:%u",
+                         listener_ip, (unsigned)CONFIG_WEB_SERVER_PORT);
+            }
         } else {
             ESP_LOGE(TAG, "Could not start HTTP server: %s",
                      esp_err_to_name(start_error));
-            status_set(WEB_SERVER_STATE_ERROR, start_error,
-                       wifi_status.ip_address);
+            status_set(WEB_SERVER_STATE_ERROR, start_error, listener_ip);
         }
     }
 }
@@ -950,7 +1174,7 @@ esp_err_t web_server_init(void)
 
     s_initialized = true;
     xTaskNotifyGive(s_service_task);
-    ESP_LOGI(TAG, "Web server initialized; waiting for Wi-Fi station IP");
+    ESP_LOGI(TAG, "Web server initialized; waiting for a STA or recovery-AP address");
     return ESP_OK;
 }
 
