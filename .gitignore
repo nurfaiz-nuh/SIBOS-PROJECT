@@ -82,5 +82,8 @@ Desktop.ini
 !/components/web_server/certs/README.md
 
 # Custom-made ignores
-.vscode/c_cpp_properties.json
-.vscode/settings.json
+.vscode/
+.clangd
+.mcp.json
+dependencies.lock
+sdkconfig.defaults
