@@ -1,15 +1,28 @@
 #include "widgets/ui_components.h"
+#include "widgets/ui_language.h"
 
 #include <stdio.h>
 #include <stdint.h>
-
-#define UI_CHART_POINT_COUNT 12U
+#include <string.h>
 
 #define UI_STATUS_RED   0xFF0000
 #define UI_STATUS_BLUE  0x0000FF
 #define UI_STATUS_GREEN 0x00FF00
 
 static lv_obj_t *s_device_status_dots[UI_DEVICE_SOURCE_COUNT];
+static uint32_t s_device_status_colors[UI_DEVICE_SOURCE_COUNT];
+static bool s_device_status_color_valid[UI_DEVICE_SOURCE_COUNT];
+
+static void label_set_text_if_changed(lv_obj_t *label, const char *text)
+{
+    if (label == NULL) return;
+
+    const char *next = text != NULL ? text : "";
+    const char *current = lv_label_get_text(label);
+    if (current == NULL || strcmp(current, next) != 0) {
+        lv_label_set_text(label, next);
+    }
+}
 
 static void set_label_font(lv_obj_t *label, const lv_font_t *font, uint32_t color)
 {
@@ -75,6 +88,8 @@ void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
     lv_obj_align(dot, LV_ALIGN_TOP_RIGHT, -1, 4);
     if (source > UI_DEVICE_SOURCE_NONE && source < UI_DEVICE_SOURCE_COUNT) {
         s_device_status_dots[source] = dot;
+        s_device_status_colors[source] = UI_STATUS_RED;
+        s_device_status_color_valid[source] = true;
     }
 
     /* File Manager reports SD-card readiness and the protected NVS state
@@ -90,6 +105,8 @@ void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
         lv_obj_set_scrollable(nvs_dot, false);
         lv_obj_align(nvs_dot, LV_ALIGN_TOP_RIGHT, -15, 4);
         s_device_status_dots[UI_DEVICE_SOURCE_NVS_FLASH] = nvs_dot;
+        s_device_status_colors[UI_DEVICE_SOURCE_NVS_FLASH] = UI_STATUS_RED;
+        s_device_status_color_valid[UI_DEVICE_SOURCE_NVS_FLASH] = true;
     }
 }
 
@@ -102,6 +119,15 @@ void ui_page_set_device_status(ui_device_source_t source, ui_device_status_t sta
     uint32_t color = UI_STATUS_RED;
     if (status == UI_DEVICE_STATUS_BLUE) color = UI_STATUS_BLUE;
     else if (status == UI_DEVICE_STATUS_GREEN) color = UI_STATUS_GREEN;
+
+    /* Reapplying the same local style invalidates the object unnecessarily. */
+    if (s_device_status_color_valid[source] &&
+        s_device_status_colors[source] == color) {
+        return;
+    }
+
+    s_device_status_colors[source] = color;
+    s_device_status_color_valid[source] = true;
     lv_obj_set_style_bg_color(dot, lv_color_hex(color), LV_PART_MAIN);
 }
 
@@ -126,11 +152,13 @@ void ui_metric_card_create(lv_obj_t *parent, const char *title,
     lv_obj_align(title_label, LV_ALIGN_TOP_LEFT, 1, 0);
 
     card->value_label = lv_label_create(card->root);
+    ui_language_mark_dynamic_label(card->value_label);
     lv_label_set_text(card->value_label, "--");
     set_label_font(card->value_label, &lv_font_montserrat_16, UI_COLOR_TEXT);
     lv_obj_align(card->value_label, LV_ALIGN_BOTTOM_LEFT, 1, 0);
 
     card->unit_label = lv_label_create(card->root);
+    ui_language_mark_dynamic_label(card->unit_label);
     lv_label_set_text(card->unit_label, unit != NULL ? unit : "");
     set_label_font(card->unit_label, &lv_font_montserrat_10, UI_COLOR_ACCENT);
     lv_obj_align(card->unit_label, LV_ALIGN_BOTTOM_RIGHT, -1, -2);
@@ -140,7 +168,7 @@ void ui_metric_card_set_value(ui_metric_card_t *card, bool valid, float value, u
 {
     if (card == NULL || card->value_label == NULL) return;
     if (!valid) {
-        lv_label_set_text(card->value_label, "--");
+        label_set_text_if_changed(card->value_label, "--");
         return;
     }
 
@@ -148,7 +176,7 @@ void ui_metric_card_set_value(ui_metric_card_t *card, bool valid, float value, u
     if (decimals == 0U) (void)snprintf(buffer, sizeof(buffer), "%.0f", (double)value);
     else if (decimals == 1U) (void)snprintf(buffer, sizeof(buffer), "%.1f", (double)value);
     else (void)snprintf(buffer, sizeof(buffer), "%.2f", (double)value);
-    lv_label_set_text(card->value_label, buffer);
+    label_set_text_if_changed(card->value_label, buffer);
 }
 
 void ui_metric_card_set_energy(ui_metric_card_t *card, bool valid, float energy_wh)
@@ -156,16 +184,16 @@ void ui_metric_card_set_energy(ui_metric_card_t *card, bool valid, float energy_
     if (card == NULL || card->unit_label == NULL) return;
     if (!valid) {
         ui_metric_card_set_value(card, false, 0.0f, 1U);
-        lv_label_set_text(card->unit_label, "Wh");
+        label_set_text_if_changed(card->unit_label, "Wh");
         return;
     }
 
     if (energy_wh >= 1000.0f) {
         ui_metric_card_set_value(card, true, energy_wh / 1000.0f, 2U);
-        lv_label_set_text(card->unit_label, "kWh");
+        label_set_text_if_changed(card->unit_label, "kWh");
     } else {
         ui_metric_card_set_value(card, true, energy_wh, 1U);
-        lv_label_set_text(card->unit_label, "Wh");
+        label_set_text_if_changed(card->unit_label, "Wh");
     }
 }
 
@@ -174,6 +202,7 @@ void ui_trend_chart_create(lv_obj_t *parent, const char *title,
                            ui_trend_chart_t *chart)
 {
     if (parent == NULL || chart == NULL) return;
+    memset(chart, 0, sizeof(*chart));
     chart->has_forecast = with_forecast;
 
     chart->root = lv_obj_create(parent);
@@ -249,12 +278,14 @@ void ui_trend_chart_set_data(ui_trend_chart_t *chart, const float *history,
     if (chart == NULL || chart->chart == NULL || chart->history == NULL) return;
 
     history_count = history != NULL ? clamp_sample_count(history_count) : 0U;
-    forecast_count = forecast != NULL && chart->has_forecast
+    forecast_count = forecast != NULL && chart->has_forecast && chart->forecast != NULL
                          ? clamp_sample_count(forecast_count) : 0U;
 
-    lv_chart_set_all_values(chart->chart, chart->history, LV_CHART_POINT_NONE);
-    if (chart->forecast != NULL) {
-        lv_chart_set_all_values(chart->chart, chart->forecast, LV_CHART_POINT_NONE);
+    int32_t next_history[UI_CHART_POINT_COUNT];
+    int32_t next_forecast[UI_CHART_POINT_COUNT];
+    for (size_t i = 0; i < UI_CHART_POINT_COUNT; ++i) {
+        next_history[i] = LV_CHART_POINT_NONE;
+        next_forecast[i] = LV_CHART_POINT_NONE;
     }
 
     float max_value = chart->has_forecast ? 100.0f : 0.0f;
@@ -262,25 +293,75 @@ void ui_trend_chart_set_data(ui_trend_chart_t *chart, const float *history,
         float sample = history[i];
         if (sample < 0.0f) sample = 0.0f;
         if (sample > max_value) max_value = sample;
-        lv_chart_set_series_value_by_id(chart->chart, chart->history,
-                                        (uint32_t)i, (int32_t)(sample + 0.5f));
+        next_history[i] = (int32_t)(sample + 0.5f);
     }
 
-    for (size_t i = 0; i < forecast_count && chart->forecast != NULL; ++i) {
+    for (size_t i = 0; i < forecast_count; ++i) {
         float sample = forecast[i];
         if (sample < 0.0f) sample = 0.0f;
         if (sample > max_value) max_value = sample;
-        lv_chart_set_series_value_by_id(chart->chart, chart->forecast,
-                                        (uint32_t)i, (int32_t)(sample + 0.5f));
+        next_forecast[i] = (int32_t)(sample + 0.5f);
     }
 
+    int32_t next_range_max = chart->axis_range_max_cache;
     if (!chart->has_forecast) {
-        int32_t range_max = (int32_t)(max_value * 1.2f) + 1;
-        if (range_max < 10) range_max = 10;
-        lv_chart_set_axis_range(chart->chart, LV_CHART_AXIS_PRIMARY_Y, 0, range_max);
+        next_range_max = (int32_t)(max_value * 1.2f) + 1;
+        if (next_range_max < 10) next_range_max = 10;
     }
 
-    lv_obj_set_hidden(chart->empty_label, history_count > 0U || forecast_count > 0U);
+    const bool first_update = !chart->data_initialized;
+    const bool history_changed =
+        first_update ||
+        chart->history_count_cache != history_count ||
+        memcmp(chart->history_cache, next_history, sizeof(next_history)) != 0;
+    const bool forecast_changed =
+        chart->forecast != NULL &&
+        (first_update ||
+         chart->forecast_count_cache != forecast_count ||
+         memcmp(chart->forecast_cache, next_forecast, sizeof(next_forecast)) != 0);
+    const bool range_changed =
+        !chart->has_forecast &&
+        (first_update || chart->axis_range_max_cache != next_range_max);
+    const bool has_data = history_count > 0U || forecast_count > 0U;
+    const bool empty_state_changed =
+        first_update || lv_obj_is_hidden(chart->empty_label) != has_data;
+
+    if (!history_changed && !forecast_changed &&
+        !range_changed && !empty_state_changed) {
+        return;
+    }
+
+    if (history_changed) {
+        lv_chart_set_all_values(chart->chart, chart->history, LV_CHART_POINT_NONE);
+        for (size_t i = 0; i < history_count; ++i) {
+            lv_chart_set_series_value_by_id(chart->chart, chart->history,
+                                            (uint32_t)i, next_history[i]);
+        }
+        memcpy(chart->history_cache, next_history, sizeof(next_history));
+        chart->history_count_cache = (uint8_t)history_count;
+    }
+
+    if (forecast_changed) {
+        lv_chart_set_all_values(chart->chart, chart->forecast, LV_CHART_POINT_NONE);
+        for (size_t i = 0; i < forecast_count; ++i) {
+            lv_chart_set_series_value_by_id(chart->chart, chart->forecast,
+                                            (uint32_t)i, next_forecast[i]);
+        }
+        memcpy(chart->forecast_cache, next_forecast, sizeof(next_forecast));
+        chart->forecast_count_cache = (uint8_t)forecast_count;
+    }
+
+    if (range_changed) {
+        lv_chart_set_axis_range(chart->chart, LV_CHART_AXIS_PRIMARY_Y,
+                                0, next_range_max);
+        chart->axis_range_max_cache = next_range_max;
+    }
+
+    if (empty_state_changed) {
+        lv_obj_set_hidden(chart->empty_label, has_data);
+    }
+
+    chart->data_initialized = true;
     lv_chart_refresh(chart->chart);
 }
 

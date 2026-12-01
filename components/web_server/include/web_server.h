@@ -31,12 +31,31 @@ typedef struct {
     char ip_address[WEB_SERVER_CLIENT_IP_LEN];
     char browser[WEB_SERVER_CLIENT_BROWSER_LEN];
     char username[WEB_SERVER_CLIENT_USERNAME_LEN];
+    /* Opaque RAM-only identifier; never serialize the session cookie/token. */
+    uint32_t session_id;
     uint32_t request_count;
     uint32_t last_seen_seconds;
     bool authenticated;
     bool administrator;
     bool active;
 } web_server_client_t;
+
+typedef enum {
+    WEB_SERVER_ADMIN_ACTION_REVOKE_SESSION = 0,
+    WEB_SERVER_ADMIN_ACTION_DELETE_USER
+} web_server_admin_action_type_t;
+
+typedef struct {
+    uint32_t request_id;
+    web_server_admin_action_type_t type;
+    uint32_t session_id;
+    char username[WEB_SERVER_CLIENT_USERNAME_LEN];
+} web_server_admin_action_request_t;
+
+typedef struct {
+    uint32_t request_id;
+    esp_err_t result;
+} web_server_admin_action_result_t;
 
 typedef struct {
     web_server_state_t state;
@@ -67,6 +86,14 @@ esp_err_t web_server_get_status(web_server_status_t *status);
 /** Copy the bounded list of recently observed HTTP clients. */
 esp_err_t web_server_get_clients(web_server_client_t *clients, size_t capacity,
                                  size_t *count);
+
+/** Queue one local touchscreen administrator action in HTTPD context. */
+esp_err_t web_server_queue_admin_action(
+    const web_server_admin_action_request_t *request);
+
+/** Read the completion of the most recently queued administrator action. */
+bool web_server_take_admin_action_result(
+    web_server_admin_action_result_t *result);
 
 /** Read whether the persistent administrator account has been initialized. */
 esp_err_t web_server_get_auth_status(bool *configured);

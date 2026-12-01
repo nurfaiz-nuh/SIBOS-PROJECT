@@ -97,6 +97,8 @@ typedef struct {
     const char *browser;
     uint32_t last_seen_seconds;
     uint32_t request_count;
+    uint32_t session_id;
+    bool administrator;
     bool authenticated;
     bool active;
 } lvgl_master_user_entry_t;

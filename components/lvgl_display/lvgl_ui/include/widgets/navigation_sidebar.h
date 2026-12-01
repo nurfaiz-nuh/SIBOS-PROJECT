@@ -30,6 +30,8 @@ struct navigation_sidebar {
     navigation_sidebar_select_cb_t select_cb;
     void *user_data;
     bool expanded;
+    lvgl_master_page_t active_page;
+    bool active_page_valid;
 };
 
 void navigation_sidebar_create(navigation_sidebar_t *sidebar,

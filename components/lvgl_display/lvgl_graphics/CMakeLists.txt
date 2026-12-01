@@ -24,6 +24,15 @@ idf_component_register(
     PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb esp_driver_uart LovyanGFX
 )
 
+# During login profiling, wrap LVGL invalidation entry points so the display
+# profiler can retain the source object before LVGL emits a display-level area.
+if(CONFIG_DISPLAY_PORT_BACKEND_LGFX AND CONFIG_LV_USE_PROFILER)
+    target_link_options(${COMPONENT_LIB} INTERFACE
+        "LINKER:--wrap=lv_obj_invalidate"
+        "LINKER:--wrap=lv_obj_invalidate_area"
+    )
+endif()
+
 # GCC 15 emits a section-attribute warning for IDF's IRAM_ATTR (which uses
 # __COUNTER__) when a function is declared and defined in different files.
 # LVGL uses it extensively, and the project builds with -Werror.

@@ -16,6 +16,7 @@
 #include "widgets/top_panel/rtc_editor.h"
 #include "widgets/top_panel/temperature_source.h"
 #include "widgets/ui_theme.h"
+#include "widgets/ui_language.h"
 #include "widgets/ui_time_format.h"
 #include "widgets/ui_components.h"
 
@@ -81,6 +82,8 @@ static lv_obj_t *s_wifi_value_label;
 static lv_obj_t *s_temperature_value_label;
 static lv_obj_t *s_theme_switch;
 static lv_obj_t *s_theme_value_label;
+static lv_obj_t *s_language_switch;
+static lv_obj_t *s_language_value_label;
 static lv_obj_t *s_temperature_rtc_option;
 static lv_obj_t *s_temperature_esp_option;
 static lv_obj_t *s_temperature_rtc_state;
@@ -126,7 +129,22 @@ static void config_label_set_text_if_changed(lv_obj_t *label, const char *text)
     }
 
     const char *current = lv_label_get_text(label);
-    const char *next = text != NULL ? text : "";
+    const char *raw_text = text != NULL ? text : "";
+    const char *next = ui_language_is_dynamic_label(label)
+        ? raw_text : ui_language_translate_label_text(label, raw_text);
+    if (current == NULL || strcmp(current, next) != 0) {
+        lv_label_set_text(label, next);
+    }
+}
+
+static void config_label_set_localized_text_if_changed(lv_obj_t *label,
+                                                        const char *text)
+{
+    if (label == NULL) return;
+
+    const char *current = lv_label_get_text(label);
+    const char *next = ui_language_translate_label_text(label,
+                                                        text != NULL ? text : "");
     if (current == NULL || strcmp(current, next) != 0) {
         lv_label_set_text(label, next);
     }
@@ -251,6 +269,24 @@ static void config_open_temperature_event_cb(lv_event_t *event)
     }
 }
 
+static void config_language_event_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_VALUE_CHANGED ||
+        s_language_switch == NULL) {
+        return;
+    }
+
+    const ui_language_t language =
+        lv_obj_has_state(s_language_switch, LV_STATE_CHECKED)
+            ? UI_LANGUAGE_INDONESIAN : UI_LANGUAGE_ENGLISH;
+    (void)ui_language_set(language);
+    if (s_language_value_label != NULL) {
+        config_label_set_text_if_changed(
+            s_language_value_label,
+            language == UI_LANGUAGE_INDONESIAN ? "Bahasa Indonesia" : "English");
+    }
+}
+
 static void config_theme_event_cb(lv_event_t *event)
 {
     if (lv_event_get_code(event) != LV_EVENT_VALUE_CHANGED) {
@@ -300,6 +336,7 @@ static lv_obj_t *config_create_menu_row(lv_obj_t *parent,
     lv_obj_align(title_label, LV_ALIGN_LEFT_MID, 32, 0);
 
     lv_obj_t *value_label = lv_label_create(row);
+    ui_language_mark_dynamic_label(value_label);
     lv_obj_set_width(value_label, 112);
     lv_label_set_long_mode(value_label, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(value_label, value != NULL ? value : "");
@@ -344,11 +381,29 @@ static void config_create_footer(lv_obj_t *parent)
     lv_obj_set_style_text_color(language_title, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(language_title, LV_ALIGN_LEFT_MID, 2, -5);
 
-    lv_obj_t *language_value = lv_label_create(language_card);
-    lv_label_set_text(language_value, "EN / ID");
-    lv_obj_set_style_text_font(language_value, &lv_font_montserrat_10, LV_PART_MAIN);
-    lv_obj_set_style_text_color(language_value, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
-    lv_obj_align(language_value, LV_ALIGN_LEFT_MID, 2, 6);
+    s_language_value_label = lv_label_create(language_card);
+    ui_language_mark_dynamic_label(s_language_value_label);
+    lv_label_set_text(s_language_value_label,
+        ui_language_get() == UI_LANGUAGE_INDONESIAN ? "Bahasa Indonesia" : "English");
+    lv_obj_set_width(s_language_value_label, 94);
+    lv_label_set_long_mode(s_language_value_label, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_font(s_language_value_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_language_value_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
+    lv_obj_align(s_language_value_label, LV_ALIGN_LEFT_MID, 2, 6);
+
+    s_language_switch = lv_switch_create(language_card);
+    lv_obj_set_size(s_language_switch, 32, 18);
+    lv_obj_align(s_language_switch, LV_ALIGN_RIGHT_MID, -1, 0);
+    lv_obj_set_style_bg_color(s_language_switch, lv_color_hex(0x64748B), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_language_switch, lv_color_hex(0x38BDF8),
+                              LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(s_language_switch, lv_color_hex(0xEEEEEE), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(s_language_switch, -2, LV_PART_KNOB);
+    if (ui_language_get() == UI_LANGUAGE_INDONESIAN) {
+        lv_obj_add_state(s_language_switch, LV_STATE_CHECKED);
+    }
+    lv_obj_add_event_cb(s_language_switch, config_language_event_cb,
+                        LV_EVENT_VALUE_CHANGED, NULL);
 
     lv_obj_t *theme_card = lv_obj_create(parent);
     lv_obj_set_size(theme_card, 140, CONFIG_FOOTER_HEIGHT);
@@ -541,27 +596,27 @@ static void config_update_web_server_page(void)
         wifi_status.state == WIFI_MANAGER_STATE_CONNECTED;
 
     if (wifi_error != ESP_OK) {
-        config_label_set_text_if_changed(s_web_server_ssid_label, "Wi-Fi status unavailable");
-        config_label_set_text_if_changed(s_web_server_ip_label, "IP address unavailable");
+        config_label_set_localized_text_if_changed(s_web_server_ssid_label, "Wi-Fi status unavailable");
+        config_label_set_localized_text_if_changed(s_web_server_ip_label, "IP address unavailable");
     } else {
         if (wifi_connected && wifi_status.ssid[0] != '\0') {
             config_label_set_text_if_changed(s_web_server_ssid_label, wifi_status.ssid);
         } else if (wifi_status.state == WIFI_MANAGER_STATE_CONNECTING ||
                    wifi_status.state == WIFI_MANAGER_STATE_OBTAINING_IP) {
-            config_label_set_text_if_changed(s_web_server_ssid_label, "Connecting to Wi-Fi...");
+            config_label_set_localized_text_if_changed(s_web_server_ssid_label, "Connecting to Wi-Fi...");
         } else if (wifi_status.state == WIFI_MANAGER_STATE_DISABLED) {
-            config_label_set_text_if_changed(s_web_server_ssid_label, "Wi-Fi disabled");
+            config_label_set_localized_text_if_changed(s_web_server_ssid_label, "Wi-Fi disabled");
         } else {
-            config_label_set_text_if_changed(s_web_server_ssid_label, "Not connected");
+            config_label_set_localized_text_if_changed(s_web_server_ssid_label, "Not connected");
         }
 
         if (wifi_connected && wifi_status.ip_address[0] != '\0') {
             config_label_set_text_if_changed(s_web_server_ip_label, wifi_status.ip_address);
         } else if (wifi_status.state == WIFI_MANAGER_STATE_CONNECTING ||
                    wifi_status.state == WIFI_MANAGER_STATE_OBTAINING_IP) {
-            config_label_set_text_if_changed(s_web_server_ip_label, "Waiting for IP address...");
+            config_label_set_localized_text_if_changed(s_web_server_ip_label, "Waiting for IP address...");
         } else {
-            config_label_set_text_if_changed(s_web_server_ip_label, "Connect Wi-Fi to obtain an IP");
+            config_label_set_localized_text_if_changed(s_web_server_ip_label, "Connect Wi-Fi to obtain an IP");
         }
     }
 
@@ -722,6 +777,7 @@ static void config_create_web_server_page(lv_obj_t *parent)
     lv_obj_align(network_title, LV_ALIGN_TOP_LEFT, 2, 0);
 
     s_web_server_ssid_label = lv_label_create(network_card);
+    ui_language_mark_dynamic_label(s_web_server_ssid_label);
     lv_obj_set_width(s_web_server_ssid_label, 270);
     lv_label_set_long_mode(s_web_server_ssid_label, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(s_web_server_ssid_label, "Not connected");
@@ -730,6 +786,7 @@ static void config_create_web_server_page(lv_obj_t *parent)
     lv_obj_align(s_web_server_ssid_label, LV_ALIGN_TOP_LEFT, 2, 14);
 
     s_web_server_ip_label = lv_label_create(network_card);
+    ui_language_mark_dynamic_label(s_web_server_ip_label);
     lv_obj_set_width(s_web_server_ip_label, 270);
     lv_label_set_long_mode(s_web_server_ip_label, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(s_web_server_ip_label, "Connect Wi-Fi to obtain an IP");
@@ -755,6 +812,7 @@ static void config_create_web_server_page(lv_obj_t *parent)
     lv_obj_align(port_title, LV_ALIGN_TOP_LEFT, 1, 0);
 
     s_web_server_port_label = lv_label_create(port_card);
+    ui_language_mark_dynamic_label(s_web_server_port_label);
     lv_label_set_text(s_web_server_port_label, "80");
     lv_obj_set_style_text_font(s_web_server_port_label, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_web_server_port_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
@@ -778,6 +836,7 @@ static void config_create_web_server_page(lv_obj_t *parent)
     lv_obj_align(control_title, LV_ALIGN_TOP_LEFT, 1, 0);
 
     s_web_server_output_label = lv_label_create(control_card);
+    ui_language_mark_dynamic_label(s_web_server_output_label);
     lv_label_set_text(s_web_server_output_label, "GPIO 16: OFF");
     lv_obj_set_style_text_font(s_web_server_output_label, &lv_font_montserrat_8, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_web_server_output_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
@@ -970,8 +1029,10 @@ static void config_saved_networks_refresh_rows(void)
 
     if (s_saved_network_count_label != NULL) {
         char count_text[24];
-        (void)snprintf(count_text, sizeof(count_text), "%u SAVED",
-                       (unsigned)count);
+        (void)snprintf(count_text, sizeof(count_text), "%u %s",
+                       (unsigned)count,
+                       ui_language_get() == UI_LANGUAGE_INDONESIAN
+                           ? "TERSIMPAN" : "SAVED");
         lv_label_set_text(s_saved_network_count_label, count_text);
     }
 
@@ -1023,6 +1084,7 @@ static void config_saved_networks_refresh_rows(void)
             connect_x - CONFIG_SAVED_NETWORK_ROW_PADDING_X - 4;
 
         lv_obj_t *ssid = lv_label_create(row);
+        ui_language_mark_dynamic_label(ssid);
         lv_obj_set_width(ssid, ssid_width);
         lv_label_set_long_mode(ssid, LV_LABEL_LONG_MODE_DOTS);
         lv_label_set_text(ssid, networks[i].ssid);
@@ -1081,6 +1143,7 @@ static void config_saved_networks_open_event_cb(lv_event_t *event)
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 10, 8);
 
     s_saved_network_count_label = lv_label_create(dialog);
+    ui_language_mark_dynamic_label(s_saved_network_count_label);
     lv_label_set_text(s_saved_network_count_label, "0 SAVED");
     lv_obj_set_style_text_font(s_saved_network_count_label, &lv_font_montserrat_8, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_saved_network_count_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
@@ -1171,7 +1234,7 @@ static void config_update_network_time_popup(void)
         } else {
             (void)snprintf(prompt, sizeof(prompt), "TURN OFF NETWORK TIME?");
         }
-        lv_label_set_text(s_network_time_prompt_label, prompt);
+        config_label_set_localized_text_if_changed(s_network_time_prompt_label, prompt);
     }
 
     struct tm network_time = {0};
@@ -1201,8 +1264,9 @@ static void config_update_network_time_popup(void)
             lv_obj_set_style_text_color(s_network_time_status_label,
                                         lv_color_hex(UI_COLOR_GREEN), LV_PART_MAIN);
         } else {
-            lv_label_set_text(s_network_time_status_label,
-                              connected ? "WAITING FOR SNTP SYNC" : "STA NOT CONNECTED");
+            config_label_set_localized_text_if_changed(
+                s_network_time_status_label,
+                connected ? "WAITING FOR SNTP SYNC" : "STA NOT CONNECTED");
             lv_obj_set_style_text_color(s_network_time_status_label,
                                         lv_color_hex(UI_COLOR_ORANGE), LV_PART_MAIN);
         }
@@ -1283,9 +1347,14 @@ static void config_refresh_saved_network_count(void)
         count = 0U;
     }
 
-    char label[32];
-    (void)snprintf(label, sizeof(label), "SAVED NETWORKS: %u",
-                   (unsigned)count);
+    char label[40];
+    if (ui_language_get() == UI_LANGUAGE_INDONESIAN) {
+        (void)snprintf(label, sizeof(label), "JARINGAN TERSIMPAN: %u",
+                       (unsigned)count);
+    } else {
+        (void)snprintf(label, sizeof(label), "SAVED NETWORKS: %u",
+                       (unsigned)count);
+    }
     config_label_set_text_if_changed(s_saved_network_button_label, label);
 }
 
@@ -1299,8 +1368,8 @@ static void config_refresh_network_time_button(void)
     config_label_set_text_if_changed(
         s_network_time_button_label,
         available
-            ? (enabled ? "USE NETWORK TIME: true"
-                       : "USE NETWORK TIME: false")
+            ? (enabled ? "USE NETWORK TIME: TRUE"
+                       : "USE NETWORK TIME: FALSE")
             : "USE NETWORK TIME: N/A");
 }
 
@@ -1474,17 +1543,15 @@ void top_panel_config_refresh(void)
         status_bar_set_wifi_mode(connected, connecting, wifi_status.ap_active);
 
         if (main_page_visible) {
-            char wifi_text[WIFI_MANAGER_SSID_MAX_LEN + WIFI_MANAGER_IP_TEXT_LEN + 8];
             if (connected && wifi_status.ssid[0] != '\0') {
-                (void)snprintf(wifi_text, sizeof(wifi_text), "%s", wifi_status.ssid);
+                config_label_set_text_if_changed(s_wifi_value_label, wifi_status.ssid);
             } else if (connecting) {
-                (void)snprintf(wifi_text, sizeof(wifi_text), "Connecting...");
+                config_label_set_localized_text_if_changed(s_wifi_value_label, "Connecting...");
             } else if (wifi_status.ap_active) {
-                (void)snprintf(wifi_text, sizeof(wifi_text), "Recovery AP");
+                config_label_set_localized_text_if_changed(s_wifi_value_label, "Recovery AP");
             } else {
-                (void)snprintf(wifi_text, sizeof(wifi_text), "Not connected");
+                config_label_set_localized_text_if_changed(s_wifi_value_label, "Not connected");
             }
-            config_label_set_text_if_changed(s_wifi_value_label, wifi_text);
         }
 
         if (wifi_page_visible) {
@@ -1543,7 +1610,7 @@ void top_panel_config_refresh(void)
     } else {
         status_bar_set_wifi_mode(false, false, false);
         if (main_page_visible) {
-            config_label_set_text_if_changed(s_wifi_value_label, "Unavailable");
+            config_label_set_localized_text_if_changed(s_wifi_value_label, "Unavailable");
         }
         if (wifi_page_visible) {
             simple_ui_set_wifi_status("Wi-Fi status is unavailable.",

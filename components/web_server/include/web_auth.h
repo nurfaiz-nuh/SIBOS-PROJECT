@@ -2,6 +2,7 @@
 #define WEB_AUTH_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "esp_err.h"
 #include "esp_http_server.h"
@@ -36,6 +37,11 @@ bool web_auth_request_is_admin(httpd_req_t *request);
 bool web_auth_peek_is_admin(httpd_req_t *request);
 const char *web_auth_request_username(httpd_req_t *request);
 const char *web_auth_peek_username(httpd_req_t *request);
+/* Internal client identity and local-management operations. Call management
+ * operations from HTTPD context so session/account state remains serialized. */
+uint32_t web_auth_peek_session_id(httpd_req_t *request);
+esp_err_t web_auth_revoke_session(uint32_t session_id);
+esp_err_t web_auth_delete_user(const char *username);
 
 esp_err_t web_auth_status_handler(httpd_req_t *request);
 esp_err_t web_auth_setup_handler(httpd_req_t *request);

@@ -1,0 +1,409 @@
+#include "widgets/ui_language.h"
+
+#include <string.h>
+
+#include "esp_log.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+
+#define UI_LANGUAGE_NVS_NAMESPACE "ui_prefs"
+#define UI_LANGUAGE_NVS_KEY       "language"
+#define UI_LANGUAGE_REFRESH_MS    750U
+
+static const char *TAG = "ui_language";
+
+typedef struct {
+    const char *english;
+    const char *indonesian;
+} ui_language_entry_t;
+
+static const ui_language_entry_t s_translations[] = {
+    { "Home", "Beranda" },
+    { "Charging", "Pengisian" },
+    { "Main Battery", "Baterai Utama" },
+    { "Discharging", "Pengosongan" },
+    { "MCU Battery", "Baterai MCU" },
+    { "File Lists", "Daftar Berkas" },
+    { "Users", "Pengguna" },
+    { "File Manager", "Pengelola Berkas" },
+    { "Browse SD Card and protected NVS Flash", "Jelajahi Kartu SD dan NVS Flash yang terlindungi" },
+    { "Your device at a glance", "Ringkasan perangkat Anda" },
+    { "Live electrical input and energy accumulation", "Masukan listrik dan akumulasi energi langsung" },
+    { "Output electrical characteristics and load", "Karakteristik keluaran listrik dan beban" },
+    { "Voltage, current, power and stored energy", "Tegangan, arus, daya, dan energi tersimpan" },
+    { "WELCOME BACK", "SELAMAT DATANG KEMBALI" },
+    { "Guest", "Tamu" },
+    { "Waiting for data", "Menunggu data" },
+    { "Charging power", "Daya pengisian" },
+    { "Discharging power", "Daya pengosongan" },
+    { "ESP32 solar energy monitor", "Monitor energi surya ESP32" },
+    { "WI-FI NETWORK", "JARINGAN WI-FI" },
+    { "Not connected", "Tidak terhubung" },
+    { "Connected", "Terhubung" },
+    { "MAIN BATTERY", "BATERAI UTAMA" },
+    { "Waiting for data", "Menunggu data" },
+    { "SYSTEM STATUS", "STATUS SISTEM" },
+    { "Waiting for telemetry", "Menunggu telemetri" },
+    { "SYSTEM MONITOR", "MONITOR SISTEM" },
+    { "INTERNAL SRAM", "SRAM INTERNAL" },
+    { "PSRAM", "PSRAM" },
+    { "TEMPERATURE", "SUHU" },
+    { "NVS FLASH", "NVS FLASH" },
+    { "SD CARD", "KARTU SD" },
+    { "MCU BATTERY", "BATERAI MCU" },
+    { "SPIFFS FLASH", "SPIFFS FLASH" },
+    { "UPTIME", "WAKTU AKTIF" },
+    { "Waiting", "Menunggu" },
+    { "Waiting for telemetry", "Menunggu telemetri" },
+    { "Unavailable", "Tidak tersedia" },
+    { "Not present", "Tidak terdeteksi" },
+    { "Disabled", "Dinonaktifkan" },
+    { "Not mounted", "Belum dipasang" },
+    { "Mounted", "Terpasang" },
+    { "Mounted, no stats", "Terpasang, statistik tidak tersedia" },
+    { "Connected", "Terhubung" },
+    { "Waiting for time", "Menunggu waktu" },
+    { "VOLTAGE", "TEGANGAN" },
+    { "CURRENT", "ARUS" },
+    { "POWER", "DAYA" },
+    { "ENERGY", "ENERGI" },
+    { "FREQUENCY", "FREKUENSI" },
+    { "POWER FACTOR", "FAKTOR DAYA" },
+    { "Charging power", "Daya pengisian" },
+    { "Discharging power", "Daya pengosongan" },
+    { "Battery prediction", "Prediksi baterai" },
+    { "State of charge (%)", "Kapasitas tersisa (%)" },
+    { "Power collected (W)", "Daya yang diterima (W)" },
+    { "Power delivered (W)", "Daya yang disalurkan (W)" },
+    { "Waiting for telemetry", "Menunggu telemetri" },
+    { "This location is empty.", "Lokasi ini kosong." },
+    { "Preview", "Pratinjau" },
+    { "File Manager", "Pengelola Berkas" },
+    { "No saved networks yet.", "Belum ada jaringan tersimpan." },
+    { "SAVED NETWORKS", "JARINGAN TERSIMPAN" },
+    { "No web clients observed yet.", "Belum ada klien web yang terdeteksi." },
+    { "Waiting for HTTP client activity...", "Menunggu aktivitas klien HTTP..." },
+    { "ADMIN ACCOUNT: CHECKING", "AKUN ADMIN: MEMERIKSA" },
+    { "ADMIN ACCOUNT: STATUS UNAVAILABLE", "AKUN ADMIN: STATUS TIDAK TERSEDIA" },
+    { "ADMIN ACCOUNT: CONFIGURED", "AKUN ADMIN: TELAH DIATUR" },
+    { "ADMIN ACCOUNT: SETUP REQUIRED", "AKUN ADMIN: PERLU DIATUR" },
+    { "Visitors and authenticated sessions", "Pengunjung dan sesi terautentikasi" },
+    { "Visitors and authenticated sessions", "Pengunjung dan sesi terautentikasi" },
+    { "Web Clients", "Klien Web" },
+    { "No web clients observed yet.", "Belum ada klien web yang terdeteksi." },
+    { "MANAGE WEB SESSION", "KELOLA SESI WEB" },
+    { "CONFIRM USER DELETION", "KONFIRMASI PENGHAPUSAN PENGGUNA" },
+    { "USER ACCOUNT DELETED", "AKUN PENGGUNA DIHAPUS" },
+    { "SESSION REVOKED", "SESI DICABUT" },
+    { "The account and all its sessions were removed.", "Akun dan seluruh sesinya telah dihapus." },
+    { "The selected browser session has been revoked.", "Sesi browser yang dipilih telah dicabut." },
+    { "The selected account is unavailable.", "Akun yang dipilih tidak tersedia." },
+    { "Invalid username.", "Nama pengguna tidak valid." },
+    { "PROCESSING...", "SEDANG DIPROSES..." },
+    { "This also revokes every session for this user.", "Tindakan ini juga mencabut semua sesi pengguna ini." },
+    { "Delete account also revokes every active session.", "Menghapus akun juga mencabut semua sesi aktif." },
+    { "The built-in administrator account is protected from deletion.", "Akun administrator bawaan tidak dapat dihapus." },
+    { "Session or account was not found. Refresh the list.", "Sesi atau akun tidak ditemukan. Perbarui daftar." },
+    { "The built-in administrator cannot be deleted.", "Administrator bawaan tidak dapat dihapus." },
+    { "Action failed. Check NVS and server status.", "Tindakan gagal. Periksa NVS dan status server." },
+    { "CANCEL", "BATAL" },
+    { "CLOSE", "TUTUP" },
+    { "KEEP USER", "PERTAHANKAN" },
+    { "REVOKE SESSION", "CABUT SESI" },
+    { "DELETE USER", "HAPUS PENGGUNA" },
+    { "CONFIRM DELETE", "KONFIRMASI HAPUS" },
+    { "Enter administrator password.", "Masukkan kata sandi administrator." },
+    { "Too many attempts. Wait 30 seconds.", "Terlalu banyak percobaan. Tunggu 30 detik." },
+    { "Password incorrect or login locked. Try again.", "Kata sandi salah atau login terkunci. Coba lagi." },
+    { "VERIFYING ADMIN ACCOUNT...", "MEMVERIFIKASI AKUN ADMIN..." },
+    { "Could not start verification task.", "Tidak dapat memulai proses verifikasi." },
+    { "ADMIN ACCOUNT NOT SET UP", "AKUN ADMIN BELUM DIATUR" },
+    { "Administrator required", "Memerlukan administrator" },
+    { "Set up the administrator account through the device web dashboard before unlocking NVS Flash.", "Atur akun administrator melalui dasbor web sebelum membuka NVS Flash." },
+    { "TEMPERATURE SOURCE", "SUMBER SUHU" },
+    { "TAP A SOURCE TO USE IT IN THE STATUS BAR.", "PILIH SUMBER UNTUK DITAMPILKAN DI BILAH STATUS." },
+    { "WEB SERVER", "SERVER WEB" },
+    { "SERVER STATUS", "STATUS SERVER" },
+    { "STARTING...", "MEMULAI..." },
+    { "AUTO-STARTS WHEN WI-FI RECEIVES AN IP", "MULAI OTOMATIS SAAT WI-FI MENDAPAT IP" },
+    { "WI-FI NETWORK", "JARINGAN WI-FI" },
+    { "Connect Wi-Fi to obtain an IP", "Hubungkan Wi-Fi untuk memperoleh IP" },
+    { "HTTP PORT", "PORT HTTP" },
+    { "BOARD OUTPUT", "KELUARAN PAPAN" },
+    { "CONNECT WI-FI — HTTP AUTO-STARTS AFTER DHCP", "HUBUNGKAN WI-FI — HTTP DIMULAI SETELAH DHCP" },
+    { "No saved networks yet.", "Belum ada jaringan tersimpan." },
+    { "WAITING FOR TIME", "MENUNGGU WAKTU" },
+    { "WAITING FOR SNTP SYNC", "MENUNGGU SINKRONISASI SNTP" },
+    { "CONNECT TO WI-FI FIRST", "HUBUNGKAN WI-FI TERLEBIH DAHULU" },
+    { "TURN OFF NETWORK TIME?", "NONAKTIFKAN WAKTU JARINGAN?" },
+    { "USE NETWORK TIME: FALSE", "GUNAKAN WAKTU JARINGAN: TIDAK" },
+    { "USE NETWORK TIME: N/A", "GUNAKAN WAKTU JARINGAN: TIDAK TERSEDIA" },
+    { "RECOVERY AP: CHECKING...", "AP PEMULIHAN: MEMERIKSA..." },
+    { "Connecting...", "Menghubungkan..." },
+    { "Recovery AP", "AP Pemulihan" },
+    { "Not connected", "Tidak terhubung" },
+    { "TAP TO EDIT", "KETUK UNTUK MENGUBAH" },
+    { "Unavailable", "Tidak tersedia" },
+    { "ADMINISTRATOR UNLOCK", "BUKA AKSES ADMINISTRATOR" },
+    { "Administrator password", "Kata sandi administrator" },
+    { "BACK", "KEMBALI" },
+    { "UNLOCK", "BUKA" },
+    { "CANCEL", "BATAL" },
+    { "Language", "Bahasa" },
+    { "English", "Bahasa Inggris" },
+    { "Bahasa Indonesia", "Bahasa Indonesia" },
+    { "Theme", "Tema" },
+    { "Dark", "Gelap" },
+    { "Light", "Terang" },
+    { "ON", "NYALA" },
+    { "OFF", "MATI" },
+    { "Not connected", "Tidak terhubung" },
+    { "Connect Wi-Fi to obtain an IP", "Hubungkan Wi-Fi untuk memperoleh IP" },
+    { "Unknown", "Tidak diketahui" },
+    { "STARTING...", "MEMULAI..." },
+    { "HTTP LISTENING", "HTTP MENDENGARKAN" },
+    { "WAITING FOR WI-FI", "MENUNGGU WI-FI" },
+    { "SERVER STOPPED", "SERVER BERHENTI" },
+    { "SERVER ERROR", "KESALAHAN SERVER" },
+    { "SERVER DISABLED", "SERVER DINONAKTIFKAN" },
+    { "CONNECT WI-FI — HTTP AUTO-STARTS AFTER DHCP", "HUBUNGKAN WI-FI — HTTP DIMULAI OTOMATIS SETELAH DHCP" },
+    { "SERVER STOPPED --- RESTART VIA API", "SERVER BERHENTI --- MULAI ULANG MELALUI API" },
+    { "HTTP CONTROLS ARE AVAILABLE ON THE LOCAL WI-FI", "KONTROL HTTP TERSEDIA MELALUI WI-FI LOKAL" },
+    { "Edit date & time", "Ubah tanggal & waktu" },
+    { "RTC unavailable", "RTC tidak tersedia" },
+    { "Connect to Wi-Fi", "Hubungkan ke Wi-Fi" },
+    { "Not connected", "Tidak terhubung" },
+    { "Web server", "Server web" },
+    { "Backend pending", "Backend menunggu" },
+    { "Temperature sensor", "Sensor suhu" },
+    { "Bluetooth", "Bluetooth" },
+    { "BT undeveloped", "BT belum dikembangkan" },
+    { "Edit date", "Ubah tanggal" },
+    { "Edit time", "Ubah waktu" },
+    { "SETTINGS", "PENGATURAN" },
+    { "WEB SERVER", "SERVER WEB" },
+    { "SERVER STATUS", "STATUS SERVER" },
+    { "WI-FI NETWORK", "JARINGAN WI-FI" },
+    { "HTTP PORT", "PORT HTTP" },
+    { "BOARD OUTPUT", "KELUARAN PAPAN" },
+    { "AUTO-STARTS WHEN WI-FI RECEIVES AN IP", "MULAI OTOMATIS SAAT WI-FI MENDAPAT IP" },
+    { "CONNECT WI-FI --- HTTP AUTO-STARTS AFTER DHCP", "HUBUNGKAN WI-FI --- HTTP DIMULAI OTOMATIS SETELAH DHCP" },
+    { "BROWSER: ", "PERAMBAN: " },
+    { "WAITING FOR IP ADDRESS...", "MENUNGGU ALAMAT IP..." },
+    { "CONNECT WI-FI TO OBTAIN AN IP", "HUBUNGKAN WI-FI UNTUK MEMPEROLEH IP" },
+    { "WIFI DISABLED", "WI-FI DINONAKTIFKAN" },
+    { "CONNECTING TO WI-FI...", "MENGHUBUNGKAN KE WI-FI..." },
+    { "DISPLAY COLOR CHECK", "UJI WARNA LAYAR" },
+    { "DISCONNECT", "PUTUSKAN" },
+    { "CONNECT", "HUBUNGKAN" },
+    { "SETTINGS", "PENGATURAN" },
+    { "TEMPERATURE SOURCE", "SUMBER SUHU" },
+    { "TAP A SOURCE TO USE IT IN THE STATUS BAR.", "PILIH SUMBER UNTUK BILAH STATUS" },
+    { "WEB SERVER", "SERVER WEB" },
+    { "SERVER STATUS", "STATUS SERVER" },
+    { "STARTING...", "MEMULAI..." },
+    { "AUTO-STARTS WHEN WI-FI RECEIVES AN IP", "OTOMATIS SAAT WI-FI MENDAPAT IP" },
+    { "HTTP PORT", "PORT HTTP" },
+    { "BOARD OUTPUT", "KELUARAN PAPAN" },
+    { "HTTP LISTENING", "HTTP AKTIF" },
+    { "WAITING FOR WI-FI", "MENUNGGU WI-FI" },
+    { "SERVER STOPPED", "SERVER BERHENTI" },
+    { "SERVER ERROR", "KESALAHAN SERVER" },
+    { "SERVER DISABLED", "SERVER NONAKTIF" },
+    { "CONNECT WI-FI --- HTTP AUTO-STARTS AFTER DHCP", "HUBUNGKAN WI-FI --- HTTP OTOMATIS SETELAH DHCP" },
+    { "SERVER STOPPED --- RESTART VIA API", "SERVER BERHENTI --- MULAI ULANG VIA API" },
+    { "HTTP CONTROLS ARE AVAILABLE ON THE LOCAL WI-FI", "KONTROL HTTP TERSEDIA DI WI-FI LOKAL" },
+    { "Wi-Fi status unavailable", "Status Wi-Fi tidak tersedia" },
+    { "IP address unavailable", "IP tidak tersedia" },
+    { "Connecting to Wi-Fi...", "Menyambung ke Wi-Fi..." },
+    { "Wi-Fi disabled", "Wi-Fi dinonaktifkan" },
+    { "Waiting for IP address...", "Menunggu alamat IP..." },
+    { "WAITING FOR SNTP SYNC", "MENUNGGU SNTP" },
+    { "STA NOT CONNECTED", "STA TIDAK TERHUBUNG" },
+    { "CONNECT TO WI-FI FIRST", "HUBUNGKAN WI-FI DAHULU" },
+    { "TURN OFF NETWORK TIME?", "MATIKAN WAKTU JARINGAN?" },
+    { "USE NETWORK TIME: TRUE", "GUNAKAN WAKTU JARINGAN: YA" },
+    { "USE NETWORK TIME: FALSE", "GUNAKAN WAKTU JARINGAN: TIDAK" },
+    { "RECOVERY AP: CHECKING...", "AP PEMULIHAN: MEMERIKSA..." },
+    { "RECOVERY AP: OFF", "AP PEMULIHAN: MATI" },
+    { "RECOVERY AP: UNAVAILABLE", "AP PEMULIHAN: TIDAK TERSEDIA" },
+    { "WAITING FOR TIME", "MENUNGGU WAKTU" },
+    { "BACK", "KEMBALI" },
+    { "CANCEL", "BATAL" },
+    { "SAVE", "SIMPAN" },
+    { "CLOSE", "TUTUP" },
+    { "Temperature sensor", "Sensor suhu" },
+    { "BT undeveloped", "BT belum dikembangkan" },
+    { "Connecting...", "Menghubungkan..." },
+    { "STA NOT CONNECTED", "STA TIDAK TERHUBUNG" },
+};
+
+static ui_language_t s_language = UI_LANGUAGE_ENGLISH;
+static lv_timer_t *s_refresh_timer;
+#define UI_LANGUAGE_DYNAMIC_LABEL_LIMIT 256U
+static lv_obj_t *s_dynamic_labels[UI_LANGUAGE_DYNAMIC_LABEL_LIMIT];
+
+static void dynamic_label_delete_event_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_DELETE) return;
+    lv_obj_t **slot = (lv_obj_t **)lv_event_get_user_data(event);
+    if (slot != NULL) *slot = NULL;
+}
+
+bool ui_language_is_dynamic_label(const lv_obj_t *label)
+{
+    if (label == NULL) return false;
+    for (size_t index = 0U; index < UI_LANGUAGE_DYNAMIC_LABEL_LIMIT; ++index) {
+        if (s_dynamic_labels[index] == label) return true;
+    }
+    return false;
+}
+
+static void translate_tree(lv_obj_t *object)
+{
+    if (object == NULL) return;
+
+    if (lv_obj_check_type(object, &lv_label_class)) {
+        if (ui_language_is_dynamic_label(object)) return;
+        const char *current = lv_label_get_text(object);
+        const char *translated = ui_language_translate_label_text(object, current);
+        if (translated != current && current != NULL &&
+            strcmp(current, translated) != 0) {
+            lv_label_set_text(object, translated);
+        }
+    }
+
+    const uint32_t child_count = lv_obj_get_child_count(object);
+    for (uint32_t index = 0U; index < child_count; ++index) {
+        translate_tree(lv_obj_get_child(object, (int32_t)index));
+    }
+}
+
+const char *ui_language_translate_text(const char *text)
+{
+    if (text == NULL || text[0] == '\0') return text;
+
+    for (size_t index = 0U;
+         index < sizeof(s_translations) / sizeof(s_translations[0]);
+         ++index) {
+        const ui_language_entry_t *entry = &s_translations[index];
+        const char *source = s_language == UI_LANGUAGE_INDONESIAN
+            ? entry->english : entry->indonesian;
+        const char *destination = s_language == UI_LANGUAGE_INDONESIAN
+            ? entry->indonesian : entry->english;
+        if (strcmp(text, source) == 0) return destination;
+    }
+    return text;
+}
+
+const char *ui_language_translate_label_text(lv_obj_t *label, const char *text)
+{
+    const char *translated = ui_language_translate_text(text);
+    if (label == NULL || text == NULL || translated == text ||
+        strcmp(translated, text) == 0) {
+        return translated;
+    }
+
+    const lv_font_t *font = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+    const lv_coord_t available_width = lv_obj_get_content_width(label);
+    if (font == NULL || available_width <= 0) return translated;
+
+    lv_point_t translated_size = {0};
+    lv_text_get_size(&translated_size, translated, font,
+                     lv_obj_get_style_text_letter_space(label, LV_PART_MAIN),
+                     lv_obj_get_style_text_line_space(label, LV_PART_MAIN),
+                     LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return translated_size.x <= available_width ? translated : text;
+}
+
+void ui_language_init(void)
+{
+    s_language = UI_LANGUAGE_ENGLISH;
+
+    nvs_handle_t handle = 0U;
+    esp_err_t error = nvs_open(UI_LANGUAGE_NVS_NAMESPACE, NVS_READONLY, &handle);
+    if (error != ESP_OK) return;
+
+    uint8_t stored_language = (uint8_t)UI_LANGUAGE_ENGLISH;
+    error = nvs_get_u8(handle, UI_LANGUAGE_NVS_KEY, &stored_language);
+    nvs_close(handle);
+
+    if (error == ESP_OK &&
+        stored_language <= (uint8_t)UI_LANGUAGE_INDONESIAN) {
+        s_language = (ui_language_t)stored_language;
+    }
+}
+
+ui_language_t ui_language_get(void)
+{
+    return s_language;
+}
+
+bool ui_language_set(ui_language_t language)
+{
+    if (language != UI_LANGUAGE_ENGLISH &&
+        language != UI_LANGUAGE_INDONESIAN) {
+        return false;
+    }
+
+    s_language = language;
+
+    nvs_handle_t handle = 0U;
+    esp_err_t error = nvs_open(UI_LANGUAGE_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (error == ESP_OK) {
+        error = nvs_set_u8(handle, UI_LANGUAGE_NVS_KEY, (uint8_t)language);
+        if (error == ESP_OK) error = nvs_commit(handle);
+        nvs_close(handle);
+    }
+
+    if (error != ESP_OK) {
+        ESP_LOGW(TAG, "Could not persist the display language: %s",
+                 esp_err_to_name(error));
+    }
+    ui_language_refresh();
+    return error == ESP_OK;
+}
+
+void ui_language_mark_dynamic_label(lv_obj_t *label)
+{
+    if (label == NULL || ui_language_is_dynamic_label(label)) return;
+
+    for (size_t index = 0U; index < UI_LANGUAGE_DYNAMIC_LABEL_LIMIT; ++index) {
+        if (s_dynamic_labels[index] == NULL) {
+            s_dynamic_labels[index] = label;
+            lv_obj_add_event_cb(label, dynamic_label_delete_event_cb,
+                                LV_EVENT_DELETE, &s_dynamic_labels[index]);
+            return;
+        }
+    }
+
+    ESP_LOGW(TAG, "Dynamic label registry is full; label will not be translated safely");
+}
+
+void ui_language_refresh(void)
+{
+    lv_display_t *display = lv_display_get_default();
+    lv_obj_t *active_screen = lv_screen_active();
+    translate_tree(active_screen);
+
+    if (display != NULL) {
+        lv_obj_t *top_layer = lv_display_get_layer_top(display);
+        lv_obj_t *system_layer = lv_display_get_layer_sys(display);
+        translate_tree(top_layer);
+        translate_tree(system_layer);
+    }
+}
+
+static void language_refresh_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    ui_language_refresh();
+}
+
+void ui_language_start_refresh(void)
+{
+    if (s_refresh_timer == NULL) {
+        s_refresh_timer = lv_timer_create(language_refresh_timer_cb,
+                                          UI_LANGUAGE_REFRESH_MS, NULL);
+    }
+}

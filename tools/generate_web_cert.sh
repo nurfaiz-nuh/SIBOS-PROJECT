@@ -52,7 +52,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 if [[ "$MODE" == "initial" ]]; then
     openssl ecparam -name prime256v1 -genkey -noout -out "$TMP_DIR/ca.key"
     openssl req -x509 -new -sha256 -days 3650 -key "$TMP_DIR/ca.key" \
-        -out "$TMP_DIR/ca.crt" -subj "/CN=Yotta Local Device CA" \
+        -out "$TMP_DIR/ca.crt" -subj "/CN=SIBOS Local Device CA" \
         -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
         -addext "keyUsage=critical,keyCertSign,cRLSign" \
         -addext "subjectKeyIdentifier=hash"
@@ -65,7 +65,7 @@ fi
 
 openssl ecparam -name prime256v1 -genkey -noout -out "$TMP_DIR/server.key"
 openssl req -new -sha256 -key "$TMP_DIR/server.key" \
-    -out "$TMP_DIR/server.csr" -subj "/CN=Yotta ESP32-S3"
+    -out "$TMP_DIR/server.csr" -subj "/CN=SIBOS ESP32-S3"
 
 cat > "$TMP_DIR/server.ext" <<EOF
 basicConstraints=critical,CA:FALSE
@@ -73,7 +73,7 @@ keyUsage=critical,digitalSignature,keyAgreement
 extendedKeyUsage=serverAuth
 subjectKeyIdentifier=hash
 authorityKeyIdentifier=keyid,issuer
-subjectAltName=IP:${DEVICE_IP},DNS:yotta.local
+subjectAltName=IP:${DEVICE_IP},DNS:sibos.local
 EOF
 
 openssl x509 -req -in "$TMP_DIR/server.csr" -CA "$CA_CERT" -CAkey "$CA_KEY" \
@@ -87,6 +87,6 @@ fi
 install -m 600 "$TMP_DIR/server.key" "$CERT_DIR/server.key"
 install -m 644 "$TMP_DIR/server.crt" "$CERT_DIR/server.crt"
 
-echo "Generated HTTPS certificate for IP ${DEVICE_IP} and DNS yotta.local"
+echo "Generated HTTPS certificate for IP ${DEVICE_IP} and DNS sibos.local"
 echo "Import or retain trust for: ${CERT_DIR}/ca.crt"
 echo "Embedded files: ${CERT_DIR}/server.crt and server.key"

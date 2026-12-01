@@ -45,6 +45,7 @@ typedef struct {
     uint8_t token[WEB_AUTH_SESSION_TOKEN_SIZE];
     char username[WEB_AUTH_USERNAME_MAX + 1U];
     bool is_admin;
+    uint32_t session_id;
     int64_t expires_at_us;
 } web_auth_session_t;
 
@@ -72,6 +73,7 @@ static bool s_configured;
 static uint32_t s_failed_logins;
 static int64_t s_lockout_until_us;
 static QueueHandle_t s_login_event_queue;
+static uint32_t s_next_session_id = 1U;
 
 static void queue_login_event(const char *username,
                               bool administrator,
@@ -565,6 +567,42 @@ bool web_auth_peek_is_admin(httpd_req_t *request)
     return is_admin;
 }
 
+uint32_t web_auth_peek_session_id(httpd_req_t *request)
+{
+    uint8_t token[WEB_AUTH_SESSION_TOKEN_SIZE] = {0};
+    if (request == NULL || !token_from_cookie(request, token)) {
+        memset(token, 0, sizeof(token));
+        return 0U;
+    }
+
+    const int64_t now = esp_timer_get_time();
+    uint32_t session_id = 0U;
+    for (size_t index = 0U; index < WEB_AUTH_SESSION_COUNT; ++index) {
+        const web_auth_session_t *session = &s_sessions[index];
+        if (session->active && session->expires_at_us > now &&
+            constant_time_equal(session->token, token, sizeof(token))) {
+            session_id = session->session_id;
+            break;
+        }
+    }
+    memset(token, 0, sizeof(token));
+    return session_id;
+}
+
+esp_err_t web_auth_revoke_session(uint32_t session_id)
+{
+    if (session_id == 0U) return ESP_ERR_INVALID_ARG;
+
+    for (size_t index = 0U; index < WEB_AUTH_SESSION_COUNT; ++index) {
+        if (s_sessions[index].active &&
+            s_sessions[index].session_id == session_id) {
+            memset(&s_sessions[index], 0, sizeof(s_sessions[index]));
+            return ESP_OK;
+        }
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+
 esp_err_t web_auth_require_session(httpd_req_t *request)
 {
     if (web_auth_request_authenticated(request)) {
@@ -682,6 +720,40 @@ static void clear_session_cookie(httpd_req_t *request)
         "yotta_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
 }
 
+static uint32_t allocate_session_id(void)
+{
+    for (size_t attempt = 0U; attempt < 16U; ++attempt) {
+        const uint32_t candidate = esp_random();
+        if (candidate == 0U) continue;
+
+        bool in_use = false;
+        for (size_t index = 0U; index < WEB_AUTH_SESSION_COUNT; ++index) {
+            if (s_sessions[index].active &&
+                s_sessions[index].session_id == candidate) {
+                in_use = true;
+                break;
+            }
+        }
+        if (!in_use) return candidate;
+    }
+
+    /* Random collisions are extraordinarily unlikely; retain a deterministic
+     * nonzero fallback so session creation still has a unique local handle. */
+    for (;;) {
+        uint32_t candidate = s_next_session_id++;
+        if (candidate == 0U) candidate = s_next_session_id++;
+        bool in_use = false;
+        for (size_t index = 0U; index < WEB_AUTH_SESSION_COUNT; ++index) {
+            if (s_sessions[index].active &&
+                s_sessions[index].session_id == candidate) {
+                in_use = true;
+                break;
+            }
+        }
+        if (!in_use) return candidate;
+    }
+}
+
 static bool create_session(httpd_req_t *request,
                             const char *username, bool is_admin)
 {
@@ -706,6 +778,7 @@ static bool create_session(httpd_req_t *request,
     memset(slot, 0, sizeof(*slot));
     esp_fill_random(slot->token, sizeof(slot->token));
     slot->active = true;
+    slot->session_id = allocate_session_id();
     slot->expires_at_us = now + WEB_AUTH_SESSION_TTL_US;
     (void)strlcpy(slot->username, username, sizeof(slot->username));
     slot->is_admin = is_admin;
@@ -909,6 +982,68 @@ esp_err_t web_auth_user_create_handler(httpd_req_t *request)
     s_user_store = next_store;
     memset(&next_store, 0, sizeof(next_store));
     return send_json(request, "{\"ok\":true}");
+}
+
+esp_err_t web_auth_delete_user(const char *username)
+{
+    if (username == NULL || !username_is_valid(username)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!s_initialized && web_auth_init() != ESP_OK) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (strcasecmp(username, s_username) == 0) {
+        /* The built-in administrator credential is managed through setup,
+         * not the additional-user store. It must never be deleted here. */
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    uint32_t user_index = s_user_store.count;
+    for (uint32_t index = 0U; index < s_user_store.count; ++index) {
+        if (strcasecmp(username, s_user_store.users[index].username) == 0) {
+            user_index = index;
+            break;
+        }
+    }
+    if (user_index >= s_user_store.count) return ESP_ERR_NOT_FOUND;
+
+    web_auth_user_store_t next_store = s_user_store;
+    const uint32_t remaining = next_store.count - user_index - 1U;
+    if (remaining > 0U) {
+        memmove(&next_store.users[user_index],
+                &next_store.users[user_index + 1U],
+                (size_t)remaining * sizeof(next_store.users[0]));
+    }
+    next_store.count--;
+    memset(&next_store.users[next_store.count], 0,
+           sizeof(next_store.users[next_store.count]));
+
+    nvs_handle_t handle = 0;
+    esp_err_t error = nvs_open(WEB_AUTH_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (error == ESP_OK) {
+        error = nvs_set_blob(handle, WEB_AUTH_USER_STORE_KEY,
+                             &next_store, sizeof(next_store));
+        if (error == ESP_OK) error = nvs_commit(handle);
+        nvs_close(handle);
+    }
+    if (error != ESP_OK) {
+        memset(&next_store, 0, sizeof(next_store));
+        ESP_LOGE("web_auth", "Could not persist user deletion: %s",
+                 esp_err_to_name(error));
+        return error;
+    }
+
+    s_user_store = next_store;
+    memset(&next_store, 0, sizeof(next_store));
+
+    /* Deleting an account also invalidates every session belonging to it. */
+    for (size_t index = 0U; index < WEB_AUTH_SESSION_COUNT; ++index) {
+        if (s_sessions[index].active &&
+            strcasecmp(s_sessions[index].username, username) == 0) {
+            memset(&s_sessions[index], 0, sizeof(s_sessions[index]));
+        }
+    }
+    return ESP_OK;
 }
 
 esp_err_t web_auth_login_handler(httpd_req_t *request)

@@ -65,6 +65,10 @@ static web_server_status_t s_status = {
 #define WEB_CLIENT_ACTIVE_SECONDS    60U
 static web_server_client_t s_clients[WEB_SERVER_CLIENT_LIMIT];
 static portMUX_TYPE s_clients_lock = portMUX_INITIALIZER_UNLOCKED;
+static portMUX_TYPE s_admin_action_lock = portMUX_INITIALIZER_UNLOCKED;
+static bool s_admin_action_pending;
+static bool s_admin_action_result_ready;
+static web_server_admin_action_result_t s_admin_action_result;
 
 /*
  * Large, short-lived HTTP formatting buffers belong in PSRAM. Keep a safe
@@ -97,25 +101,22 @@ static const char *client_browser_name(const char *agent)
     return "Unknown";
 }
 
-/* Different authenticated accounts must not overwrite each other merely
- * because their browser profiles share an IP address and browser family. */
+/* Authenticated observations are keyed by the actual server-side session,
+ * not only by IP/browser/account. This keeps parallel sessions for one user
+ * independently revocable. Visitors have no session ID and remain grouped by
+ * IP address and browser family. */
 static bool client_identity_matches(const web_server_client_t *entry,
                                     const char *ip,
                                     const char *browser,
                                     bool authenticated,
-                                    const char *username,
-                                    bool administrator)
+                                    uint32_t session_id)
 {
-    if (strcmp(entry->ip_address, ip) != 0 ||
-        strcmp(entry->browser, browser) != 0 ||
-        entry->authenticated != authenticated) {
-        return false;
+    if (entry->authenticated != authenticated) return false;
+    if (authenticated) {
+        return session_id != 0U && entry->session_id == session_id;
     }
-
-    if (!authenticated) return true;
-
-    return entry->administrator == administrator &&
-           strcmp(entry->username, username) == 0;
+    return strcmp(entry->ip_address, ip) == 0 &&
+           strcmp(entry->browser, browser) == 0;
 }
 
 static void track_http_client(httpd_req_t *request)
@@ -172,6 +173,8 @@ static void track_http_client(httpd_req_t *request)
     const char *session_username = web_auth_peek_username(request);
     const bool authenticated = session_username != NULL && session_username[0] != '\0';
     const bool administrator = authenticated && web_auth_peek_is_admin(request);
+    const uint32_t session_id = authenticated
+        ? web_auth_peek_session_id(request) : 0U;
     if (authenticated) {
         (void)strlcpy(username, session_username, sizeof(username));
     }
@@ -197,7 +200,7 @@ static void track_http_client(httpd_req_t *request)
         }
 
         if (client_identity_matches(entry, ip, browser, authenticated,
-                                    username, administrator)) {
+                                    session_id)) {
             slot = entry;
             break;
         }
@@ -216,7 +219,7 @@ static void track_http_client(httpd_req_t *request)
 
     if (slot != NULL) {
         const bool same_client = client_identity_matches(
-            slot, ip, browser, authenticated, username, administrator);
+            slot, ip, browser, authenticated, session_id);
         if (!same_client) {
             memset(slot, 0, sizeof(*slot));
             new_client = true;
@@ -227,10 +230,12 @@ static void track_http_client(httpd_req_t *request)
             (void)strlcpy(slot->username, username, sizeof(slot->username));
             slot->authenticated = true;
             slot->administrator = administrator;
+            slot->session_id = session_id;
         } else {
             slot->username[0] = '\0';
             slot->authenticated = false;
             slot->administrator = false;
+            slot->session_id = 0U;
         }
         if (slot->request_count < UINT32_MAX) slot->request_count++;
         slot->last_seen_seconds = now;
@@ -271,6 +276,108 @@ esp_err_t web_server_get_clients(web_server_client_t *clients, size_t capacity,
     portEXIT_CRITICAL(&s_clients_lock);
     *count = copied;
     return ESP_OK;
+}
+
+static void web_server_admin_action_work(void *argument)
+{
+    web_server_admin_action_request_t *request =
+        (web_server_admin_action_request_t *)argument;
+    if (request == NULL) return;
+
+    esp_err_t result = ESP_ERR_INVALID_ARG;
+    if (request->type == WEB_SERVER_ADMIN_ACTION_REVOKE_SESSION) {
+        result = web_auth_revoke_session(request->session_id);
+    } else if (request->type == WEB_SERVER_ADMIN_ACTION_DELETE_USER) {
+        result = web_auth_delete_user(request->username);
+    }
+
+    if (result == ESP_OK) {
+        portENTER_CRITICAL(&s_clients_lock);
+        for (size_t index = 0U; index < WEB_SERVER_CLIENT_LIMIT; ++index) {
+            web_server_client_t *client = &s_clients[index];
+            if (request->type == WEB_SERVER_ADMIN_ACTION_REVOKE_SESSION) {
+                if (client->session_id == request->session_id) {
+                    memset(client, 0, sizeof(*client));
+                }
+            } else if (request->type == WEB_SERVER_ADMIN_ACTION_DELETE_USER &&
+                       client->authenticated && !client->administrator &&
+                       strcmp(client->username, request->username) == 0) {
+                memset(client, 0, sizeof(*client));
+            }
+        }
+        portEXIT_CRITICAL(&s_clients_lock);
+    }
+
+    portENTER_CRITICAL(&s_admin_action_lock);
+    s_admin_action_result.request_id = request->request_id;
+    s_admin_action_result.result = result;
+    s_admin_action_result_ready = true;
+    s_admin_action_pending = false;
+    portEXIT_CRITICAL(&s_admin_action_lock);
+
+    memset(request, 0, sizeof(*request));
+    heap_caps_free(request);
+}
+
+esp_err_t web_server_queue_admin_action(
+    const web_server_admin_action_request_t *request)
+{
+    if (request == NULL || request->request_id == 0U) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if ((request->type == WEB_SERVER_ADMIN_ACTION_REVOKE_SESSION &&
+         request->session_id == 0U) ||
+        (request->type == WEB_SERVER_ADMIN_ACTION_DELETE_USER &&
+         (request->username[0] == '\0' ||
+          memchr(request->username, '\0', sizeof(request->username)) == NULL)) ||
+        (request->type != WEB_SERVER_ADMIN_ACTION_REVOKE_SESSION &&
+         request->type != WEB_SERVER_ADMIN_ACTION_DELETE_USER)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s_http_server == NULL) return ESP_ERR_INVALID_STATE;
+
+    web_server_admin_action_request_t *work =
+        web_server_alloc_buffer(sizeof(*work));
+    if (work == NULL) return ESP_ERR_NO_MEM;
+    *work = *request;
+
+    portENTER_CRITICAL(&s_admin_action_lock);
+    const bool busy = s_admin_action_pending || s_admin_action_result_ready;
+    if (!busy) s_admin_action_pending = true;
+    portEXIT_CRITICAL(&s_admin_action_lock);
+    if (busy) {
+        heap_caps_free(work);
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    const esp_err_t queue_error =
+        httpd_queue_work(s_http_server, web_server_admin_action_work, work);
+    if (queue_error != ESP_OK) {
+        portENTER_CRITICAL(&s_admin_action_lock);
+        s_admin_action_pending = false;
+        portEXIT_CRITICAL(&s_admin_action_lock);
+        memset(work, 0, sizeof(*work));
+        heap_caps_free(work);
+        return queue_error;
+    }
+    return ESP_OK;
+}
+
+bool web_server_take_admin_action_result(
+    web_server_admin_action_result_t *result)
+{
+    if (result == NULL) return false;
+
+    bool available = false;
+    portENTER_CRITICAL(&s_admin_action_lock);
+    if (s_admin_action_result_ready) {
+        *result = s_admin_action_result;
+        memset(&s_admin_action_result, 0, sizeof(s_admin_action_result));
+        s_admin_action_result_ready = false;
+        available = true;
+    }
+    portEXIT_CRITICAL(&s_admin_action_lock);
+    return available;
 }
 
 /* Static browser assets embedded from the project-level website/ directory. */

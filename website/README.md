@@ -1,4 +1,4 @@
-# Yotta Energy Monitor — Website
+# SIBOS Solar Energy Monitor — Website
 
 The browser UI source of truth is this directory:
 

@@ -23,6 +23,7 @@ set(widgets
     ui_components.c
     ui_theme.c
     ui_time_format.c
+    ui_language.c
     status_bar.c
     pull_tab.c
     navigation_sidebar.c
@@ -35,7 +36,7 @@ list(TRANSFORM widgets PREPEND "src/widgets/")
 idf_component_register(
     SRCS ${master} ${screens} ${widgets}
     INCLUDE_DIRS "include"
-    REQUIRES lvgl sensors storage wifi_manager web_server heap esp_hw_support
+    REQUIRES lvgl sensors storage wifi_manager web_server heap esp_hw_support nvs_flash
 )
 
 # LVGL and lvgl_ui are mutually dependent static libraries. Force extraction

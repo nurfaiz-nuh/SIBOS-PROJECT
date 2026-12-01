@@ -6,7 +6,7 @@
     filesPending: false, files: null, filesPath: "/", filesSource: "sd",
     filesNamespace: "", filePreviewPending: false,
     clientsPending: false, accountsPending: false, accountCreatePending: false,
-    activePage: "home", toastTimer: null,
+    activePage: "home", toastTimer: null, language: "en", statusPending: false,
     auth: { configured: false, authenticated: false, username: "", role: "user", setupMode: false, busy: false },
     lastHistorySequence: null,
     history: {
@@ -28,8 +28,378 @@
   const $ = (selector, root=document) => root.querySelector(selector);
   const $$ = (selector, root=document) => Array.from(root.querySelectorAll(selector));
 
+  const languagePairs = Object.freeze({
+    "DEVICE ACCESS":"AKSES PERANGKAT",
+    "Sign in to your device":"Masuk ke perangkat",
+    "Use your administrator account to access telemetry and board controls.":"Gunakan akun administrator untuk mengakses telemetri dan kontrol papan.",
+    "Username":"Nama pengguna","Password":"Kata sandi","Confirm password":"Konfirmasi kata sandi",
+    "Sign in":"Masuk","Local account login · HTTP traffic is not encrypted":"Login lokal · lalu lintas HTTP tidak dienkripsi",
+    "BOARD CONTROLLER":"PENGENDALI PAPAN","WORKSPACE":"RUANG KERJA",
+    "Home":"Beranda","Charging":"Pengisian","Main Battery":"Baterai Utama",
+    "Discharging":"Pengosongan","MCU Battery":"Baterai MCU","File Lists":"Daftar Berkas",
+    "Users":"Pengguna","English":"Bahasa Inggris","Waiting for device":"Menunggu perangkat",
+    "Trying to reach the board":"Mencoba menghubungi papan","Settings":"Pengaturan",
+    "LOCAL DEVICE INTERFACE":"ANTARMUKA PERANGKAT LOKAL",
+    "Device overview":"Ikhtisar perangkat","Charging input":"Masukan pengisian",
+    "Main battery":"Baterai utama","Power output":"Daya keluaran",
+    "Controller supply":"Catu daya pengendali","Storage browser":"Penjelajah penyimpanan",
+    "Access sessions":"Sesi akses","Device settings":"Pengaturan perangkat",
+    "HOME":"BERANDA","CHARGING":"PENGISIAN","MAIN BATTERY":"BATERAI UTAMA",
+    "DISCHARGING":"PENGOSONGAN","MCU BATTERY":"BATERAI MCU",
+    "FILE LISTS":"DAFTAR BERKAS","USERS":"PENGGUNA","SETTINGS":"PENGATURAN",
+    "OFFLINE":"OFFLINE","LOCAL TIME":"WAKTU LOKAL",
+    "OVERVIEW / DASHBOARD":"IKHTISAR / DASBOR","Your device at a glance":"Ringkasan perangkat Anda",
+    "Monitor your board, connectivity and output from one place.":"Pantau papan, konektivitas, dan keluarannya dari satu tempat.",
+    "ESP32-S3 CONTROL CENTER":"PUSAT KONTROL ESP32-S3",
+    "Powering your":"Menggerakkan","energy insights.":"wawasan energi Anda.",
+    "One place for device health, electrical data and board controls.":"Satu tempat untuk kesehatan perangkat, data listrik, dan kontrol papan.",
+    "LIVE DEVICE":"PERANGKAT LANGSUNG","LOCAL CONTROLLER":"PENGENDALI LOKAL",
+    "LIVE CONNECTION":"KONEKSI LANGSUNG","Device status":"Status perangkat","AUTO REFRESH":"PERBARUI OTOMATIS",
+    "WI-FI STATION":"STASIUN WI-FI","Not connected":"Tidak terhubung",
+    "IP address unavailable":"Alamat IP tidak tersedia","NETWORK LINK":"KONEKSI JARINGAN",
+    "Waiting for connection":"Menunggu koneksi","HTTP SERVER":"SERVER HTTP",
+    "WAITING":"MENUNGGU","Waiting for Wi-Fi address":"Menunggu alamat Wi-Fi",
+    "LISTENING PORT":"PORT DENGAR","BOARD OUTPUT":"KELUARAN PAPAN","UNKNOWN":"TIDAK DIKETAHUI",
+    "OUTPUT MODE":"MODE KELUARAN","ACTIVE HIGH":"AKTIF TINGGI",
+    "HARDWARE CONTROL":"KONTROL PERANGKAT KERAS","Opto + LED output":"Keluaran Opto + LED",
+    "DEVICE LINK":"KONEKSI PERANGKAT","Output unavailable":"Keluaran tidak tersedia",
+    "Connect to the ESP32-S3 web server to send an output command.":"Hubungkan ke server web ESP32-S3 untuk mengirim perintah keluaran.",
+    "TURN ON":"NYALAKAN","TURN OFF":"MATIKAN","Waiting for device API.":"Menunggu API perangkat.",
+    "GPIO output resets to":"Keluaran GPIO akan kembali","after the board reboots.":"setelah papan dimulai ulang.",
+    "SYSTEM HEALTH":"KESEHATAN SISTEM","Connected components":"Komponen terhubung",
+    "Details":"Detail","Wi-Fi STA":"Wi-Fi STA","Network connectivity":"Konektivitas jaringan",
+    "HTTP server":"Server HTTP","Browser interface":"Antarmuka peramban",
+    "Clock ·":"Jam ·","Time unavailable":"Waktu tidak tersedia",
+    "Controller rail monitor":"Monitor jalur daya pengendali","AC output monitor":"Monitor keluaran AC",
+    "DC battery monitor":"Monitor baterai DC","Internal silicon temperature":"Suhu internal chip",
+    "Configuration partition":"Partisi konfigurasi","SPI3 · FAT filesystem":"SPI3 · sistem berkas FAT",
+    "Reserved 8 MiB partition":"Partisi 8 MiB yang dicadangkan",
+    "ENERGY MONITORING":"PEMANTAUAN ENERGI","Measurement overview":"Ikhtisar pengukuran",
+    "WAITING FOR SNAPSHOT":"MENUNGGU SNAPSHOT","MAIN BATTERY VOLTAGE":"TEGANGAN BATERAI UTAMA",
+    "PZEM-017 live snapshot":"Snapshot langsung PZEM-017","CHARGING POWER":"DAYA PENGISIAN",
+    "No charging-input source configured":"Sumber masukan pengisian belum dikonfigurasi",
+    "OUTPUT POWER":"DAYA KELUARAN","PZEM-004T live snapshot":"Snapshot langsung PZEM-004T",
+    "MCU BATTERY":"BATERAI MCU","INA226 bus voltage":"Tegangan bus INA226",
+    "RTC TEMPERATURE":"SUHU RTC","DS3231 sensor":"Sensor DS3231","MCU DIE TEMPERATURE":"SUHU CHIP MCU",
+    "ESP32-S3 internal sensor":"Sensor internal ESP32-S3","SYSTEM RESOURCES":"SUMBER DAYA SISTEM",
+    "System monitor":"Monitor sistem","CORE RESOURCE SNAPSHOT":"SNAPSHOT SUMBER DAYA INTI",
+    "INTERNAL SRAM HEAP · FREE":"HEAP SRAM INTERNAL · BEBAS","Largest block":"Blok terbesar",
+    "· total":"· total","PSRAM HEAP · FREE":"HEAP PSRAM · BEBAS",
+    "NVS FLASH · ENTRIES USED":"NVS FLASH · ENTRI TERPAKAI","Available":"Tersedia",
+    "· partition":"· partisi","SD CARD STORAGE":"PENYIMPANAN KARTU SD",
+    "Waiting":"Menunggu","Capacity unavailable until mounted":"Kapasitas tidak tersedia sebelum dipasang",
+    "SPIFFS STORAGE":"PENYIMPANAN SPIFFS","Reserved":"Dicadangkan",
+    "Partition capacity unavailable":"Kapasitas partisi tidak tersedia",
+    "SYSTEM UPTIME":"WAKTU AKTIF SISTEM","Since last reset":"Sejak reset terakhir",
+    "Memory values describe allocatable heaps, not total physical memory. NVS usage is tracked in entries; reserved partition size is shown separately.":"Nilai memori menunjukkan heap yang dapat dialokasikan, bukan total memori fisik. Penggunaan NVS dihitung berdasarkan entri; ukuran partisi cadangan ditampilkan terpisah.",
+    "LOCAL NETWORK CONTROL ·":"KONTROL JARINGAN LOKAL ·","ENERGY FLOW / INPUT":"ALIRAN ENERGI / MASUK",
+    "Live electrical input and energy accumulation.":"Masukan listrik dan akumulasi energi langsung.",
+    "SOURCE NOT EXPOSED":"SUMBER BELUM TERSEDIA","VOLTAGE":"TEGANGAN",
+    "Input voltage":"Tegangan masukan","CURRENT":"ARUS","Input current":"Arus masukan",
+    "POWER":"DAYA","Instantaneous power":"Daya sesaat","ENERGY":"ENERGI",
+    "Accumulated energy":"Energi terakumulasi","HISTORY":"RIWAYAT",
+    "Power collected (W)":"Daya yang diterima (W)","Charging power":"Daya pengisian",
+    "Discharging power":"Daya pengosongan","NO SAMPLES":"BELUM ADA SAMPEL",
+    "Waiting for telemetry":"Menunggu telemetri",
+    "No charging-input source is currently included in the published sensor snapshot.":"Saat ini tidak ada sumber masukan pengisian dalam snapshot sensor yang dipublikasikan.",
+    "No dedicated charging-input sensor is configured in the current firmware snapshot. The PZEM-017 battery meter is shown on Main Battery and is not assumed to be a separate charger measurement.":"Sensor khusus masukan pengisian belum dikonfigurasi pada firmware saat ini. Pengukur baterai PZEM-017 ditampilkan pada halaman Baterai Utama dan tidak dianggap sebagai pengukuran pengisi daya terpisah.",
+    "CHARGING INPUT":"MASUKAN PENGISIAN","ENERGY STORAGE / BATTERY 01":"PENYIMPANAN ENERGI / BATERAI 01",
+    "Voltage, current, power and stored energy.":"Tegangan, arus, daya, dan energi tersimpan.",
+    "WAITING FOR SENSOR":"MENUNGGU SENSOR","CAPACITY MODEL REQUIRED":"MODEL KAPASITAS DIPERLUKAN",
+    "MAIN ENERGY STORAGE":"PENYIMPANAN ENERGI UTAMA","Waiting for PZEM-017":"Menunggu PZEM-017",
+    "Live PZEM-017 readings are shown below. State of charge still requires a configured battery-capacity model.":"Pembacaan PZEM-017 ditampilkan di bawah. Persentase kapasitas baterai masih memerlukan model kapasitas yang dikonfigurasi.",
+    "BATTERY VOLTAGE":"TEGANGAN BATERAI","CAPACITY":"KAPASITAS","NOT CONFIGURED":"BELUM DIKONFIGURASI",
+    "ALARM":"ALARM","Battery voltage":"Tegangan baterai","Battery current":"Arus baterai",
+    "Battery power":"Daya baterai","Stored energy":"Energi tersimpan","RECENT SAMPLES":"SAMPEL TERBARU",
+    "Battery voltage history":"Riwayat tegangan baterai",
+    "PZEM-017 voltage (V) · collected in this browser session":"Tegangan PZEM-017 (V) · dikumpulkan selama sesi peramban ini",
+    "COLLECTING":"MENGUMPULKAN","Collecting battery voltage samples":"Mengumpulkan sampel tegangan baterai",
+    "Samples are kept in browser memory while this page is open. Capacity and state-of-charge calculation are not configured.":"Sampel disimpan di memori peramban selama halaman ini terbuka. Perhitungan kapasitas dan persentase baterai belum dikonfigurasi.",
+    "MAIN BATTERY · PZEM-017":"BATERAI UTAMA · PZEM-017",
+    "ENERGY FLOW / OUTPUT":"ALIRAN ENERGI / KELUAR",
+    "Output electrical characteristics and connected load.":"Karakteristik keluaran listrik dan beban terhubung.",
+    "Output voltage":"Tegangan keluaran","Load current":"Arus beban","Active power":"Daya aktif",
+    "FREQUENCY":"FREKUENSI","Line frequency":"Frekuensi jaringan","POWER FACTOR":"FAKTOR DAYA",
+    "Load power factor":"Faktor daya beban","Delivered energy":"Energi tersalurkan",
+    "Meter alarm:":"Alarm meter:","Waiting for PZEM-004T":"Menunggu PZEM-004T",
+    "Power delivered (W)":"Daya yang disalurkan (W)","Collecting output power samples":"Mengumpulkan sampel daya keluaran",
+    "Recent PZEM-004T samples are kept in browser memory while this page is open.":"Sampel terbaru PZEM-004T disimpan di memori peramban selama halaman ini terbuka.",
+    "OUTPUT LOAD · PZEM-004T":"BEBAN KELUARAN · PZEM-004T",
+    "CONTROLLER / AUXILIARY POWER":"DAYA PENGENDALI / TAMBAHAN",
+    "Monitor the controller supply and auxiliary battery.":"Pantau catu daya pengendali dan baterai tambahan.",
+    "ESP32-S3 POWER RAIL":"JALUR DAYA ESP32-S3","Live supply measurements":"Pengukuran catu daya langsung",
+    "Live INA226 measurements are read from the shared Core 0 sensor snapshot.":"Pengukuran INA226 langsung dibaca dari snapshot sensor bersama Core 0.",
+    "MONITOR":"MONITOR","DIE TEMP":"SUHU CHIP","Supply voltage":"Tegangan catu daya",
+    "Rail current":"Arus jalur","Supply power":"Daya catu daya","SHUNT VOLTAGE":"TEGANGAN SHUNT",
+    "INA226 shunt voltage":"Tegangan shunt INA226","MCU rail power history":"Riwayat daya jalur MCU",
+    "INA226 power (W) · collected in this browser session":"Daya INA226 (W) · dikumpulkan selama sesi peramban ini",
+    "Collecting INA226 power samples":"Mengumpulkan sampel daya INA226",
+    "Recent valid samples are kept in browser memory while this page is open.":"Sampel valid terbaru disimpan di memori peramban selama halaman ini terbuka.",
+    "MCU BATTERY · INA226":"BATERAI MCU · INA226",
+    "STORAGE / BROWSER":"PENYIMPANAN / PERAMBAN",
+    "Browse files and directories available on the board.":"Jelajahi berkas dan direktori yang tersedia pada papan.",
+    "CHECKING STORAGE":"MEMERIKSA PENYIMPANAN","DEVICE STORAGE":"PENYIMPANAN PERANGKAT",
+    "Checking storage":"Memeriksa penyimpanan",
+    "Browse the SD card and inspect NVS Flash through administrator-only read access.":"Jelajahi kartu SD dan periksa NVS Flash dengan akses baca khusus administrator.",
+    "SD CARD":"KARTU SD","SD Card":"Kartu SD","NVS FLASH":"NVS FLASH","ADMIN":"ADMIN",
+    "↑ Up":"↑ Naik","Refresh ↻":"Segarkan ↻","NAME":"NAMA","TYPE":"JENIS","SIZE":"UKURAN",
+    "Waiting for storage data":"Menunggu data penyimpanan",
+    "Choose SD Card or NVS Flash to browse device storage.":"Pilih Kartu SD atau NVS Flash untuk menjelajahi penyimpanan perangkat.",
+    "FILE PREVIEW":"PRATINJAU BERKAS","File details":"Detail berkas",
+    "READ ONLY · NO FILE CHANGES":"HANYA BACA · BERKAS TIDAK DIUBAH",
+    "CLOSE":"TUTUP","SD CARD · NVS FLASH · READ ONLY":"KARTU SD · NVS FLASH · HANYA BACA",
+    "ACCESS / SESSIONS":"AKSES / SESI","Web Clients":"Klien Web",
+    "See visitors who contacted the HTTP server and identify authenticated sessions.":"Lihat pengunjung yang menghubungi server HTTP dan identifikasi sesi terautentikasi.",
+    "LOCAL AUTHENTICATION":"AUTENTIKASI LOKAL","SIGNED-IN ACCOUNT":"AKUN YANG MASUK",
+    "Signed in":"Sudah masuk","Your account provides access to the device dashboard.":"Akun Anda memberikan akses ke dasbor perangkat.",
+    "ACCOUNT MANAGEMENT":"MANAJEMEN AKUN","Registered user accounts":"Akun pengguna terdaftar",
+    "Create accounts for additional dashboard users.":"Buat akun untuk pengguna dasbor tambahan.",
+    "ACCOUNT":"AKUN","USERNAME":"NAMA PENGGUNA","PASSWORD":"KATA SANDI",
+    "CONFIRM PASSWORD":"KONFIRMASI KATA SANDI",
+    "3–32 characters for username · 12–128 for password":"Nama pengguna 3–32 karakter · kata sandi 12–128 karakter",
+    "CREATE USER":"BUAT PENGGUNA","Loading accounts…":"Memuat akun…",
+    "HTTP CLIENT MONITOR":"MONITOR KLIEN HTTP","Recently observed clients":"Klien yang baru terdeteksi",
+    "CLIENTS":"KLIEN","Waiting for web requests…":"Menunggu permintaan web…",
+    "Authenticated accounts are listed separately, even when they share an IP address and browser family. Unauthenticated visitors are grouped by IP and browser. Active means seen within 60 seconds; records expire after 10 minutes.":"Akun terautentikasi ditampilkan terpisah meskipun menggunakan alamat IP dan jenis peramban yang sama. Pengunjung tanpa autentikasi dikelompokkan berdasarkan IP dan peramban. Aktif berarti terlihat dalam 60 detik; catatan kedaluwarsa setelah 10 menit.",
+    "ACCOUNT SECURITY":"KEAMANAN AKUN","Current session":"Sesi saat ini","Account":"Akun",
+    "Role":"Peran","User":"Pengguna","Session":"Sesi",
+    "HttpOnly session cookie · 8-hour sliding expiry":"Cookie sesi HttpOnly · masa berlaku bergulir 8 jam",
+    "Credential storage":"Penyimpanan kredensial",
+    "Salted PBKDF2-SHA256 verifier in NVS":"Verifikator PBKDF2-SHA256 bersalt di NVS",
+    "SIGN OUT":"KELUAR","ACCESS CONTROL":"KONTROL AKSES",
+    "Client records identify an IP address and browser family, not a guaranteed physical device. Multiple devices behind the same router may share one IP address. Authenticated entries display their account name and role.":"Catatan klien mengidentifikasi alamat IP dan jenis peramban, bukan perangkat fisik tertentu. Beberapa perangkat di balik router yang sama dapat berbagi satu alamat IP. Entri terautentikasi menampilkan nama akun dan perannya.",
+    "PREFERENCES / DEVICE":"PREFERENSI / PERANGKAT","Interface preferences and current device connection details.":"Preferensi antarmuka dan detail koneksi perangkat saat ini.",
+    "CHECKING LINK":"MEMERIKSA KONEKSI","CHECKING":"MEMERIKSA","LANGUAGE":"BAHASA","Interface language":"Bahasa antarmuka",
+    "Choose the language used by this browser. The selection is saved on this browser.":"Pilih bahasa yang digunakan peramban ini. Pilihan disimpan pada peramban ini.",
+    "Display in English":"Tampilkan dalam Bahasa Inggris","Tampilan Bahasa Indonesia":"Tampilan Bahasa Indonesia",
+    "APPEARANCE":"TAMPILAN","Interface theme":"Tema antarmuka",
+    "Choose a palette for this browser. Your selection is stored locally on this device.":"Pilih palet warna untuk peramban ini. Pilihan disimpan secara lokal pada perangkat ini.",
+    "Dark":"Gelap","Deep navy":"Biru navy gelap","Light":"Terang","Soft neutral":"Netral lembut",
+    "NETWORK":"JARINGAN","Wi-Fi station":"Stasiun Wi-Fi","Connection":"Koneksi",
+    "Unknown":"Tidak diketahui","Network name":"Nama jaringan","IPv4 address":"Alamat IPv4",
+    "Manage Wi-Fi credentials from the device's existing display configuration panel.":"Kelola kredensial Wi-Fi dari panel konfigurasi layar perangkat.",
+    "LOCAL WEB SERVICE":"LAYANAN WEB LOKAL","Server status":"Status server",
+    "Listen port":"Port dengar","Board output":"Keluaran papan","GPIO":"GPIO",
+    "SECURITY":"KEAMANAN","Local network access":"Akses jaringan lokal",
+    "Device APIs require an authenticated administrator session. This HTTP connection does not encrypt passwords, session cookies, sensor data or control requests.":"API perangkat memerlukan sesi administrator terautentikasi. Koneksi HTTP ini tidak mengenkripsi kata sandi, cookie sesi, data sensor, atau permintaan kontrol.",
+    "Trusted LAN only":"Hanya LAN tepercaya",
+    "Use this prototype only on a trusted local network. Do not use public Wi-Fi or expose this HTTP service to the internet. HTTPS is planned for a future domain-based version.":"Gunakan prototipe ini hanya pada jaringan lokal tepercaya. Jangan gunakan Wi-Fi publik atau membuka layanan HTTP ini ke internet. HTTPS direncanakan untuk versi berbasis domain mendatang.",
+    "INTERFACE SETTINGS":"PENGATURAN ANTARMUKA",
+    "Device unavailable":"Perangkat tidak tersedia","API not responding":"API tidak merespons",
+    "Web server not reachable":"Server web tidak dapat dijangkau",
+    "The ESP32-S3 API is not reachable. This browser can still preview the interface.":"API ESP32-S3 tidak dapat dijangkau. Peramban ini tetap dapat menampilkan pratinjau antarmuka.",
+    "Preview mode — connect to the board to control GPIO.":"Mode pratinjau — hubungkan ke papan untuk mengontrol GPIO.",
+    "DEVICE ONLINE":"PERANGKAT ONLINE","WI-FI CONNECTED":"WI-FI TERHUBUNG",
+    "BOARD / 01":"PAPAN / 01","SD Card":"Kartu SD","CHECKING":"MEMERIKSA",
+    "DEVICE LINKED":"PERANGKAT TERHUBUNG","Device online":"Perangkat online",
+    "Device connected":"Perangkat terhubung","HTTP interface active":"Antarmuka HTTP aktif",
+    "Waiting for server":"Menunggu server","Station connected":"Stasiun terhubung",
+    "HTTP interface listening":"Antarmuka HTTP mendengarkan",
+    "DEVICE LINK ACTIVE":"KONEKSI PERANGKAT AKTIF","DEVICE LINK":"KONEKSI PERANGKAT",
+    "ON":"NYALA","OFF":"MATI","OUTPUT ON":"KELUARAN NYALA","OUTPUT OFF":"KELUARAN MATI",
+    "Output is active":"Keluaran aktif","Output is inactive":"Keluaran tidak aktif",
+    "Synced with the ESP32-S3.":"Tersinkron dengan ESP32-S3.",
+    "Output command failed. Check the connection.":"Perintah keluaran gagal. Periksa koneksi.",
+    "Sending command to GPIO…":"Mengirim perintah ke GPIO…",
+    "GPIO output switched ON.":"Keluaran GPIO dinyalakan.","GPIO output switched OFF.":"Keluaran GPIO dimatikan.",
+    "LIVE SNAPSHOT":"SNAPSHOT LANGSUNG","COLLECTING":"MENGUMPULKAN",
+    "No files or folders were found in this SD-card directory.":"Tidak ada berkas atau folder pada direktori kartu SD ini.",
+    "This directory is empty":"Direktori ini kosong","SD card is mounted":"Kartu SD terpasang",
+    "SD-card support is disabled":"Dukungan kartu SD dinonaktifkan",
+    "SD card is not mounted":"Kartu SD belum dipasang","Storage listing unavailable":"Daftar penyimpanan tidak tersedia",
+    "NVS Flash is unavailable":"NVS Flash tidak tersedia","NVS Flash is available":"NVS Flash tersedia",
+    "The authenticated administrator session could not read the default NVS partition.":"Sesi administrator terautentikasi tidak dapat membaca partisi NVS bawaan.",
+    "The browser only reads the existing SD-card mount; it does not mount or format the card.":"Peramban hanya membaca kartu SD yang sudah terpasang; peramban tidak memasang atau memformat kartu.",
+    "CLIENT":"KLIEN","Active":"Aktif","Inactive":"Tidak aktif",
+    "Administrator":"Administrator","Administrator account":"Akun administrator",
+    "User account":"Akun pengguna","Visitor":"Pengunjung","Unknown IP":"IP tidak diketahui",
+    "Unknown browser":"Peramban tidak diketahui","Could not load the registered accounts.":"Tidak dapat memuat akun terdaftar.",
+    "Client tracking is temporarily unavailable.":"Pelacakan klien sementara tidak tersedia.",
+    "No web clients observed yet. Open the dashboard from another device to see it here.":"Belum ada klien web yang terdeteksi. Buka dasbor dari perangkat lain untuk melihatnya di sini.",
+    "Use 3–32 letters, digits, dots, underscores or hyphens for the username.":"Gunakan 3–32 huruf, angka, titik, garis bawah, atau tanda hubung untuk nama pengguna.",
+    "Use a password between 12 and 128 characters.":"Gunakan kata sandi sepanjang 12 hingga 128 karakter.",
+    "The passwords do not match.":"Kata sandi tidak cocok.",
+    "CREATING…":"MEMBUAT…","User account created successfully.":"Akun pengguna berhasil dibuat.",
+    "Could not create the account.":"Tidak dapat membuat akun.",
+    "Could not authenticate.":"Autentikasi gagal.",
+    "Could not reach the authentication service. Check the HTTP connection and reload.":"Tidak dapat menghubungi layanan autentikasi. Periksa koneksi HTTP lalu muat ulang.",
+    "Create administrator account":"Buat akun administrator","FIRST-TIME SETUP":"PENGATURAN AWAL",
+    "Create the local administrator account. It can manage users and inspect device storage.":"Buat akun administrator lokal. Akun ini dapat mengelola pengguna dan memeriksa penyimpanan perangkat.",
+    "Sign in with the administrator account or a user account created by the administrator.":"Masuk dengan akun administrator atau akun pengguna yang dibuat administrator.",
+    "CREATE ACCOUNT":"BUAT AKUN","SIGN IN":"MASUK","SIGNING IN…":"SEDANG MASUK…",
+    "ADMINISTRATOR":"ADMINISTRATOR","USER":"PENGGUNA",
+    "Administrator access includes account management, the Web Clients tracker and NVS Flash inspection.":"Akses administrator mencakup pengelolaan akun, pemantau Klien Web, dan pemeriksaan NVS Flash.",
+    "This account can view the device dashboard. Administrator-only storage and account controls are restricted.":"Akun ini dapat melihat dasbor perangkat. Kontrol penyimpanan dan akun khusus administrator dibatasi.",
+    "You have signed out.":"Anda telah keluar.",
+    "Your session expired. Sign in again to continue.":"Sesi Anda telah berakhir. Masuk kembali untuk melanjutkan.",
+    "Username or password is incorrect.":"Nama pengguna atau kata sandi salah.",
+    "Too many failed attempts. Wait 30 seconds and try again.":"Terlalu banyak percobaan gagal. Tunggu 30 detik lalu coba lagi.",
+    "An administrator account already exists. Reload and sign in.":"Akun administrator sudah ada. Muat ulang lalu masuk.",
+    "Could not update the board output.":"Tidak dapat memperbarui keluaran papan.",
+    "Awaiting system snapshot":"Menunggu snapshot sistem",
+    "Filesystem capacity is temporarily unavailable":"Kapasitas sistem berkas sementara tidak tersedia",
+    "Insert and mount a card to read capacity":"Masukkan dan pasang kartu untuk membaca kapasitas",
+    "SD-card support is disabled in this build":"Dukungan kartu SD dinonaktifkan pada build ini",
+    "Partition not found":"Partisi tidak ditemukan","Not mounted":"Belum dipasang",
+    "Mounted":"Terpasang","Disabled":"Dinonaktifkan","Unavailable":"Tidak tersedia",
+    "HIGH VOLTAGE":"TEGANGAN TINGGI","LOW VOLTAGE":"TEGANGAN RENDAH",
+    "CLEAR":"NORMAL","HIGH + LOW":"TINGGI + RENDAH",
+    "Close navigation":"Tutup navigasi","Open navigation":"Buka navigasi",
+    "Sign out":"Keluar","Switch to light theme":"Ganti ke tema terang",
+    "Switch to dark theme":"Ganti ke tema gelap","Switch theme":"Ganti tema",
+    "Close file preview":"Tutup pratinjau berkas",
+    "Switch to English":"Ganti ke bahasa Inggris",
+    "Switch to Bahasa Indonesia":"Ganti ke bahasa Indonesia",
+    "DISPLAY":"TAMPILAN","Page scale":"Skala tampilan",
+    "Increase the overall size of the dashboard. This preference is saved in this browser.":"Perbesar tampilan dasbor secara keseluruhan. Pengaturan ini disimpan di peramban ini.",
+    "Standard":"Standar","Large":"Besar","Extra large":"Sangat besar",
+    "DISCONNECTED":"TERPUTUS","CONNECTED":"TERHUBUNG"
+  });
+  const languagePairsReverse = Object.freeze(
+    Object.fromEntries(Object.entries(languagePairs).map(([english, indonesian]) => [indonesian, english]))
+  );
+  let languageObserver = null;
+
+  function translateValue(value) {
+    if (typeof value !== "string" || !value.trim()) return value;
+    const leading = value.match(/^\s*/)[0];
+    const trailing = value.match(/\s*$/)[0];
+    const core = value.slice(leading.length, value.length - trailing.length || undefined);
+    const dictionary = state.language === "id" ? languagePairs : languagePairsReverse;
+    if (dictionary[core]) return leading + dictionary[core] + trailing;
+
+    if (state.language === "id") {
+      let match = core.match(/^(\d+)(\+)? ITEMS$/);
+      if (match) return leading + match[1] + (match[2] || "") + " ITEM" + trailing;
+      match = core.match(/^(\d+) CLIENTS?$/);
+      if (match) return leading + match[1] + " KLIEN" + trailing;
+      match = core.match(/^(\d+) ACCOUNTS?$/);
+      if (match) return leading + match[1] + " AKUN" + trailing;
+      match = core.match(/^(\d+) req$/i);
+      if (match) return leading + match[1] + " permintaan" + trailing;
+    } else {
+      let match = core.match(/^(\d+)(\+)? ITEM$/);
+      if (match) return leading + match[1] + (match[2] || "") + " ITEMS" + trailing;
+      match = core.match(/^(\d+) KLIEN$/);
+      if (match) return leading + match[1] + " CLIENTS" + trailing;
+      match = core.match(/^(\d+) AKUN$/);
+      if (match) return leading + match[1] + " ACCOUNTS" + trailing;
+    }
+    return value;
+  }
+
+  function translateDocument(root = document.body) {
+    if (!root) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest("script,style,noscript,[data-no-translate],[data-telemetry-value]")) continue;
+      const translated = translateValue(node.nodeValue);
+      if (translated !== node.nodeValue) node.nodeValue = translated;
+    }
+
+    if (root.querySelectorAll) {
+      root.querySelectorAll("[aria-label],[title],[placeholder]").forEach((element) => {
+        ["aria-label","title","placeholder"].forEach((attribute) => {
+          if (!element.hasAttribute(attribute) ||
+              element.closest("[data-no-translate],[data-telemetry-value]")) return;
+          const current = element.getAttribute(attribute);
+          const translated = translateValue(current);
+          if (translated !== current) element.setAttribute(attribute, translated);
+        });
+      });
+    }
+  }
+
+  function setLanguageText(element, value, preserve = false) {
+    if (!element) return;
+    if (preserve) {
+      element.dataset.noTranslate = "true";
+      element.textContent = value == null ? "" : String(value);
+    } else {
+      delete element.dataset.noTranslate;
+      element.textContent = translateValue(value == null ? "" : String(value));
+    }
+  }
+
+  function applyLanguage(language) {
+    state.language = language === "id" ? "id" : "en";
+    document.documentElement.lang = state.language === "id" ? "id" : "en";
+    storageSet("yotta-language", state.language);
+    $$("[data-language-choice]").forEach((button) => {
+      const active = button.dataset.languageChoice === state.language;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    translateDocument();
+    formatClock();
+    const languageToggle = $("#topbar-language-toggle");
+    if (languageToggle) {
+      const nextLanguage = state.language === "id" ? "English" : "Bahasa Indonesia";
+      $("#topbar-language-label").textContent = state.language === "id" ? "EN" : "ID";
+      const switchLabel = translateValue("Switch to " + nextLanguage);
+      languageToggle.setAttribute("aria-label", switchLabel);
+      languageToggle.setAttribute("title", switchLabel);
+      languageToggle.setAttribute("aria-pressed", String(state.language === "id"));
+    }
+    if (pageMeta[state.activePage]) {
+      document.title = translateValue(pageMeta[state.activePage].title) + " · SIBOS Solar Energy Monitor";
+    }
+  }
+
+  function startLanguageObserver() {
+    if (languageObserver || !document.body || !window.MutationObserver) return;
+    languageObserver = new MutationObserver((records) => {
+      records.forEach((record) => {
+        if (record.type === "characterData") {
+          const parent = record.target.parentElement;
+          if (!parent || parent.closest("[data-no-translate],[data-telemetry-value]")) return;
+          const translated = translateValue(record.target.nodeValue);
+          if (translated !== record.target.nodeValue) record.target.nodeValue = translated;
+        } else if (record.type === "attributes") {
+          if (record.target.closest("[data-no-translate],[data-telemetry-value]")) return;
+          const translated = translateValue(record.target.getAttribute(record.attributeName));
+          if (translated !== record.target.getAttribute(record.attributeName)) {
+            record.target.setAttribute(record.attributeName, translated);
+          }
+        } else {
+          record.addedNodes.forEach((node) => {
+            if (node.nodeType === Node.TEXT_NODE) {
+              const parent = node.parentElement;
+              if (!parent || parent.closest("[data-no-translate],[data-telemetry-value]")) return;
+              const translated = translateValue(node.nodeValue);
+              if (translated !== node.nodeValue) node.nodeValue = translated;
+            } else if (node.nodeType === Node.ELEMENT_NODE) {
+              translateDocument(node);
+            }
+          });
+        }
+      });
+    });
+    languageObserver.observe(document.body, {
+      subtree: true, childList: true, characterData: true,
+      attributes: true, attributeFilter: ["aria-label","title","placeholder"]
+    });
+  }
+
   function storageGet(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function storageSet(key,value) { try { localStorage.setItem(key,value); } catch (_) {} }
+
+  function applyPageScale(scale) {
+    const allowed = [100, 110, 120];
+    const parsed = Number(scale);
+    const selected = allowed.includes(parsed) ? parsed : 100;
+    state.pageScale = selected;
+    document.documentElement.style.setProperty("--page-scale", String(selected / 100));
+    document.body.dataset.pageScale = String(selected);
+    $$("[data-scale-choice]").forEach((button) => {
+      const active = Number(button.dataset.scaleChoice) === selected;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    storageSet("yotta-page-scale", String(selected));
+  }
 
   function applyTheme(theme) {
     const selected = theme === "light" ? "light" : "dark";
@@ -71,9 +441,9 @@
       if (active) button.setAttribute("aria-current","page");
       else button.removeAttribute("aria-current");
     });
-    $("#topbar-title").textContent = pageMeta[name].title;
-    $("#breadcrumb-current").textContent = pageMeta[name].breadcrumb;
-    document.title = pageMeta[name].title + " · Yotta Energy Monitor";
+    $("#topbar-title").textContent = translateValue(pageMeta[name].title);
+    $("#breadcrumb-current").textContent = translateValue(pageMeta[name].breadcrumb);
+    document.title = translateValue(pageMeta[name].title) + " · SIBOS Solar Energy Monitor";
     closeSidebar();
     if (name === "files") refreshFiles();
     if (name === "users" && state.auth.role === "admin") {
@@ -97,9 +467,10 @@
 
   function formatClock() {
     const now = new Date();
-    $("#clock").textContent = new Intl.DateTimeFormat(undefined,{hour:"2-digit",minute:"2-digit"}).format(now);
-    $("#date-label").textContent = new Intl.DateTimeFormat(undefined,{weekday:"short",month:"short",day:"numeric"}).format(now).toUpperCase();
-    $("#today-label").textContent = new Intl.DateTimeFormat(undefined,{weekday:"long",month:"long",day:"numeric",year:"numeric"}).format(now);
+    const locale = state.language === "id" ? "id-ID" : "en-US";
+    $("#clock").textContent = new Intl.DateTimeFormat(locale,{hour:"2-digit",minute:"2-digit"}).format(now);
+    $("#date-label").textContent = new Intl.DateTimeFormat(locale,{weekday:"short",month:"short",day:"numeric"}).format(now).toUpperCase();
+    $("#today-label").textContent = new Intl.DateTimeFormat(locale,{weekday:"long",month:"long",day:"numeric",year:"numeric"}).format(now);
   }
 
   async function requestJson(url,options={}) {
@@ -136,9 +507,9 @@
     $("#sidebar-status-dot").classList.remove("online");
     $("#sidebar-status-title").textContent = "Device unavailable";
     $("#sidebar-status-caption").textContent = "API not responding";
-    $("#wifi-ssid").textContent = "Not connected";
+    setLanguageText($("#wifi-ssid"), "DISCONNECTED");
     $("#wifi-ip").textContent = "IP address unavailable";
-    $("#wifi-state-detail").textContent = "Waiting for connection";
+    $("#wifi-state-detail").textContent = "STATION DISCONNECTED";
     setTag($("#wifi-state-tag"),"OFFLINE","error");
     $("#server-address").textContent = "—";
     $("#server-description").textContent = "Web server not reachable";
@@ -167,6 +538,12 @@
     $("#settings-gpio").textContent = "—";
   }
 
+  function formatConnectionState(value) {
+    const normalized = String(value || "unknown").replaceAll("_", " ").trim();
+    if (!normalized) return "UNKNOWN";
+    return normalized.toLowerCase() === "unavailable" ? "Unavailable" : normalized.toUpperCase();
+  }
+
   function updateConnection(data) {
     state.status = data;
     state.apiAvailable = true;
@@ -187,10 +564,15 @@
     $("#sidebar-status-title").textContent = serverRunning ? "Device online" : "Device connected";
     $("#sidebar-status-caption").textContent = serverRunning ? "HTTP interface active" : "Waiting for server";
 
-    $("#wifi-ssid").textContent = wifiConnected ? (wifi.ssid || "Connected") : wifiState.replaceAll("_"," ");
+    setLanguageText($("#wifi-ssid"),
+      wifiConnected && wifi.ssid ? wifi.ssid :
+        formatConnectionState(wifiConnected ? "connected" : wifiState),
+      wifiConnected && Boolean(wifi.ssid));
     $("#wifi-ip").textContent = ip ? "IPv4 · " + ip : "IP address unavailable";
-    $("#wifi-state-detail").textContent = wifiConnected ? "Station connected" : "Station " + wifiState.replaceAll("_"," ");
-    setTag($("#wifi-state-tag"),wifiConnected ? "CONNECTED" : wifiState.toUpperCase(),wifiConnected ? "online" : "error");
+    $("#wifi-state-detail").textContent = "STATION " + formatConnectionState(wifiState);
+    setTag($("#wifi-state-tag"),
+      wifiConnected ? "CONNECTED" : formatConnectionState(wifiState),
+      wifiConnected ? "online" : "error");
     $("#server-address").textContent = serverRunning && ip ? ip : (serverState === "waiting" ? "Waiting…" : "—");
     $("#server-description").textContent = serverRunning ? "HTTP interface listening" : "Server " + serverState;
     $("#server-port").textContent = serverRunning ? String(port) : "—";
@@ -210,9 +592,9 @@
     setComponentState("component-server",serverState.toUpperCase(),serverRunning ? "online" : (serverState === "error" ? "error" : ""));
     $("#settings-link-state").className = "source-status " + (serverRunning ? "status-live" : "status-na");
     $("#settings-link-state").innerHTML = "<i></i> " + (serverRunning ? "DEVICE LINK ACTIVE" : "DEVICE LINK");
-    $("#settings-wifi-state").textContent = wifiState.replaceAll("_"," ");
-    $("#settings-ssid").textContent = wifi.ssid || "—";
-    $("#settings-ip").textContent = ip || "—";
+    $("#settings-wifi-state").textContent = formatConnectionState(wifiState);
+    setLanguageText($("#settings-ssid"), wifi.ssid || "—", Boolean(wifi.ssid));
+    setLanguageText($("#settings-ip"), ip || "—", Boolean(ip));
     $("#settings-server-state").textContent = serverState.toUpperCase();
     $("#settings-port").textContent = String(port);
     $("#settings-output").textContent = outputOn ? "ON · HIGH" : "OFF · LOW";
@@ -220,7 +602,8 @@
   }
 
   async function refreshStatus() {
-    if (!state.auth.authenticated) return;
+    if (!state.auth.authenticated || state.statusPending) return;
+    state.statusPending = true;
     try {
       const data = await requestJson("/api/status");
       if (!data || typeof data !== "object" || typeof data.output !== "boolean") throw new Error("Invalid device status response");
@@ -232,6 +615,8 @@
       }
       if (state.apiAvailable) showToast("Lost connection to the device.");
       setConnectionUnavailable();
+    } finally {
+      state.statusPending = false;
     }
   }
 
@@ -594,6 +979,7 @@
       icon.append(fold);
     }
     const label = document.createElement("span");
+    label.dataset.noTranslate = "true";
     label.textContent = nameText;
     name.append(icon, label);
     const type = document.createElement("span");
@@ -609,7 +995,9 @@
   }
 
   function showStorageDialog(title, meta, content) {
-    $("#storage-dialog-title").textContent = title || "File preview";
+    setLanguageText($("#storage-dialog-title"), title || "File preview", Boolean(title));
+    $("#storage-dialog-meta").dataset.noTranslate = "true";
+    $("#storage-dialog-content").dataset.noTranslate = "true";
     $("#storage-dialog-meta").textContent = meta || "";
     $("#storage-dialog-content").textContent = content || "";
     $("#storage-file-dialog").hidden = false;
@@ -861,8 +1249,10 @@
       const identity = document.createElement("div");
       identity.className = "client-identity";
       const title = document.createElement("strong");
-      title.textContent = client.authenticated ? (client.username || "Administrator") : "Visitor";
+      if (client.authenticated) title.dataset.noTranslate = "true";
+      title.textContent = client.authenticated ? (client.username || "Administrator") : translateValue("Visitor");
       const subtitle = document.createElement("span");
+      subtitle.dataset.noTranslate = "true";
       subtitle.textContent = String(client.ip || "Unknown IP") + " · " + String(client.browser || "Unknown browser");
       identity.append(title, subtitle);
 
@@ -927,6 +1317,7 @@
         const identity = document.createElement("div");
         identity.className = "registered-user-identity";
         const username = document.createElement("strong");
+        username.dataset.noTranslate = "true";
         username.textContent = account.username || "Unknown";
         const role = document.createElement("small");
         role.textContent = account.role === "administrator" ? "Administrator account" : "User account";
@@ -1122,6 +1513,7 @@
     const isAdmin = state.auth.role === "admin";
     $("#auth-gate").hidden = true;
     $("#app-shell").hidden = false;
+    $("#auth-user-name").dataset.noTranslate = "true";
     $("#auth-user-name").textContent = state.auth.username;
     $("#auth-user-role").textContent = isAdmin ? "ADMINISTRATOR" : "USER";
     $("#auth-user-chip").hidden = false;
@@ -1135,6 +1527,9 @@
       state.filesPath = "/";
       updateStorageSourceTabs();
     }
+    $("#users-account-name").dataset.noTranslate = "true";
+    $("#users-account-detail").dataset.noTranslate = "true";
+    $("#users-account-initial").dataset.noTranslate = "true";
     $("#users-account-name").textContent = state.auth.username;
     $("#users-account-detail").textContent = state.auth.username;
     $("#users-account-initial").textContent = state.auth.username.slice(0, 1).toUpperCase();
@@ -1279,7 +1674,10 @@
       refreshFiles();
     });
     $("#theme-toggle").addEventListener("click",() => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+    $("#topbar-language-toggle").addEventListener("click",() => applyLanguage(state.language === "id" ? "en" : "id"));
     $$("[data-theme-choice]").forEach((button) => button.addEventListener("click",() => applyTheme(button.dataset.themeChoice)));
+    $$("[data-language-choice]").forEach((button) => button.addEventListener("click",() => applyLanguage(button.dataset.languageChoice)));
+    $$("[data-scale-choice]").forEach((button) => button.addEventListener("click",() => applyPageScale(button.dataset.scaleChoice)));
     $$("[data-output]").forEach((button) => button.addEventListener("click",() => setOutput(button.dataset.output)));
     window.addEventListener("hashchange",() => {
       const target = window.location.hash.slice(1);
@@ -1297,14 +1695,18 @@
     const savedTheme = storageGet("yotta-theme");
     const systemPrefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
     applyTheme(savedTheme || (systemPrefersLight ? "light" : "dark"));
+    const savedLanguage = storageGet("yotta-language");
+    applyPageScale(storageGet("yotta-page-scale"));
+    applyLanguage(savedLanguage === "id" ? "id" : "en");
+    startLanguageObserver();
     bindEvents();
     formatClock();
     window.setInterval(formatClock,30000);
     loadAuthStatus();
-    window.setInterval(refreshStatus,2500);
-    window.setInterval(refreshTelemetry,2500);
+    window.setInterval(refreshStatus,1000);
+    window.setInterval(refreshTelemetry,1000);
     window.setInterval(() => { if (state.activePage === "files") refreshFiles(); },15000);
-    window.setInterval(() => { if (state.activePage === "users") refreshClients(); },3000);
+    window.setInterval(() => { if (state.activePage === "users") refreshClients(); },1000);
     window.setInterval(() => { if (!state.auth.authenticated) requestJson("/api/auth/status").catch(() => {}); },15000);
   }
 

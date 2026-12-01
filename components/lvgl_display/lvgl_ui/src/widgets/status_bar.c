@@ -1,5 +1,6 @@
 #include "widgets/status_bar.h"
 #include "widgets/ui_components.h"
+#include "widgets/ui_language.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -32,6 +33,19 @@ static float s_temperature_override_c;
 
 static uint8_t s_pull_tab_mask[LV_CANVAS_BUF_SIZE(PULL_TAB_WIDTH,
                                                    PULL_TAB_HEIGHT, 8, 1)];
+
+static void status_bar_set_text_color_if_changed(lv_obj_t *label,
+                                                  lv_color_t color)
+{
+    if (label == NULL) {
+        return;
+    }
+
+    const lv_color_t current = lv_obj_get_style_text_color(label, LV_PART_MAIN);
+    if (!lv_color_eq(current, color)) {
+        lv_obj_set_style_text_color(label, color, LV_PART_MAIN);
+    }
+}
 
 static void status_bar_set_label_text_if_changed(lv_obj_t *label,
                                                  const char *text)
@@ -213,6 +227,7 @@ void status_bar_create(lv_obj_t *parent)
     /* Left: time and date. Keep the field narrow enough to leave the
      * center pull-tab and the right-side connectivity/temperature group clear. */
     s_datetime_label = lv_label_create(s_bar);
+    ui_language_mark_dynamic_label(s_datetime_label);
     lv_label_set_text(s_datetime_label, "--:--  -- ---");
     lv_obj_set_width(s_datetime_label, 116);
     lv_obj_set_style_text_font(s_datetime_label, &lv_font_montserrat_8, LV_PART_MAIN);
@@ -229,6 +244,7 @@ void status_bar_create(lv_obj_t *parent)
     lv_obj_align(wifi_group, LV_ALIGN_RIGHT_MID, -53, 0);
 
     s_wifi_label = lv_label_create(wifi_group);
+    ui_language_mark_dynamic_label(s_wifi_label);
     lv_label_set_text(s_wifi_label, "OFF");
     lv_obj_set_width(s_wifi_label, 34);
     lv_obj_set_style_text_font(s_wifi_label, &lv_font_montserrat_8, LV_PART_MAIN);
@@ -243,6 +259,7 @@ void status_bar_create(lv_obj_t *parent)
     lv_obj_set_style_text_align(s_wifi_icon_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 
     s_temperature_label = lv_label_create(s_bar);
+    ui_language_mark_dynamic_label(s_temperature_label);
     lv_label_set_text(s_temperature_label, "--.-°C");
     lv_obj_set_width(s_temperature_label, 45);
     lv_obj_set_style_text_font(s_temperature_label, &lv_font_montserrat_10, LV_PART_MAIN);
@@ -305,12 +322,12 @@ void status_bar_set_temperature(bool valid, float temperature_c)
         if (valid) {
             (void)snprintf(temperature, sizeof(temperature), "%.1f°C",
                            (double)temperature_c);
-            lv_obj_set_style_text_color(s_temperature_label,
-                                        lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
+            status_bar_set_text_color_if_changed(s_temperature_label,
+                                                  lv_color_hex(UI_COLOR_TEXT));
         } else {
             (void)snprintf(temperature, sizeof(temperature), "--.-°C");
-            lv_obj_set_style_text_color(s_temperature_label,
-                                        lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+            status_bar_set_text_color_if_changed(s_temperature_label,
+                                                  lv_color_hex(UI_COLOR_MUTED));
         }
         status_bar_set_label_text_if_changed(s_temperature_label, temperature);
     }
@@ -334,9 +351,10 @@ static void status_bar_apply_wifi_mode(bool connected, bool connecting, bool ap_
                                         : UI_COLOR_MUTED;
     const lv_color_t text_color = lv_color_hex(color);
 
-    status_bar_set_label_text_if_changed(s_wifi_label, mode);
-    lv_obj_set_style_text_color(s_wifi_label, text_color, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_wifi_icon_label, text_color, LV_PART_MAIN);
+    status_bar_set_label_text_if_changed(s_wifi_label,
+                                          ui_language_translate_text(mode));
+    status_bar_set_text_color_if_changed(s_wifi_label, text_color);
+    status_bar_set_text_color_if_changed(s_wifi_icon_label, text_color);
 }
 
 void status_bar_set_wifi_mode(bool connected, bool connecting, bool ap_active)
@@ -404,11 +422,11 @@ void status_bar_update(const lvgl_master_status_t *status)
     status_bar_set_label_text_if_changed(s_temperature_label, temperature);
 
     if (temperature_valid) {
-        lv_obj_set_style_text_color(s_temperature_label,
-                                    lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
+        status_bar_set_text_color_if_changed(s_temperature_label,
+                                              lv_color_hex(UI_COLOR_TEXT));
     } else {
-        lv_obj_set_style_text_color(s_temperature_label,
-                                    lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+        status_bar_set_text_color_if_changed(s_temperature_label,
+                                              lv_color_hex(UI_COLOR_MUTED));
     }
 
     status_bar_apply_wifi_mode(s_wifi_connected, s_wifi_connecting, s_wifi_ap_mode);

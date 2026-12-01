@@ -1,4 +1,5 @@
 #include "lvgl_master.h"
+#include "esp_log.h"
 
 #include "screens/dashboard_screen.h"
 #include "screens/battery_screen.h"
@@ -14,9 +15,12 @@
 #include "device_data.h"
 #include "storage_manager.h"
 #include "widgets/ui_theme.h"
+#include "widgets/ui_language.h"
 
 #include <stddef.h>
 #include <stdio.h>
+
+static const char *TAG = "lvgl_master";
 
 #define SIDEBAR_COLLAPSED_WIDTH 38
 #define MASTER_STATUS_BAR_HEIGHT 25
@@ -108,8 +112,9 @@ void lvgl_master_create(void)
     int32_t display_height = lv_display_get_vertical_resolution(display);
     if (display_width <= SIDEBAR_COLLAPSED_WIDTH || display_height <= 0) return;
 
-    /* Start in Dark mode to preserve the existing UI appearance. */
+    /* Load persistent display preferences before creating localized labels. */
     ui_theme_init(display);
+    ui_language_init();
 
     s_root = lv_obj_create(NULL);
     if (s_root == NULL) return;
@@ -160,9 +165,25 @@ void lvgl_master_create(void)
     top_panel_init(s_root);
     master_login_notification_create();
 
+    ESP_LOGI(TAG,
+             "UI object map: root=%p page_area=%p home=%p charging=%p "
+             "main_battery=%p discharging=%p mcu_battery=%p files=%p users=%p "
+             "sidebar=%p login_notification=%p",
+             (void *)s_root, (void *)s_page_area,
+             (void *)s_pages[LVGL_MASTER_PAGE_HOME],
+             (void *)s_pages[LVGL_MASTER_PAGE_CHARGING],
+             (void *)s_pages[LVGL_MASTER_PAGE_MAIN_BATTERY],
+             (void *)s_pages[LVGL_MASTER_PAGE_DISCHARGING],
+             (void *)s_pages[LVGL_MASTER_PAGE_MCU_BATTERY],
+             (void *)s_pages[LVGL_MASTER_PAGE_FILE_LISTS],
+             (void *)s_pages[LVGL_MASTER_PAGE_LOGGED_USERS],
+             (void *)s_sidebar.root, (void *)s_login_notification);
+
     s_active_page = LVGL_MASTER_PAGE_HOME;
     lv_screen_load(s_root);
     ui_theme_refresh();
+    ui_language_refresh();
+    ui_language_start_refresh();
 }
 
 void lvgl_master_show_page(lvgl_master_page_t page)
@@ -197,7 +218,6 @@ void lvgl_master_set_status(const lvgl_master_status_t *status)
 {
     status_bar_update(status);
     dashboard_screen_set_status(status);
-    ui_theme_refresh();
 }
 
 static ui_device_status_t map_device_status(device_status_t status,
@@ -287,19 +307,16 @@ void lvgl_master_set_battery_data(lvgl_battery_id_t battery,
         navigation_sidebar_set_mcu_battery(&s_sidebar, valid,
                                            data != NULL ? data->state_of_charge_percent : 0.0f);
     }
-    ui_theme_refresh();
 }
 
 void lvgl_master_set_charging_data(const lvgl_master_power_data_t *data)
 {
     charging_screen_set_data(data);
-    ui_theme_refresh();
 }
 
 void lvgl_master_set_discharging_data(const lvgl_master_power_data_t *data)
 {
     discharging_screen_set_data(data);
-    ui_theme_refresh();
 }
 
 void lvgl_master_set_file_entries(const lvgl_master_file_entry_t *entries, size_t count)

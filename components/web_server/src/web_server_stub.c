@@ -52,6 +52,20 @@ esp_err_t web_server_get_clients(web_server_client_t *clients, size_t capacity,
     return ESP_OK;
 }
 
+esp_err_t web_server_queue_admin_action(
+    const web_server_admin_action_request_t *request)
+{
+    (void)request;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+bool web_server_take_admin_action_result(
+    web_server_admin_action_result_t *result)
+{
+    (void)result;
+    return false;
+}
+
 esp_err_t web_server_get_auth_status(bool *configured)
 {
     if (configured == NULL) return ESP_ERR_INVALID_ARG;

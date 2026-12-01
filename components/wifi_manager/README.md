@@ -11,7 +11,7 @@ ESP-IDF Wi-Fi lifecycle manager for STA connectivity, persistent networks, recov
 - If the station later disconnects, the recovery AP is brought back immediately and the manager attempts up to three automatic STA reconnects.
 - If no network is saved or the connection fails, the recovery AP remains available so the user can enter another network from the device UI.
 
-The default recovery AP SSID is `Yotta-Setup`. By default, a random password is generated on first initialization and stored in the Wi-Fi manager NVS namespace. The password is shown on the device's Wi-Fi configuration page, but is not printed in the serial log. The AP uses `192.168.4.1`.
+The default recovery AP SSID is `SIBOS-Setup`. By default, a random password is generated on first initialization and stored in the Wi-Fi manager NVS namespace. The password is shown on the device's Wi-Fi configuration page, but is not printed in the serial log. The AP uses `192.168.4.1`.
 
 When the HTTP server component is enabled, its dashboard is reachable through the recovery AP at `http://192.168.4.1/` while the AP is active.
 

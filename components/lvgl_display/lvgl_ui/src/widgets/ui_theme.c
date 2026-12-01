@@ -121,34 +121,40 @@ static void refresh_object_part(lv_obj_t *obj, lv_part_t part)
 {
     lv_color_t mapped;
 
+    lv_color_t current = lv_obj_get_style_bg_color(obj, part);
     if (lv_obj_get_style_bg_opa(obj, part) > LV_OPA_MIN &&
-        remap_palette_color(lv_obj_get_style_bg_color(obj, part), &mapped)) {
+        remap_palette_color(current, &mapped) && !lv_color_eq(current, mapped)) {
         lv_obj_set_style_bg_color(obj, mapped, part);
     }
 
     /* Gradient colors are palette-backed too, so mode changes update both stops. */
-    if (remap_palette_color(lv_obj_get_style_bg_grad_color(obj, part), &mapped)) {
+    current = lv_obj_get_style_bg_grad_color(obj, part);
+    if (remap_palette_color(current, &mapped) && !lv_color_eq(current, mapped)) {
         lv_obj_set_style_bg_grad_color(obj, mapped, part);
     }
 
-    if (remap_palette_color(lv_obj_get_style_text_color(obj, part), &mapped)) {
+    current = lv_obj_get_style_text_color(obj, part);
+    if (remap_palette_color(current, &mapped) && !lv_color_eq(current, mapped)) {
         lv_obj_set_style_text_color(obj, mapped, part);
     }
 
     /* Recolor alpha-mask images (for example, the configuration pull tab)
      * with the active palette just like object backgrounds and text. */
+    current = lv_obj_get_style_image_recolor(obj, part);
     if (lv_obj_get_style_image_recolor_opa(obj, part) > LV_OPA_MIN &&
-        remap_palette_color(lv_obj_get_style_image_recolor(obj, part), &mapped)) {
+        remap_palette_color(current, &mapped) && !lv_color_eq(current, mapped)) {
         lv_obj_set_style_image_recolor(obj, mapped, part);
     }
 
+    current = lv_obj_get_style_border_color(obj, part);
     if (lv_obj_get_style_border_width(obj, part) > 0 &&
-        remap_palette_color(lv_obj_get_style_border_color(obj, part), &mapped)) {
+        remap_palette_color(current, &mapped) && !lv_color_eq(current, mapped)) {
         lv_obj_set_style_border_color(obj, mapped, part);
     }
 
+    current = lv_obj_get_style_line_color(obj, part);
     if (lv_obj_get_style_line_width(obj, part) > 0 &&
-        remap_palette_color(lv_obj_get_style_line_color(obj, part), &mapped)) {
+        remap_palette_color(current, &mapped) && !lv_color_eq(current, mapped)) {
         lv_obj_set_style_line_color(obj, mapped, part);
     }
 }

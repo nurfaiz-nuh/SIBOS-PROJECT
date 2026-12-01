@@ -1,6 +1,7 @@
 #include <LovyanGFX.hpp>
 #include "lvgl_port.hpp"
 #include "lgfx_config.hpp"
+#include "core/lv_obj_class_private.h"
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -16,6 +17,300 @@ LGFX lcd;
 
 static lvgl_port_perf_stats_t s_perf_stats;
 
+/*
+ * LVGL 9.6 keeps 32 invalid areas and replaces them with a full-screen area
+ * when another non-contained area arrives. Observe invalidations through the
+ * display event API and close each sample only after LV_EVENT_REFR_READY.
+ */
+constexpr uint32_t LVGL_INV_DIAG_CAPACITY = 32U;
+
+struct lvgl_invalidation_window_t {
+    uint32_t request_count;
+    uint32_t distinct_count;
+    uint32_t stored_count;
+    uint64_t requested_pixels;
+    uint64_t noncontained_pixels;
+    uint32_t max_event_width;
+    uint32_t max_event_height;
+    uint64_t max_event_pixels;
+    lv_area_t stored_areas[LVGL_INV_DIAG_CAPACITY];
+    lv_area_t bounds;
+    bool bounds_valid;
+    bool overflowed;
+};
+
+struct lvgl_invalidation_totals_t {
+    uint64_t refresh_count;
+    uint64_t request_count;
+    uint64_t distinct_count;
+    uint64_t requested_pixels;
+    uint64_t noncontained_pixels;
+    uint64_t overflow_frames;
+    uint32_t max_requests_per_refresh;
+    uint32_t max_distinct_per_refresh;
+    uint32_t max_event_width;
+    uint32_t max_event_height;
+    uint64_t max_event_pixels;
+    uint64_t max_union_pixels;
+    uint32_t max_bounds_width;
+    uint32_t max_bounds_height;
+    uint64_t max_bounds_pixels;
+};
+
+static lvgl_invalidation_window_t s_invalidation_window;
+static lvgl_invalidation_totals_t s_invalidation_totals;
+
+static uint64_t lvgl_port_area_pixels(const lv_area_t *area)
+{
+    if (area == nullptr) return 0U;
+
+    const int32_t width = lv_area_get_width(area);
+    const int32_t height = lv_area_get_height(area);
+    if (width <= 0 || height <= 0) return 0U;
+
+    return static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
+}
+
+static void lvgl_port_extend_invalidation_bounds(const lv_area_t *area)
+{
+    if (area == nullptr) return;
+
+    if (!s_invalidation_window.bounds_valid) {
+        s_invalidation_window.bounds = *area;
+        s_invalidation_window.bounds_valid = true;
+        return;
+    }
+
+    if (area->x1 < s_invalidation_window.bounds.x1)
+        s_invalidation_window.bounds.x1 = area->x1;
+    if (area->y1 < s_invalidation_window.bounds.y1)
+        s_invalidation_window.bounds.y1 = area->y1;
+    if (area->x2 > s_invalidation_window.bounds.x2)
+        s_invalidation_window.bounds.x2 = area->x2;
+    if (area->y2 > s_invalidation_window.bounds.y2)
+        s_invalidation_window.bounds.y2 = area->y2;
+}
+
+/* Exact rectangle-union coverage for the stored, containment-filtered areas. */
+static uint64_t lvgl_port_invalidation_union_pixels(void)
+{
+    const lv_display_t *disp = lv_display_get_default();
+    if (disp == nullptr || s_invalidation_window.stored_count == 0U) return 0U;
+
+    const int32_t hor_res = lv_display_get_horizontal_resolution(disp);
+    const int32_t ver_res = lv_display_get_vertical_resolution(disp);
+    if (hor_res <= 0 || ver_res <= 0) return 0U;
+
+    lv_area_t clipped[LVGL_INV_DIAG_CAPACITY];
+    int32_t y_edges[LVGL_INV_DIAG_CAPACITY * 2U];
+    uint32_t clipped_count = 0U;
+    uint32_t edge_count = 0U;
+
+    for (uint32_t i = 0U; i < s_invalidation_window.stored_count; ++i) {
+        lv_area_t area = s_invalidation_window.stored_areas[i];
+        if (area.x1 < 0) area.x1 = 0;
+        if (area.y1 < 0) area.y1 = 0;
+        if (area.x2 >= hor_res) area.x2 = hor_res - 1;
+        if (area.y2 >= ver_res) area.y2 = ver_res - 1;
+        if (area.x1 > area.x2 || area.y1 > area.y2) continue;
+
+        clipped[clipped_count++] = area;
+        y_edges[edge_count++] = area.y1;
+        y_edges[edge_count++] = area.y2 + 1;
+    }
+
+    /* Insertion-sort and compact the y coordinates into unique band edges. */
+    for (uint32_t i = 1U; i < edge_count; ++i) {
+        const int32_t value = y_edges[i];
+        uint32_t j = i;
+        while (j > 0U && y_edges[j - 1U] > value) {
+            y_edges[j] = y_edges[j - 1U];
+            --j;
+        }
+        y_edges[j] = value;
+    }
+
+    uint32_t unique_edges = 0U;
+    for (uint32_t i = 0U; i < edge_count; ++i) {
+        if (unique_edges == 0U || y_edges[i] != y_edges[unique_edges - 1U]) {
+            y_edges[unique_edges++] = y_edges[i];
+        }
+    }
+
+    struct x_interval_t {
+        int32_t first;
+        int32_t end_exclusive;
+    };
+
+    uint64_t union_pixels = 0U;
+    for (uint32_t band = 0U; band + 1U < unique_edges; ++band) {
+        const int32_t y1 = y_edges[band];
+        const int32_t y2 = y_edges[band + 1U];
+        if (y2 <= y1) continue;
+
+        x_interval_t intervals[LVGL_INV_DIAG_CAPACITY];
+        uint32_t interval_count = 0U;
+        for (uint32_t i = 0U; i < clipped_count; ++i) {
+            const lv_area_t *area = &clipped[i];
+            if (area->y1 <= y1 && area->y2 + 1 >= y2) {
+                intervals[interval_count++] = {area->x1, area->x2 + 1};
+            }
+        }
+
+        for (uint32_t i = 1U; i < interval_count; ++i) {
+            const x_interval_t value = intervals[i];
+            uint32_t j = i;
+            while (j > 0U && intervals[j - 1U].first > value.first) {
+                intervals[j] = intervals[j - 1U];
+                --j;
+            }
+            intervals[j] = value;
+        }
+
+        if (interval_count == 0U) continue;
+
+        int32_t merged_first = intervals[0].first;
+        int32_t merged_end = intervals[0].end_exclusive;
+        uint64_t covered_width = 0U;
+        for (uint32_t i = 1U; i < interval_count; ++i) {
+            if (intervals[i].first <= merged_end) {
+                if (intervals[i].end_exclusive > merged_end)
+                    merged_end = intervals[i].end_exclusive;
+            }
+            else {
+                covered_width += static_cast<uint64_t>(merged_end - merged_first);
+                merged_first = intervals[i].first;
+                merged_end = intervals[i].end_exclusive;
+            }
+        }
+        covered_width += static_cast<uint64_t>(merged_end - merged_first);
+        union_pixels += covered_width * static_cast<uint64_t>(y2 - y1);
+    }
+
+    return union_pixels;
+}
+
+static void lvgl_port_finish_invalidation_frame(void)
+{
+    s_invalidation_totals.refresh_count++;
+    s_invalidation_totals.request_count += s_invalidation_window.request_count;
+    s_invalidation_totals.distinct_count += s_invalidation_window.distinct_count;
+    s_invalidation_totals.requested_pixels += s_invalidation_window.requested_pixels;
+    s_invalidation_totals.noncontained_pixels +=
+        s_invalidation_window.noncontained_pixels;
+
+    if (s_invalidation_window.request_count >
+        s_invalidation_totals.max_requests_per_refresh) {
+        s_invalidation_totals.max_requests_per_refresh =
+            s_invalidation_window.request_count;
+    }
+    if (s_invalidation_window.distinct_count >
+        s_invalidation_totals.max_distinct_per_refresh) {
+        s_invalidation_totals.max_distinct_per_refresh =
+            s_invalidation_window.distinct_count;
+    }
+    if (s_invalidation_window.overflowed) {
+        s_invalidation_totals.overflow_frames++;
+    }
+    if (s_invalidation_window.max_event_pixels >
+        s_invalidation_totals.max_event_pixels) {
+        s_invalidation_totals.max_event_pixels =
+            s_invalidation_window.max_event_pixels;
+        s_invalidation_totals.max_event_width =
+            s_invalidation_window.max_event_width;
+        s_invalidation_totals.max_event_height =
+            s_invalidation_window.max_event_height;
+    }
+
+    const uint64_t union_pixels = lvgl_port_invalidation_union_pixels();
+    if (union_pixels > s_invalidation_totals.max_union_pixels) {
+        s_invalidation_totals.max_union_pixels = union_pixels;
+    }
+
+    if (s_invalidation_window.bounds_valid) {
+        const uint32_t width =
+            static_cast<uint32_t>(lv_area_get_width(&s_invalidation_window.bounds));
+        const uint32_t height =
+            static_cast<uint32_t>(lv_area_get_height(&s_invalidation_window.bounds));
+        const uint64_t pixels = static_cast<uint64_t>(width) * height;
+        if (pixels > s_invalidation_totals.max_bounds_pixels) {
+            s_invalidation_totals.max_bounds_pixels = pixels;
+            s_invalidation_totals.max_bounds_width = width;
+            s_invalidation_totals.max_bounds_height = height;
+        }
+    }
+
+    memset(&s_invalidation_window, 0, sizeof(s_invalidation_window));
+}
+
+static void lvgl_port_invalidation_diag_cb(lv_event_t *event)
+{
+    if (event == nullptr) return;
+
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_INVALIDATE_AREA) {
+        const lv_area_t *area =
+            static_cast<const lv_area_t *>(lv_event_get_param(event));
+        if (area == nullptr) return;
+
+        const uint32_t width = static_cast<uint32_t>(lv_area_get_width(area));
+        const uint32_t height = static_cast<uint32_t>(lv_area_get_height(area));
+        const uint64_t pixels = lvgl_port_area_pixels(area);
+
+        s_invalidation_window.request_count++;
+        s_invalidation_window.requested_pixels += pixels;
+        if (pixels > s_invalidation_window.max_event_pixels) {
+            s_invalidation_window.max_event_pixels = pixels;
+            s_invalidation_window.max_event_width = width;
+            s_invalidation_window.max_event_height = height;
+        }
+
+        lvgl_port_extend_invalidation_bounds(area);
+
+        /* Mirror LVGL's single-area containment check before queue insertion. */
+        for (uint32_t i = 0U; i < s_invalidation_window.stored_count; ++i) {
+            const lv_area_t *stored = &s_invalidation_window.stored_areas[i];
+            const bool contained =
+                area->x1 >= stored->x1 && area->y1 >= stored->y1 &&
+                area->x2 <= stored->x2 && area->y2 <= stored->y2;
+            if (contained) return;
+        }
+
+        s_invalidation_window.distinct_count++;
+        s_invalidation_window.noncontained_pixels += pixels;
+
+        if (s_invalidation_window.distinct_count > LVGL_INV_DIAG_CAPACITY) {
+            /*
+             * This is the exact point where LVGL replaces its 32 queued
+             * rectangles with the full screen. Mirror that effective queue
+             * state so subsequent requests are correctly treated as contained.
+             */
+            const lv_display_t *disp = lv_display_get_default();
+            const int32_t hor_res =
+                disp != nullptr ? lv_display_get_horizontal_resolution(disp) : 0;
+            const int32_t ver_res =
+                disp != nullptr ? lv_display_get_vertical_resolution(disp) : 0;
+
+            s_invalidation_window.overflowed = true;
+            if (hor_res > 0 && ver_res > 0) {
+                const lv_area_t full_area = {0, 0, hor_res - 1, ver_res - 1};
+                s_invalidation_window.stored_areas[0] = full_area;
+                s_invalidation_window.stored_count = 1U;
+                lvgl_port_extend_invalidation_bounds(&full_area);
+            }
+        }
+        else if (!s_invalidation_window.overflowed &&
+                 s_invalidation_window.stored_count < LVGL_INV_DIAG_CAPACITY) {
+            s_invalidation_window.stored_areas[
+                s_invalidation_window.stored_count++] = *area;
+        }
+        return;
+    }
+
+    if (code == LV_EVENT_REFR_READY) {
+        lvgl_port_finish_invalidation_frame();
+    }
+}
 #if CONFIG_LV_USE_PROFILER
 namespace {
 
@@ -62,10 +357,41 @@ struct lvgl_profile_task_summary_t {
     uint32_t unmatched_ends;
 };
 
+constexpr uint32_t LVGL_PROFILE_MAX_OBJECTS = 64;
+constexpr uint32_t LVGL_PROFILE_OBJECT_NAME_LEN = 40;
+
+struct lvgl_profile_object_callsite_t {
+    uintptr_t pc;
+    uint32_t calls;
+};
+
+struct lvgl_profile_object_t {
+    const lv_obj_t *object;
+    const lv_obj_t *parent;
+    char name[LVGL_PROFILE_OBJECT_NAME_LEN];
+    char parent_name[LVGL_PROFILE_OBJECT_NAME_LEN];
+    int32_t sibling_index;
+    uint32_t child_count;
+    uint32_t calls;
+    uint32_t full_calls;
+    uint32_t area_calls;
+    uint64_t requested_pixels;
+    uint64_t max_area_pixels;
+    uint32_t max_area_width;
+    uint32_t max_area_height;
+    lv_area_t object_coords;
+    lv_area_t max_area;
+    lvgl_profile_object_callsite_t callsites[3];
+    uint32_t untracked_callsite_calls;
+};
+
 static portMUX_TYPE s_profile_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool s_profile_active;
 static lvgl_profile_task_t s_profile_tasks[LVGL_PROFILE_MAX_TASKS];
 static lvgl_profile_aggregate_t s_profile_aggregates[LVGL_PROFILE_MAX_AGGREGATES];
+static lvgl_profile_object_t s_profile_objects[LVGL_PROFILE_MAX_OBJECTS];
+static uint32_t s_profile_object_count;
+static uint32_t s_profile_object_dropped_calls;
 
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
 constexpr UBaseType_t LVGL_PROFILE_MAX_RUNTIME_TASKS = 96;
@@ -228,6 +554,141 @@ static void lvgl_profile_copy_task_name(char *dest, const char *src)
     dest[i] = '\0';
 }
 
+static void lvgl_profile_copy_object_name(char *dest, const char *src)
+{
+    uint32_t i = 0U;
+    if (src != nullptr) {
+        while (i + 1U < LVGL_PROFILE_OBJECT_NAME_LEN && src[i] != '\0') {
+            dest[i] = src[i];
+            ++i;
+        }
+    }
+    dest[i] = '\0';
+}
+
+static void lvgl_profile_record_object_invalidation(const lv_obj_t *obj,
+                                                    const lv_area_t *requested_area,
+                                                    bool full_object,
+                                                    uintptr_t caller_pc)
+{
+    if (!s_profile_active || obj == nullptr) return;
+
+    lv_area_t visible_area = {};
+    if (requested_area != nullptr) {
+        visible_area = *requested_area;
+    }
+    else {
+        lv_obj_get_coords(obj, &visible_area);
+    }
+
+    /* Use LVGL's own visibility clipping to avoid counting fully clipped objects. */
+    if (!lv_obj_area_is_visible(obj, &visible_area)) return;
+
+    const uint64_t pixels = lvgl_port_area_pixels(&visible_area);
+    if (pixels == 0U) return;
+
+    char object_name[LVGL_PROFILE_OBJECT_NAME_LEN] = {};
+    char parent_name[LVGL_PROFILE_OBJECT_NAME_LEN] = {};
+
+    const lv_obj_class_t *obj_class = lv_obj_get_class(obj);
+    lvgl_profile_copy_object_name(
+        object_name, obj_class != nullptr ? obj_class->name : "<unknown>");
+#if LV_USE_OBJ_NAME
+    lv_obj_get_name_resolved(obj, object_name, sizeof(object_name));
+#endif
+
+    const lv_obj_t *parent = lv_obj_get_parent(obj);
+    if (parent != nullptr) {
+        const lv_obj_class_t *parent_class = lv_obj_get_class(parent);
+        lvgl_profile_copy_object_name(
+            parent_name, parent_class != nullptr ? parent_class->name : "<unknown>");
+#if LV_USE_OBJ_NAME
+        lv_obj_get_name_resolved(parent, parent_name, sizeof(parent_name));
+#endif
+    }
+    else {
+        lvgl_profile_copy_object_name(parent_name, "<screen>");
+    }
+
+    lv_area_t object_coords = {};
+    lv_obj_get_coords(obj, &object_coords);
+    const int32_t sibling_index = lv_obj_get_index(obj);
+    const uint32_t child_count = lv_obj_get_child_count(obj);
+
+    portENTER_CRITICAL(&s_profile_mux);
+    if (s_profile_active) {
+        lvgl_profile_object_t *entry = nullptr;
+        lvgl_profile_object_t *available = nullptr;
+
+        for (uint32_t i = 0U; i < LVGL_PROFILE_MAX_OBJECTS; ++i) {
+            lvgl_profile_object_t *candidate = &s_profile_objects[i];
+            if (candidate->object == obj) {
+                entry = candidate;
+                break;
+            }
+            if (available == nullptr && candidate->object == nullptr) {
+                available = candidate;
+            }
+        }
+
+        if (entry == nullptr) {
+            entry = available;
+            if (entry != nullptr) {
+                memset(entry, 0, sizeof(*entry));
+                entry->object = obj;
+                entry->parent = parent;
+                entry->sibling_index = sibling_index;
+                entry->child_count = child_count;
+                entry->object_coords = object_coords;
+                lvgl_profile_copy_object_name(entry->name, object_name);
+                lvgl_profile_copy_object_name(entry->parent_name, parent_name);
+                s_profile_object_count++;
+            }
+        }
+
+        if (entry != nullptr) {
+            entry->calls++;
+            if (full_object) entry->full_calls++;
+            else entry->area_calls++;
+            entry->requested_pixels += pixels;
+            if (pixels > entry->max_area_pixels) {
+                entry->max_area_pixels = pixels;
+                entry->max_area_width =
+                    static_cast<uint32_t>(lv_area_get_width(&visible_area));
+                entry->max_area_height =
+                    static_cast<uint32_t>(lv_area_get_height(&visible_area));
+                entry->max_area = visible_area;
+            }
+
+            bool callsite_found = false;
+            uint32_t empty_callsite = 3U;
+            for (uint32_t i = 0U; i < 3U; ++i) {
+                if (entry->callsites[i].pc == caller_pc) {
+                    entry->callsites[i].calls++;
+                    callsite_found = true;
+                    break;
+                }
+                if (empty_callsite == 3U && entry->callsites[i].calls == 0U) {
+                    empty_callsite = i;
+                }
+            }
+            if (!callsite_found) {
+                if (empty_callsite < 3U) {
+                    entry->callsites[empty_callsite].pc = caller_pc;
+                    entry->callsites[empty_callsite].calls = 1U;
+                }
+                else {
+                    entry->untracked_callsite_calls++;
+                }
+            }
+        }
+        else {
+            s_profile_object_dropped_calls++;
+        }
+    }
+    portEXIT_CRITICAL(&s_profile_mux);
+}
+
 static lvgl_profile_task_t *lvgl_profile_find_task(TaskHandle_t handle)
 {
     for (uint32_t i = 0; i < LVGL_PROFILE_MAX_TASKS; ++i) {
@@ -286,6 +747,33 @@ static lvgl_profile_aggregate_t *lvgl_profile_get_aggregate(
 }
 
 } // namespace
+
+#if CONFIG_LV_USE_PROFILER
+/*
+ * Linker-wrapped LVGL invalidation entry points preserve the originating
+ * lv_obj_t before LVGL reduces it to a display-level rectangle event.
+ */
+extern "C" lv_result_t __real_lv_obj_invalidate(const lv_obj_t *obj);
+extern "C" lv_result_t __real_lv_obj_invalidate_area(const lv_obj_t *obj,
+                                                       const lv_area_t *area);
+
+extern "C" lv_result_t __wrap_lv_obj_invalidate(const lv_obj_t *obj)
+{
+    lvgl_profile_record_object_invalidation(
+        obj, nullptr, true,
+        reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
+    return __real_lv_obj_invalidate(obj);
+}
+
+extern "C" lv_result_t __wrap_lv_obj_invalidate_area(const lv_obj_t *obj,
+                                                       const lv_area_t *area)
+{
+    lvgl_profile_record_object_invalidation(
+        obj, area, false,
+        reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
+    return __real_lv_obj_invalidate_area(obj, area);
+}
+#endif
 
 extern "C" void lvgl_port_profile_scope_begin(const char *tag)
 {
@@ -387,8 +875,14 @@ void lvgl_port_profile_reset(void)
     portENTER_CRITICAL(&s_profile_mux);
     memset(s_profile_tasks, 0, sizeof(s_profile_tasks));
     memset(s_profile_aggregates, 0, sizeof(s_profile_aggregates));
+    memset(s_profile_objects, 0, sizeof(s_profile_objects));
+    s_profile_object_count = 0U;
+    s_profile_object_dropped_calls = 0U;
     s_profile_active = false;
     portEXIT_CRITICAL(&s_profile_mux);
+
+    memset(&s_invalidation_window, 0, sizeof(s_invalidation_window));
+    memset(&s_invalidation_totals, 0, sizeof(s_invalidation_totals));
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
     lvgl_profile_runtime_reset();
 #endif
@@ -426,6 +920,81 @@ void lvgl_port_profile_report(void)
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
     lvgl_profile_runtime_report();
 #endif
+
+    ESP_LOGI(TAG,
+             "LVGL invalidation profile: refreshes=%llu requests=%llu distinct=%llu "
+             "max_requests=%lu max_distinct=%lu overflow_frames=%llu "
+             "max_event=%lux%lu/%llu px max_union=%llu px "
+             "max_bounds=%lux%lu/%llu px requested_pixels=%llu noncontained_pixels=%llu",
+             (unsigned long long)s_invalidation_totals.refresh_count,
+             (unsigned long long)s_invalidation_totals.request_count,
+             (unsigned long long)s_invalidation_totals.distinct_count,
+             (unsigned long)s_invalidation_totals.max_requests_per_refresh,
+             (unsigned long)s_invalidation_totals.max_distinct_per_refresh,
+             (unsigned long long)s_invalidation_totals.overflow_frames,
+             (unsigned long)s_invalidation_totals.max_event_width,
+             (unsigned long)s_invalidation_totals.max_event_height,
+             (unsigned long long)s_invalidation_totals.max_event_pixels,
+             (unsigned long long)s_invalidation_totals.max_union_pixels,
+             (unsigned long)s_invalidation_totals.max_bounds_width,
+             (unsigned long)s_invalidation_totals.max_bounds_height,
+             (unsigned long long)s_invalidation_totals.max_bounds_pixels,
+             (unsigned long long)s_invalidation_totals.requested_pixels,
+             (unsigned long long)s_invalidation_totals.noncontained_pixels);
+
+    ESP_LOGI(TAG,
+             "LVGL invalidate sources: tracked_objects=%lu dropped_calls=%lu",
+             (unsigned long)s_profile_object_count,
+             (unsigned long)s_profile_object_dropped_calls);
+
+    bool object_reported[LVGL_PROFILE_MAX_OBJECTS] = {};
+    for (uint32_t rank = 0U; rank < 12U; ++rank) {
+        uint32_t best_index = LVGL_PROFILE_MAX_OBJECTS;
+        uint64_t best_pixels = 0U;
+
+        for (uint32_t i = 0U; i < LVGL_PROFILE_MAX_OBJECTS; ++i) {
+            const lvgl_profile_object_t *candidate = &s_profile_objects[i];
+            if (object_reported[i] || candidate->object == nullptr) continue;
+            if (candidate->requested_pixels > best_pixels) {
+                best_pixels = candidate->requested_pixels;
+                best_index = i;
+            }
+        }
+
+        if (best_index == LVGL_PROFILE_MAX_OBJECTS) break;
+        object_reported[best_index] = true;
+
+        const lvgl_profile_object_t *object = &s_profile_objects[best_index];
+        ESP_LOGI(TAG,
+                 "LVGL invalidate source: rank=%lu object=%s ptr=%p "
+                 "parent=%s/%p index=%ld children=%lu calls=%lu "
+                 "full=%lu partial=%lu requested=%llu px "
+                 "object_rect=%ld,%ld-%ld,%ld max_area=%lux%lu/%llu px "
+                 "rect=%ld,%ld-%ld,%ld sites=%p:%lu,%p:%lu,%p:%lu "
+                 "other_site_calls=%lu",
+                 (unsigned long)(rank + 1U),
+                 object->name, (const void *)object->object,
+                 object->parent_name, (const void *)object->parent,
+                 (long)object->sibling_index, (unsigned long)object->child_count,
+                 (unsigned long)object->calls,
+                 (unsigned long)object->full_calls,
+                 (unsigned long)object->area_calls,
+                 (unsigned long long)object->requested_pixels,
+                 (long)object->object_coords.x1, (long)object->object_coords.y1,
+                 (long)object->object_coords.x2, (long)object->object_coords.y2,
+                 (unsigned long)object->max_area_width,
+                 (unsigned long)object->max_area_height,
+                 (unsigned long long)object->max_area_pixels,
+                 (long)object->max_area.x1, (long)object->max_area.y1,
+                 (long)object->max_area.x2, (long)object->max_area.y2,
+                 (void *)object->callsites[0].pc,
+                 (unsigned long)object->callsites[0].calls,
+                 (void *)object->callsites[1].pc,
+                 (unsigned long)object->callsites[1].calls,
+                 (void *)object->callsites[2].pc,
+                 (unsigned long)object->callsites[2].calls,
+                 (unsigned long)object->untracked_callsite_calls);
+    }
 
     ESP_LOGI(TAG, "LVGL draw profiler: inclusive scope times; nested scopes overlap");
     for (uint32_t i = 0; i < LVGL_PROFILE_MAX_TASKS; ++i) {
@@ -765,6 +1334,10 @@ static void my_touchpad_read(lv_indev_t *indev, lv_indev_data_t *data)
 void lvgl_port_register_disp_flush(lv_display_t *disp)
 {
     lv_display_set_flush_cb(disp, my_disp_flush);
+    lv_display_add_event_cb(disp, lvgl_port_invalidation_diag_cb,
+                            LV_EVENT_INVALIDATE_AREA, nullptr);
+    lv_display_add_event_cb(disp, lvgl_port_invalidation_diag_cb,
+                            LV_EVENT_REFR_READY, nullptr);
 }
 
 void lcd_init(void)

@@ -211,3 +211,19 @@ html[data-theme="light"] .welcome-chip-label .device-live-dot{background:#16876e
 
 /* Separate the HTTP client monitor from the account-management panel above it. */
 #users-client-panel{margin-top:16px}
+
+.language-choice .theme-swatch{display:grid;place-items:center;font-size:10px;font-weight:900;letter-spacing:.08em}.language-choice strong{font-size:11px}.language-choice small{font-size:8px}@media(max-width:420px){.language-options{grid-template-columns:1fr 1fr;gap:7px}.language-choice{padding:10px 8px}}
+
+
+/* Theme-aware language controls and persistent dashboard scale. */
+body{zoom:var(--page-scale,1)}
+.language-toggle{min-width:36px;padding:0 9px;color:var(--text);background:var(--panel);border-color:var(--border);font-size:10px;font-weight:850;letter-spacing:.05em}
+.language-toggle:hover{color:var(--accent);background:var(--card);border-color:var(--accent)}
+.language-choice{color:var(--text);background:var(--card);border-color:var(--border)}
+.language-choice>strong{color:var(--text)}
+.language-choice>small{color:var(--muted)}
+.language-choice .theme-swatch{color:var(--text);background:var(--panel);border-color:var(--border)}
+.scale-options{grid-template-columns:repeat(3,minmax(0,1fr))}
+.scale-choice{min-height:67px;align-content:center;justify-items:center;text-align:center}
+.scale-choice>strong{font-size:12px}
+@media(max-width:590px){.language-toggle{min-width:33px;padding:0 7px}.scale-options{gap:7px}.scale-choice{padding:9px 5px}}

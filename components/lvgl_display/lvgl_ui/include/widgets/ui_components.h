@@ -27,6 +27,8 @@ typedef struct {
     lv_obj_t *unit_label;
 } ui_metric_card_t;
 
+#define UI_CHART_POINT_COUNT 12U
+
 typedef struct {
     lv_obj_t *root;
     lv_obj_t *chart;
@@ -34,6 +36,12 @@ typedef struct {
     lv_chart_series_t *history;
     lv_chart_series_t *forecast;
     bool has_forecast;
+    bool data_initialized;
+    uint8_t history_count_cache;
+    uint8_t forecast_count_cache;
+    int32_t history_cache[UI_CHART_POINT_COUNT];
+    int32_t forecast_cache[UI_CHART_POINT_COUNT];
+    int32_t axis_range_max_cache;
 } ui_trend_chart_t;
 
 typedef enum {

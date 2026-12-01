@@ -3,6 +3,7 @@
 #include "widgets/ui_theme.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #define SIDEBAR_COLLAPSED_WIDTH  38
 #define SIDEBAR_EXPANDED_WIDTH   116
@@ -58,18 +59,21 @@ static void sidebar_width_anim_cb(void *object, int32_t width)
 
 static void set_button_active_style(lv_obj_t *button, bool active)
 {
+    if (button == NULL) {
+        return;
+    }
+
     const lv_color_t border_color =
         lv_color_hex(active ? UI_COLOR_ACCENT : UI_COLOR_BORDER);
+    const lv_color_t current_border_color =
+        lv_obj_get_style_border_color(button, LV_PART_MAIN);
 
-    /* Navigation rows stay transparent, square, shadow-free and compact. */
-    lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP,
-                            LV_PART_MAIN | LV_STATE_PRESSED);
-    lv_obj_set_style_radius(button, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(button, 0, LV_PART_MAIN);
-    lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_color(button, border_color, LV_PART_MAIN);
+    /* Static button styling is configured at creation; only the active
+     * indicator changes during navigation. Avoid refreshing an unchanged
+     * border because LVGL invalidates the object on every local style write. */
+    if (!lv_color_eq(current_border_color, border_color)) {
+        lv_obj_set_style_border_color(button, border_color, LV_PART_MAIN);
+    }
 }
 
 /*
@@ -193,6 +197,7 @@ void navigation_sidebar_create(navigation_sidebar_t *sidebar,
     sidebar->select_cb = select_cb;
     sidebar->user_data = user_data;
     sidebar->expanded = false;
+    sidebar->active_page_valid = false;
 
     sidebar->root = lv_obj_create(parent);
     lv_obj_set_size(sidebar->root, SIDEBAR_COLLAPSED_WIDTH, height);
@@ -246,11 +251,20 @@ void navigation_sidebar_set_active(navigation_sidebar_t *sidebar, lvgl_master_pa
         return;
     }
 
-    for (int i = 0; i < LVGL_MASTER_PAGE_COUNT; ++i) {
-        if (sidebar->items[i].button != NULL) {
-            set_button_active_style(sidebar->items[i].button, i == (int)page);
-        }
+    if (sidebar->active_page_valid && sidebar->active_page == page) {
+        return;
     }
+
+    if (sidebar->active_page_valid &&
+        sidebar->active_page >= 0 &&
+        sidebar->active_page < LVGL_MASTER_PAGE_COUNT) {
+        set_button_active_style(
+            sidebar->items[sidebar->active_page].button, false);
+    }
+
+    set_button_active_style(sidebar->items[page].button, true);
+    sidebar->active_page = page;
+    sidebar->active_page_valid = true;
 }
 
 void navigation_sidebar_set_mcu_battery(navigation_sidebar_t *sidebar, bool valid, float state_of_charge_percent)
@@ -271,5 +285,8 @@ void navigation_sidebar_set_mcu_battery(navigation_sidebar_t *sidebar, bool vali
         else if (state_of_charge_percent >= 30.0f) symbol = LV_SYMBOL_BATTERY_2;
         else if (state_of_charge_percent >= 10.0f) symbol = LV_SYMBOL_BATTERY_1;
     }
-    lv_label_set_text(icon, symbol);
+    const char *current = lv_label_get_text(icon);
+    if (current == NULL || strcmp(current, symbol) != 0) {
+        lv_label_set_text(icon, symbol);
+    }
 }

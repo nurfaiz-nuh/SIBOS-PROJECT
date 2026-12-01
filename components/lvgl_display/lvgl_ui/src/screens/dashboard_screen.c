@@ -1,6 +1,7 @@
 #include "screens/dashboard_screen.h"
 #include "widgets/ui_components.h"
 #include "widgets/ui_theme.h"
+#include "widgets/ui_language.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -10,6 +11,8 @@ static lv_obj_t *s_network_label;
 static lv_obj_t *s_battery_label;
 static lv_obj_t *s_state_label;
 static lv_obj_t *s_system_labels[8];
+
+static void label_set_if_changed(lv_obj_t *label, const char *value);
 
 static lv_obj_t *create_info_card(lv_obj_t *parent, const char *heading,
                                   const char *initial_value, lv_obj_t **value_out)
@@ -31,7 +34,7 @@ static lv_obj_t *create_info_card(lv_obj_t *parent, const char *heading,
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t *value = lv_label_create(card);
-    lv_label_set_text(value, initial_value);
+    lv_label_set_text(value, ui_language_translate_text(initial_value));
     lv_obj_set_width(value, lv_pct(100));
     lv_obj_set_style_text_font(value, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(value, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
@@ -39,6 +42,7 @@ static lv_obj_t *create_info_card(lv_obj_t *parent, const char *heading,
 
     if (value_out != NULL) {
         *value_out = value;
+        ui_language_mark_dynamic_label(value);
     }
     return card;
 }
@@ -69,13 +73,14 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
     lv_obj_align(eyebrow, LV_ALIGN_TOP_LEFT, 0, 0);
 
     s_username_label = lv_label_create(welcome);
-    lv_label_set_text(s_username_label, "Guest");
+    ui_language_mark_dynamic_label(s_username_label);
+    lv_label_set_text(s_username_label, ui_language_translate_text("Guest"));
     lv_obj_set_style_text_font(s_username_label, &lv_font_montserrat_22, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_username_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(s_username_label, LV_ALIGN_LEFT_MID, 0, 5);
 
     lv_obj_t *tagline = lv_label_create(welcome);
-    lv_label_set_text(tagline, "ESP32 energy monitor");
+    lv_label_set_text(tagline, "ESP32 solar energy monitor");
     lv_obj_set_style_text_font(tagline, &lv_font_montserrat_10, LV_PART_MAIN);
     lv_obj_set_style_text_color(tagline, lv_color_hex(0xB6D2CC), LV_PART_MAIN);
     lv_obj_align(tagline, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
@@ -111,7 +116,9 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
     lv_obj_align(state_title, LV_ALIGN_LEFT_MID, 0, 0);
 
     s_state_label = lv_label_create(state_card);
-    lv_label_set_text(s_state_label, "Waiting for telemetry");
+    ui_language_mark_dynamic_label(s_state_label);
+    lv_label_set_text(s_state_label,
+                      ui_language_translate_text("Waiting for telemetry"));
     lv_obj_set_style_text_font(s_state_label, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_state_label, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_align(s_state_label, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -152,23 +159,26 @@ void dashboard_screen_set_status(const lvgl_master_status_t *status)
     }
 
     if (s_username_label != NULL) {
-        lv_label_set_text(s_username_label,
-                          status->username != NULL && status->username[0] != '\0'
-                              ? status->username : "Guest");
+        label_set_if_changed(s_username_label,
+                             status->username != NULL && status->username[0] != '\0'
+                                 ? status->username
+                                 : ui_language_translate_text("Guest"));
     }
 
     if (s_network_label != NULL) {
         if (status->wifi_connected && status->wifi_ssid != NULL &&
             status->wifi_ssid[0] != '\0') {
-            lv_label_set_text(s_network_label, status->wifi_ssid);
+            label_set_if_changed(s_network_label, status->wifi_ssid);
         } else {
-            lv_label_set_text(s_network_label,
-                              status->wifi_connected ? "Connected" : "Not connected");
+            label_set_if_changed(s_network_label,
+                                 ui_language_translate_text(
+                                     status->wifi_connected ? "Connected" : "Not connected"));
         }
     }
 
     if (s_state_label != NULL && status->system_state != NULL) {
-        lv_label_set_text(s_state_label, status->system_state);
+        label_set_if_changed(s_state_label,
+                             ui_language_translate_text(status->system_state));
     }
 }
 
@@ -305,7 +315,8 @@ void dashboard_screen_set_battery(const lvgl_master_battery_data_t *data)
     }
 
     if (data == NULL || !data->valid) {
-        lv_label_set_text(s_battery_label, "Waiting for data");
+        label_set_if_changed(s_battery_label,
+                             ui_language_translate_text("Waiting for data"));
         return;
     }
 
@@ -318,5 +329,5 @@ void dashboard_screen_set_battery(const lvgl_master_battery_data_t *data)
     } else {
         (void)snprintf(value, sizeof(value), "%.1f V", (double)data->voltage_v);
     }
-    lv_label_set_text(s_battery_label, value);
+    label_set_if_changed(s_battery_label, value);
 }

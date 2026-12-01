@@ -18,7 +18,7 @@
 #endif
 
 #ifndef CONFIG_WIFI_MANAGER_AP_SSID
-#define CONFIG_WIFI_MANAGER_AP_SSID "Yotta-Setup"
+#define CONFIG_WIFI_MANAGER_AP_SSID "SIBOS-Setup"
 #endif
 #ifndef CONFIG_WIFI_MANAGER_AP_PASSWORD
 #define CONFIG_WIFI_MANAGER_AP_PASSWORD ""
@@ -307,7 +307,7 @@ static void load_saved_settings(void)
             uint8_t random_bytes[8] = {0};
             static const char hex[] = "0123456789ABCDEF";
             esp_fill_random(random_bytes, sizeof(random_bytes));
-            (void)strlcpy(s_ap_password, "Yotta-", sizeof(s_ap_password));
+            (void)strlcpy(s_ap_password, "SIBOS-", sizeof(s_ap_password));
             size_t offset = strlen(s_ap_password);
             for (size_t i = 0; i < sizeof(random_bytes); ++i) {
                 s_ap_password[offset++] = hex[random_bytes[i] >> 4];

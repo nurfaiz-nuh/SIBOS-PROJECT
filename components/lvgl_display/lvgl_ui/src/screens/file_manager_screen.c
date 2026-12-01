@@ -1,4 +1,5 @@
 #include "screens/file_manager_screen.h"
+#include "widgets/ui_language.h"
 #include "widgets/ui_components.h"
 #include "widgets/ui_theme.h"
 
@@ -68,7 +69,8 @@ static void file_manager_set_status(const char *text, uint32_t color)
     if (s_status_label == NULL) {
         return;
     }
-    lv_label_set_text(s_status_label, text != NULL ? text : "");
+    lv_label_set_text(s_status_label,
+                       ui_language_translate_text(text != NULL ? text : ""));
     lv_obj_set_style_text_color(s_status_label, lv_color_hex(color),
                                 LV_PART_MAIN);
 }
@@ -205,6 +207,7 @@ static void file_manager_render_entries(void)
         lv_obj_align(icon, LV_ALIGN_LEFT_MID, 1, 0);
 
         lv_obj_t *name = lv_label_create(row);
+        ui_language_mark_dynamic_label(name);
         lv_label_set_text(name, entry->name);
         lv_obj_set_width(name, lv_pct(66));
         lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
@@ -233,6 +236,7 @@ static void file_manager_render_entries(void)
         }
 
         lv_obj_t *meta = lv_label_create(row);
+        ui_language_mark_dynamic_label(meta);
         lv_label_set_text(meta, detail);
         lv_obj_set_style_text_font(meta, &lv_font_montserrat_8, LV_PART_MAIN);
         lv_obj_set_style_text_color(meta, ui_theme_get_color(UI_THEME_COLOR_MUTED),
@@ -308,6 +312,7 @@ static void file_manager_show_preview(const char *title,
     lv_obj_set_scrollable(dialog, false);
 
     lv_obj_t *heading = lv_label_create(dialog);
+    ui_language_mark_dynamic_label(heading);
     lv_label_set_text(heading, title != NULL ? title : "Preview");
     lv_obj_set_width(heading, 264);
     lv_label_set_long_mode(heading, LV_LABEL_LONG_MODE_DOTS);
@@ -329,6 +334,7 @@ static void file_manager_show_preview(const char *title,
     lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
 
     lv_obj_t *text = lv_label_create(body);
+    ui_language_mark_dynamic_label(text);
     lv_label_set_text(text, content != NULL ? content : "");
     lv_obj_set_width(text, 252);
     lv_label_set_long_mode(text, LV_LABEL_LONG_MODE_WRAP);
@@ -973,6 +979,7 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
     lv_obj_set_scrollable(location_bar, false);
 
     s_breadcrumb_label = lv_label_create(location_bar);
+    ui_language_mark_dynamic_label(s_breadcrumb_label);
     lv_obj_set_width(s_breadcrumb_label, 176);
     lv_label_set_long_mode(s_breadcrumb_label, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(s_breadcrumb_label, &lv_font_montserrat_10,
@@ -983,6 +990,7 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
     lv_obj_align(s_breadcrumb_label, LV_ALIGN_LEFT_MID, 0, 0);
 
     s_status_label = lv_label_create(location_bar);
+    ui_language_mark_dynamic_label(s_status_label);
     lv_obj_set_width(s_status_label, 60);
     lv_label_set_long_mode(s_status_label, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(s_status_label, &lv_font_montserrat_8,
