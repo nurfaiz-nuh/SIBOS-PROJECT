@@ -71,7 +71,7 @@ static const ui_language_entry_t s_translations[] = {
     { "POWER FACTOR", "FAKTOR DAYA" },
     { "Charging power", "Daya pengisian" },
     { "Discharging power", "Daya pengosongan" },
-    { "Battery prediction", "Prediksi baterai" },
+    { "Battery prediction", "Prediksi Baterai" },
     { "State of charge (%)", "Kapasitas tersisa (%)" },
     { "Power collected (W)", "Daya yang diterima (W)" },
     { "Power delivered (W)", "Daya yang disalurkan (W)" },
@@ -142,7 +142,7 @@ static const ui_language_entry_t s_translations[] = {
     { "Connecting...", "Menghubungkan..." },
     { "Recovery AP", "AP Pemulihan" },
     { "Not connected", "Tidak terhubung" },
-    { "TAP TO EDIT", "KETUK UNTUK MENGUBAH" },
+    { "TAP TO EDIT", "KETUK UNTUK UBAH" },
     { "Unavailable", "Tidak tersedia" },
     { "ADMINISTRATOR UNLOCK", "BUKA AKSES ADMINISTRATOR" },
     { "Administrator password", "Kata sandi administrator" },
@@ -236,6 +236,57 @@ static const ui_language_entry_t s_translations[] = {
     { "BT undeveloped", "BT belum dikembangkan" },
     { "Connecting...", "Menghubungkan..." },
     { "STA NOT CONNECTED", "STA TIDAK TERHUBUNG" },
+    { "DS3231 DATE AND TIME", "TANGGAL DAN WAKTU DS3231" },
+    { "TIME UPDATE QUEUED", "PEMBARUAN WAKTU DIANTREKAN" },
+    { "SAVE FAILED", "GAGAL MENYIMPAN" },
+    { "SELECTED", "DIPILIH" },
+    { "YEAR", "TAHUN" },
+    { "MONTH", "BULAN" },
+    { "DAY", "HARI" },
+    { "DATE", "TANGGAL" },
+    { "DATE & TIME", "TANGGAL & WAKTU" },
+    { "TIME", "WAKTU" },
+    { "WI-FI STA CONFIG", "ATUR WIFI STA" },
+    { "Enter Wi-Fi SSID", "Masukkan SSID Wi-Fi" },
+    { "Enter Password", "Masukkan kata sandi" },
+    { "ENTER Password", "MASUKKAN KATA SANDI" },
+    { "Name", "Nama" },
+    { "Password", "Kata sandi" },
+    { "Selected", "Dipilih" },
+    { "Available", "Tersedia" },
+    { "HOUR", "JAM" },
+    { "MINUTES", "MENIT" },
+    { "SECONDS", "DETIK" },
+    { "PREV", "SEBLM" },
+    { "NEXT", "LANJUT" },
+    { "24-HOUR", "24-JAM" },
+    { "12-HOUR", "12-JAM" },
+    { "24-HOUR TIME", "WAKTU 24 JAM" },
+    { "12-HOUR TIME", "WAKTU 12 JAM" },
+    { "JANUARY", "JANUARI" },
+    { "FEBRUARY", "FEBRUARI" },
+    { "MARCH", "MARET" },
+    { "APRIL", "APRIL" },
+    { "MAY", "MEI" },
+    { "JUNE", "JUNI" },
+    { "JULY", "JULI" },
+    { "AUGUST", "AGUSTUS" },
+    { "SEPTEMBER", "SEPTEMBER" },
+    { "OCTOBER", "OKTOBER" },
+    { "NOVEMBER", "NOVEMBER" },
+    { "DECEMBER", "DESEMBER" },
+    { "JAN", "JAN" },
+    { "FEB", "FEB" },
+    { "MAR", "MAR" },
+    { "APR", "APR" },
+    { "MAY", "MEI" },
+    { "JUN", "JUN" },
+    { "JUL", "JUL" },
+    { "AUG", "AGU" },
+    { "SEP", "SEP" },
+    { "OCT", "OKT" },
+    { "NOV", "NOV" },
+    { "DEC", "DES" },
 };
 
 static ui_language_t s_language = UI_LANGUAGE_ENGLISH;
@@ -271,6 +322,13 @@ static void translate_tree(lv_obj_t *object)
             strcmp(current, translated) != 0) {
             lv_label_set_text(object, translated);
         }
+    } else if (lv_obj_check_type(object, &lv_textarea_class)) {
+        const char *current = lv_textarea_get_placeholder_text(object);
+        const char *translated = ui_language_translate_text(current);
+        if (current != NULL && translated != NULL &&
+            strcmp(current, translated) != 0) {
+            lv_textarea_set_placeholder_text(object, translated);
+        }
     }
 
     const uint32_t child_count = lv_obj_get_child_count(object);
@@ -279,28 +337,127 @@ static void translate_tree(lv_obj_t *object)
     }
 }
 
-const char *ui_language_translate_text(const char *text)
+static const char *ui_language_to_english(const char *text)
 {
     if (text == NULL || text[0] == '\0') return text;
+
+    /* Prefer exact English entries first. Some technical words are shared
+     * between both languages and should remain canonical English. */
+    for (size_t index = 0U;
+         index < sizeof(s_translations) / sizeof(s_translations[0]);
+         ++index) {
+        if (strcmp(text, s_translations[index].english) == 0) {
+            return s_translations[index].english;
+        }
+    }
 
     for (size_t index = 0U;
          index < sizeof(s_translations) / sizeof(s_translations[0]);
          ++index) {
-        const ui_language_entry_t *entry = &s_translations[index];
-        const char *source = s_language == UI_LANGUAGE_INDONESIAN
-            ? entry->english : entry->indonesian;
-        const char *destination = s_language == UI_LANGUAGE_INDONESIAN
-            ? entry->indonesian : entry->english;
-        if (strcmp(text, source) == 0) return destination;
+        if (strcmp(text, s_translations[index].indonesian) == 0) {
+            return s_translations[index].english;
+        }
     }
     return text;
 }
 
+const char *ui_language_translate_text(const char *text)
+{
+    const char *english = ui_language_to_english(text);
+    if (english == NULL || english[0] == '\0' ||
+        s_language == UI_LANGUAGE_ENGLISH) {
+        return english;
+    }
+
+    for (size_t index = 0U;
+         index < sizeof(s_translations) / sizeof(s_translations[0]);
+         ++index) {
+        if (strcmp(english, s_translations[index].english) == 0) {
+            return s_translations[index].indonesian;
+        }
+    }
+    return english;
+}
+
 const char *ui_language_translate_label_text(lv_obj_t *label, const char *text)
 {
-    const char *translated = ui_language_translate_text(text);
-    if (label == NULL || text == NULL || translated == text ||
-        strcmp(translated, text) == 0) {
+    static char composite_buffer[160];
+    static char english_buffer[160];
+
+    const char *english = ui_language_to_english(text);
+    const char *translated = ui_language_translate_text(english);
+    const char *english_fallback = english;
+
+    if (text != NULL && translated != NULL &&
+        strcmp(translated, english != NULL ? english : "") == 0) {
+        /* Whole-label lookup did not match. First try a translated prefix
+         * (e.g. "YEAR: 2026" or "SAVE FAILED: ..."). */
+        const char *colon = strchr(text, ':');
+        if (colon != NULL && colon > text && colon[1] != '\0') {
+            char prefix[48];
+            size_t prefix_length = (size_t)(colon - text);
+            if (prefix_length < sizeof(prefix)) {
+                memcpy(prefix, text, prefix_length);
+                prefix[prefix_length] = '\0';
+                const char *prefix_english =
+                    strcmp(prefix, "TANGGAL") == 0
+                        ? "DAY" : ui_language_to_english(prefix);
+                const char *prefix_translated =
+                    ui_language_translate_text(prefix_english);
+                /*
+                 * The complete date tab intentionally uses "TANGGAL" rather
+                 * than the generic standalone translation "HARI". The
+                 * composite reverse lookup above maps it back to canonical
+                 * "DAY" when English is selected.
+                 */
+                if (strcmp(prefix_english, "DAY") == 0 &&
+                    s_language == UI_LANGUAGE_INDONESIAN) {
+                    prefix_translated = "TANGGAL";
+                }
+                if (prefix_translated != NULL &&
+                    (strcmp(prefix_translated, prefix) != 0 ||
+                     strcmp(prefix_english, prefix) != 0)) {
+                    (void)snprintf(composite_buffer, sizeof(composite_buffer),
+                                   "%s:%s", prefix_translated, colon + 1);
+                    (void)snprintf(english_buffer, sizeof(english_buffer),
+                                   "%s:%s", prefix_english, colon + 1);
+                    translated = composite_buffer;
+                    english_fallback = english_buffer;
+                }
+            }
+        }
+
+        /* Otherwise translate a known final token. This covers button labels
+         * with LVGL symbol prefixes ("<icon> BACK") and status suffixes. */
+        if (translated == english || strcmp(translated, english) == 0) {
+            const char *last_space = strrchr(text, ' ');
+            if (last_space != NULL && last_space[1] != '\0') {
+                const char *suffix = last_space + 1;
+                const char *suffix_english = ui_language_to_english(suffix);
+                const char *suffix_translated =
+                    ui_language_translate_text(suffix_english);
+                if (suffix_translated != NULL &&
+                    (strcmp(suffix_translated, suffix) != 0 ||
+                     strcmp(suffix_english, suffix) != 0)) {
+                    size_t prefix_length = (size_t)(last_space - text + 1);
+                    if (prefix_length + strlen(suffix_translated) <
+                        sizeof(composite_buffer)) {
+                        memcpy(composite_buffer, text, prefix_length);
+                        strcpy(composite_buffer + prefix_length,
+                               suffix_translated);
+                        memcpy(english_buffer, text, prefix_length);
+                        strcpy(english_buffer + prefix_length,
+                               suffix_english);
+                        translated = composite_buffer;
+                        english_fallback = english_buffer;
+                    }
+                }
+            }
+        }
+    }
+
+    if (label == NULL || english_fallback == NULL || translated == NULL ||
+        strcmp(translated, english_fallback) == 0) {
         return translated;
     }
 
@@ -313,7 +470,8 @@ const char *ui_language_translate_label_text(lv_obj_t *label, const char *text)
                      lv_obj_get_style_text_letter_space(label, LV_PART_MAIN),
                      lv_obj_get_style_text_line_space(label, LV_PART_MAIN),
                      LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    return translated_size.x <= available_width ? translated : text;
+    /* If Indonesian would clip, keep the canonical English text. */
+    return translated_size.x <= available_width ? translated : english_fallback;
 }
 
 void ui_language_init(void)

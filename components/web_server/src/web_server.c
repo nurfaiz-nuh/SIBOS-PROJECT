@@ -666,7 +666,7 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
                        "\"%s\"", rtc_datetime);
     }
 
-    char rtc_temperature[20], mcu_temperature[20];
+    char rtc_temperature[20], mcu_temperature[20], ds18b20_temperature[20];
     char ina_bus_voltage[20], ina_shunt_voltage[20], ina_current[20], ina_power[20];
     char pzem004_voltage[20], pzem004_current[20], pzem004_power[20];
     char pzem004_frequency[20], pzem004_factor[20], pzem004_energy[20];
@@ -676,6 +676,9 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
                       snapshot.rtc_temperature_c, snapshot.rtc_temperature_valid);
     json_format_float(mcu_temperature, sizeof(mcu_temperature),
                       snapshot.mcu_temperature_c, snapshot.mcu_temperature_valid);
+    json_format_float(ds18b20_temperature, sizeof(ds18b20_temperature),
+                      snapshot.ds18b20_temperature_c,
+                      snapshot.ds18b20_temperature_valid);
     json_format_float(ina_bus_voltage, sizeof(ina_bus_voltage),
                       snapshot.ina226.bus_voltage_v, snapshot.ina226_valid);
     json_format_float(ina_shunt_voltage, sizeof(ina_shunt_voltage),
@@ -713,11 +716,13 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
     const bool rtc_valid = snapshot.rtc_time_valid || snapshot.rtc_temperature_valid;
     const char *rtc_error = esp_err_to_name(snapshot.rtc_last_error);
     const char *mcu_error = esp_err_to_name(snapshot.mcu_temperature_last_error);
+    const char *ds18b20_error =
+        esp_err_to_name(snapshot.ds18b20_temperature_last_error);
     const char *ina_error = esp_err_to_name(snapshot.ina226_last_error);
     const char *pzem004_error = esp_err_to_name(snapshot.pzem004t_last_error);
     const char *pzem017_error = esp_err_to_name(snapshot.pzem017_last_error);
 
-    const size_t response_size = 3584U;
+    const size_t response_size = 4096U;
     char *response = web_server_alloc_buffer(response_size);
     if (response == NULL) {
         return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
@@ -730,6 +735,7 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         "\"temperature_valid\":%s,\"temperature_c\":%s,\"last_error\":\"%s\",\"last_error_code\":%d,"
         "\"init_attempts\":%lu,\"consecutive_failures\":%lu},"
         "\"mcu_temperature\":{\"status\":\"%s\",\"valid\":%s,\"temperature_c\":%s,\"last_error\":\"%s\",\"last_error_code\":%d},"
+        "\"ds18b20\":{\"status\":\"%s\",\"valid\":%s,\"temperature_c\":%s,\"last_error\":\"%s\",\"last_error_code\":%d},"
         "\"ina226\":{\"status\":\"%s\",\"valid\":%s,\"bus_voltage_v\":%s,\"shunt_voltage_v\":%s,"
         "\"current_a\":%s,\"power_w\":%s,\"last_error\":\"%s\",\"last_error_code\":%d,"
         "\"init_attempts\":%lu,\"consecutive_failures\":%lu},"
@@ -762,6 +768,11 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
             (snapshot.mcu_temperature_last_error == ESP_ERR_NOT_SUPPORTED ? "disabled" : "unavailable"),
         snapshot.mcu_temperature_valid ? "true" : "false", mcu_temperature,
         mcu_error, (int)snapshot.mcu_temperature_last_error,
+        snapshot.ds18b20_temperature_valid ? "ready" :
+            (snapshot.ds18b20_temperature_last_error == ESP_ERR_NOT_SUPPORTED ? "disabled" : "unavailable"),
+        snapshot.ds18b20_temperature_valid ? "true" : "false",
+        ds18b20_temperature, ds18b20_error,
+        (int)snapshot.ds18b20_temperature_last_error,
         device_status_json_name(snapshot.ina226_status),
         snapshot.ina226_valid ? "true" : "false", ina_bus_voltage, ina_shunt_voltage,
         ina_current, ina_power, ina_error, (int)snapshot.ina226_last_error,

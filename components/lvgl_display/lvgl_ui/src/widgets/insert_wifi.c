@@ -1,4 +1,5 @@
 #include "widgets/insert_wifi.h"
+#include "widgets/ui_language.h"
 #include "widgets/ui_components.h"
 #include "widgets/ui_theme.h"
 
@@ -189,7 +190,7 @@ static void password_eye_event_cb(lv_event_t *event)
 
     password_visible = !password_visible;
     lv_textarea_set_password_mode(password_textarea, !password_visible);
-    lv_textarea_set_placeholder_text(password_textarea, "Enter Password");
+    lv_textarea_set_placeholder_text(password_textarea, ui_language_translate_text("Enter Password"));
 
     lv_label_set_text(lv_obj_get_child(password_eye, 0),
                       password_visible ? LV_SYMBOL_EYE_OPEN : LV_SYMBOL_EYE_CLOSE);
@@ -210,7 +211,7 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     password_visible = true;
 
     lv_obj_t *title = lv_label_create(parent);
-    lv_label_set_text(title, "WI-FI STA CONFIG");
+    lv_label_set_text(title, ui_language_translate_text("WI-FI STA CONFIG"));
     lv_obj_set_width(title, lv_pct(100));
     lv_obj_set_style_text_font(title, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(title, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
@@ -218,7 +219,7 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 5);
 
     lv_obj_t *ssid_label = lv_label_create(parent);
-    lv_label_set_text(ssid_label, "Name");
+    lv_label_set_text(ssid_label, ui_language_translate_text("Name"));
     lv_obj_set_width(ssid_label, lv_pct(88));
     lv_obj_set_style_text_font(ssid_label, &lv_font_montserrat_10, LV_PART_MAIN);
     lv_obj_set_style_text_color(ssid_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
@@ -232,11 +233,11 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_align(ssid_textarea, LV_ALIGN_TOP_MID, 0, 33);
     lv_textarea_set_one_line(ssid_textarea, true);
     lv_textarea_set_max_length(ssid_textarea, 32);
-    lv_textarea_set_placeholder_text(ssid_textarea, "Enter Wi-Fi SSID");
+    lv_textarea_set_placeholder_text(ssid_textarea, ui_language_translate_text("Enter Wi-Fi SSID"));
     lv_obj_add_event_cb(ssid_textarea, textarea_event_cb, LV_EVENT_ALL, NULL);
 
     lv_obj_t *password_label = lv_label_create(parent);
-    lv_label_set_text(password_label, "Password");
+    lv_label_set_text(password_label, ui_language_translate_text("Password"));
     lv_obj_set_width(password_label, lv_pct(88));
     lv_obj_set_style_text_font(password_label, &lv_font_montserrat_10, LV_PART_MAIN);
     lv_obj_set_style_text_color(password_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
@@ -250,7 +251,7 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_align(password_textarea, LV_ALIGN_TOP_MID, 0, 82);
     lv_textarea_set_one_line(password_textarea, true);
     lv_textarea_set_max_length(password_textarea, 64);
-    lv_textarea_set_placeholder_text(password_textarea, "Enter Password");
+    lv_textarea_set_placeholder_text(password_textarea, ui_language_translate_text("Enter Password"));
     lv_textarea_set_password_mode(password_textarea, !password_visible);
     lv_textarea_set_password_show_time(password_textarea, 1500);
     lv_obj_add_event_cb(password_textarea, textarea_event_cb, LV_EVENT_ALL, NULL);

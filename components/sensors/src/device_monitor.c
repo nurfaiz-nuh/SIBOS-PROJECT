@@ -20,12 +20,20 @@
 #ifndef CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
 #define CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR 0
 #endif
+#ifndef CONFIG_DEVICES_ENABLE_DS18B20
+#define CONFIG_DEVICES_ENABLE_DS18B20 0
+#endif
 #ifndef CONFIG_DEVICES_ENABLE_SD_CARD
 #define CONFIG_DEVICES_ENABLE_SD_CARD 0
 #endif
 
 #if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
 #include "driver/temperature_sensor.h"
+#endif
+#if CONFIG_DEVICES_ENABLE_DS18B20
+#include "board_config.h"
+#include "ds18b20.h"
+#include "onewire_bus.h"
 #endif
 
 #include "esp_log.h"
@@ -103,6 +111,12 @@ static temperature_sensor_handle_t s_mcu_temperature_sensor;
 static bool s_mcu_temperature_sensor_enabled;
 #endif
 static int64_t s_mcu_temperature_retry_us;
+
+#if CONFIG_DEVICES_ENABLE_DS18B20
+static onewire_bus_handle_t s_ds18b20_bus;
+static ds18b20_device_handle_t s_ds18b20_sensor;
+#endif
+static int64_t s_ds18b20_retry_us;
 
 
 const char *device_status_name(device_status_t status)
@@ -475,6 +489,102 @@ static void poll_mcu_temperature_sensor(int64_t now_us)
 #endif
 }
 
+#if CONFIG_DEVICES_ENABLE_DS18B20
+static esp_err_t install_ds18b20_sensor(void)
+{
+    if (s_ds18b20_sensor != NULL) {
+        return ESP_OK;
+    }
+
+    if (s_ds18b20_bus == NULL) {
+        const onewire_bus_config_t bus_config = {
+            .bus_gpio_num = BOARD_DALLAS_SENSE,
+            .flags = {
+                .en_pull_up = true,
+            },
+        };
+        const onewire_bus_rmt_config_t rmt_config = {
+            .max_rx_bytes = 10,
+        };
+
+        esp_err_t error =
+            onewire_new_bus_rmt(&bus_config, &rmt_config, &s_ds18b20_bus);
+        if (error != ESP_OK) {
+            s_ds18b20_bus = NULL;
+            return error;
+        }
+
+        ESP_LOGI(TAG, "DS18B20 1-Wire RMT bus installed on GPIO%d",
+                 (int)BOARD_DALLAS_SENSE);
+    }
+
+    const ds18b20_config_t sensor_config = {};
+    esp_err_t error = ds18b20_new_device_from_bus(
+        s_ds18b20_bus, &sensor_config, &s_ds18b20_sensor);
+    if (error != ESP_OK) {
+        s_ds18b20_sensor = NULL;
+        return error;
+    }
+
+    /*
+     * 10-bit conversion takes about 200 ms and provides 0.25 C resolution,
+     * leaving the shared 1-second monitor cycle responsive for other devices.
+     */
+    error = ds18b20_set_resolution(s_ds18b20_sensor,
+                                   DS18B20_RESOLUTION_10B);
+    if (error != ESP_OK) {
+        (void)ds18b20_del_device(s_ds18b20_sensor);
+        s_ds18b20_sensor = NULL;
+        return error;
+    }
+
+    ESP_LOGI(TAG, "DS18B20 sensor initialized (10-bit resolution)");
+    return ESP_OK;
+}
+
+static void poll_ds18b20_sensor(int64_t now_us)
+{
+    if (s_ds18b20_sensor == NULL) {
+        if (now_us < s_ds18b20_retry_us) {
+            return;
+        }
+
+        esp_err_t init_error = install_ds18b20_sensor();
+        if (init_error != ESP_OK) {
+            s_latest.ds18b20_temperature_valid = false;
+            s_latest.ds18b20_temperature_last_error = init_error;
+            s_ds18b20_retry_us = now_us + DEVICE_RETRY_INTERVAL_US;
+            ESP_LOGW(TAG, "DS18B20 initialization failed: %s",
+                     esp_err_to_name(init_error));
+            return;
+        }
+    }
+
+    float temperature_c = 0.0f;
+    esp_err_t error = ds18b20_trigger_temperature_conversion(s_ds18b20_sensor);
+    if (error == ESP_OK) {
+        error = ds18b20_get_temperature(s_ds18b20_sensor, &temperature_c);
+    }
+
+    s_latest.ds18b20_temperature_valid = (error == ESP_OK);
+    s_latest.ds18b20_temperature_last_error = error;
+    if (error == ESP_OK) {
+        s_latest.ds18b20_temperature_c = temperature_c;
+        s_ds18b20_retry_us = 0;
+    } else {
+        ESP_LOGW(TAG, "DS18B20 temperature read failed: %s",
+                 esp_err_to_name(error));
+    }
+}
+#else
+static void poll_ds18b20_sensor(int64_t now_us)
+{
+    (void)now_us;
+    s_latest.ds18b20_temperature_valid = false;
+    s_latest.ds18b20_temperature_last_error = ESP_ERR_NOT_SUPPORTED;
+}
+#endif
+
 static void copy_runtime_to_snapshot(void)
 {
     const device_runtime_t *rtc = &s_runtime[MONITOR_RTC];
@@ -563,6 +673,15 @@ esp_err_t device_monitor_init(const device_monitor_config_t *config)
     s_latest.mcu_temperature_last_error =
         CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR ? ESP_ERR_NOT_FOUND
                                                 : ESP_ERR_NOT_SUPPORTED;
+    s_ds18b20_retry_us = 0;
+    s_latest.ds18b20_temperature_last_error =
+        CONFIG_DEVICES_ENABLE_DS18B20 ? ESP_ERR_NOT_FOUND
+                                      : ESP_ERR_NOT_SUPPORTED;
+
+#if CONFIG_DEVICES_ENABLE_DS18B20
+    s_ds18b20_bus = NULL;
+    s_ds18b20_sensor = NULL;
+#endif
 
 #if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
     s_mcu_temperature_sensor = NULL;
@@ -627,8 +746,9 @@ esp_err_t device_monitor_poll_once(void)
     for (int i = 0; i < MONITOR_DEVICE_COUNT; ++i)
         poll_device((monitor_device_id_t)i, now_us);
 
-    /* Keep silicon temperature on the same Core-0 ownership/snapshot path. */
+    /* All temperature sensors share this Core-0 snapshot ownership path. */
     poll_mcu_temperature_sensor(now_us);
+    poll_ds18b20_sensor(now_us);
 
     /* Resource monitoring is read-only and shares this Core-0 snapshot.
      * Never mount the SD card just to report its state or capacity. */
@@ -698,6 +818,16 @@ esp_err_t device_monitor_request_rtc_set_time(const struct tm *value)
 
 void device_monitor_deinit(void)
 {
+#if CONFIG_DEVICES_ENABLE_DS18B20
+    if (s_ds18b20_sensor != NULL) {
+        (void)ds18b20_del_device(s_ds18b20_sensor);
+        s_ds18b20_sensor = NULL;
+    }
+    if (s_ds18b20_bus != NULL) {
+        (void)onewire_bus_del(s_ds18b20_bus);
+        s_ds18b20_bus = NULL;
+    }
+#endif
 #if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
     if (s_mcu_temperature_sensor != NULL) {
         if (s_mcu_temperature_sensor_enabled) {

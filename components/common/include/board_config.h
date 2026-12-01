@@ -40,7 +40,8 @@
 #define BOARD_LCD_CS  GPIO_NUM_10
 #define BOARD_LCD_DC  GPIO_NUM_46
 #define BOARD_LCD_RST GPIO_NUM_9
-#define BOARD_LCD_BL  GPIO_NUM_3
+/* The former backlight GPIO is now assigned to BOARD_DALLAS_SENSE. */
+#define BOARD_LCD_BL  BOARD_PIN_NC
 
 /* XPT2046 touch controller */
 #define BOARD_TOUCH_CS  GPIO_NUM_8
@@ -101,5 +102,6 @@
 #define BOARD_BUZZER_SPEAK GPIO_NUM_15
 #define BOARD_OPTO_AND_LED GPIO_NUM_16
 #define BOARD_SWITCH_INPUT GPIO_NUM_17
+#define BOARD_DALLAS_SENSE GPIO_NUM_3
 
 #endif /* BOARD_CONFIG_H */

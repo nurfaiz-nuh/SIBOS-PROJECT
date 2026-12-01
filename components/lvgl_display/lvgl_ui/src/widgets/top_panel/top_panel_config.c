@@ -80,14 +80,18 @@ static lv_obj_t *s_web_server_note_label;
 static lv_obj_t *s_rtc_value_label;
 static lv_obj_t *s_wifi_value_label;
 static lv_obj_t *s_temperature_value_label;
+static lv_obj_t *s_temperature_title_label;
 static lv_obj_t *s_theme_switch;
 static lv_obj_t *s_theme_value_label;
 static lv_obj_t *s_language_switch;
+static lv_obj_t *s_language_title_label;
 static lv_obj_t *s_language_value_label;
 static lv_obj_t *s_temperature_rtc_option;
 static lv_obj_t *s_temperature_esp_option;
+static lv_obj_t *s_temperature_ds18_option;
 static lv_obj_t *s_temperature_rtc_state;
 static lv_obj_t *s_temperature_esp_state;
+static lv_obj_t *s_temperature_ds18_state;
 
 static lv_obj_t *s_wifi_ap_info_label;
 static lv_obj_t *s_saved_network_button_label;
@@ -280,10 +284,14 @@ static void config_language_event_cb(lv_event_t *event)
         lv_obj_has_state(s_language_switch, LV_STATE_CHECKED)
             ? UI_LANGUAGE_INDONESIAN : UI_LANGUAGE_ENGLISH;
     (void)ui_language_set(language);
+    if (s_language_title_label != NULL) {
+        lv_label_set_text(s_language_title_label,
+                          language == UI_LANGUAGE_INDONESIAN ? "Bahasa" : "Language");
+    }
     if (s_language_value_label != NULL) {
-        config_label_set_text_if_changed(
-            s_language_value_label,
-            language == UI_LANGUAGE_INDONESIAN ? "Bahasa Indonesia" : "English");
+        lv_label_set_text(s_language_value_label,
+                          language == UI_LANGUAGE_INDONESIAN
+                              ? "Bahasa Indonesia" : "English");
     }
 }
 
@@ -336,7 +344,6 @@ static lv_obj_t *config_create_menu_row(lv_obj_t *parent,
     lv_obj_align(title_label, LV_ALIGN_LEFT_MID, 32, 0);
 
     lv_obj_t *value_label = lv_label_create(row);
-    ui_language_mark_dynamic_label(value_label);
     lv_obj_set_width(value_label, 112);
     lv_label_set_long_mode(value_label, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(value_label, value != NULL ? value : "");
@@ -375,11 +382,13 @@ static void config_create_footer(lv_obj_t *parent)
     lv_obj_set_style_pad_all(language_card, 5, LV_PART_MAIN);
     lv_obj_set_scrollable(language_card, false);
 
-    lv_obj_t *language_title = lv_label_create(language_card);
-    lv_label_set_text(language_title, "Language");
-    lv_obj_set_style_text_font(language_title, &lv_font_montserrat_8, LV_PART_MAIN);
-    lv_obj_set_style_text_color(language_title, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
-    lv_obj_align(language_title, LV_ALIGN_LEFT_MID, 2, -5);
+    s_language_title_label = lv_label_create(language_card);
+    ui_language_mark_dynamic_label(s_language_title_label);
+    lv_label_set_text(s_language_title_label,
+        ui_language_get() == UI_LANGUAGE_INDONESIAN ? "Bahasa" : "Language");
+    lv_obj_set_style_text_font(s_language_title_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_language_title_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_align(s_language_title_label, LV_ALIGN_LEFT_MID, 2, -5);
 
     s_language_value_label = lv_label_create(language_card);
     ui_language_mark_dynamic_label(s_language_value_label);
@@ -473,7 +482,7 @@ static void config_create_temperature_option(lv_obj_t *parent,
                                               lv_obj_t **state_label_out)
 {
     lv_obj_t *button = lv_button_create(parent);
-    lv_obj_set_size(button, 292, 52);
+    lv_obj_set_size(button, 292, 44);
     lv_obj_set_pos(button, 14, y);
     config_style_button(button);
 
@@ -517,25 +526,33 @@ static void config_create_temperature_page(lv_obj_t *parent)
                               LV_SYMBOL_LEFT " BACK",
                               config_temperature_back_event_cb, NULL);
 
-    lv_obj_t *title = lv_label_create(s_temperature_page);
-    lv_label_set_text(title, "TEMPERATURE SOURCE");
-    lv_obj_set_width(title, lv_pct(100));
-    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_12, LV_PART_MAIN);
-    lv_obj_set_style_text_color(title, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
+    s_temperature_title_label = lv_label_create(s_temperature_page);
+    lv_label_set_text(s_temperature_title_label,
+                      ui_language_translate_text("TEMPERATURE SOURCE"));
+    ui_language_mark_dynamic_label(s_temperature_title_label);
+    lv_obj_set_width(s_temperature_title_label, lv_pct(100));
+    lv_obj_set_style_text_align(s_temperature_title_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_temperature_title_label, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_temperature_title_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
+    lv_obj_align(s_temperature_title_label, LV_ALIGN_TOP_MID, 0, 8);
 
-    config_create_temperature_option(s_temperature_page, 54,
+    config_create_temperature_option(s_temperature_page, 35,
                                     "DS3231 RTC", "TEMPERATURE FROM THE EXTERNAL RTC",
                                     TOP_PANEL_TEMPERATURE_RTC_DS3231,
                                     &s_temperature_rtc_option,
                                     &s_temperature_rtc_state);
 
-    config_create_temperature_option(s_temperature_page, 122,
+    config_create_temperature_option(s_temperature_page, 85,
                                     "ESP32-S3", "INTERNAL SILICON / DIE TEMPERATURE",
                                     TOP_PANEL_TEMPERATURE_ESP32_S3,
                                     &s_temperature_esp_option,
                                     &s_temperature_esp_state);
+
+    config_create_temperature_option(s_temperature_page, 135,
+                                    "DS18B20", "EXTERNAL 1-WIRE TEMPERATURE SENSOR",
+                                    TOP_PANEL_TEMPERATURE_DS18B20,
+                                    &s_temperature_ds18_option,
+                                    &s_temperature_ds18_state);
 
     lv_obj_t *note = lv_label_create(s_temperature_page);
     lv_label_set_text(note, "TAP A SOURCE TO USE IT IN THE STATUS BAR.");
@@ -557,10 +574,14 @@ static void config_create_main_page(lv_obj_t *parent)
                                  "Edit date & time", "RTC unavailable",
                                  config_open_rtc_event_cb, false,
                                  &s_rtc_value_label);
+    ui_language_mark_dynamic_label(s_rtc_value_label);
+
     (void)config_create_menu_row(s_main_page, 1, LV_SYMBOL_WIFI,
                                  "Connect to Wi-Fi", "Not connected",
                                  config_open_wifi_event_cb, false,
                                  &s_wifi_value_label);
+    ui_language_mark_dynamic_label(s_wifi_value_label);
+
     (void)config_create_menu_row(s_main_page, 2, LV_SYMBOL_GPS,
                                  "Web server", "Backend pending",
                                  config_open_web_server_event_cb, false,
@@ -569,6 +590,8 @@ static void config_create_main_page(lv_obj_t *parent)
                                  "Temperature sensor", "DS3231",
                                  config_open_temperature_event_cb, false,
                                  &s_temperature_value_label);
+    ui_language_mark_dynamic_label(s_temperature_value_label);
+
     (void)config_create_menu_row(s_main_page, 4, LV_SYMBOL_BLUETOOTH,
                                  "Bluetooth", "BT undeveloped",
                                  NULL, true, NULL);
@@ -1447,29 +1470,48 @@ static void config_update_temperature_page(void)
         top_panel_temperature_source_get();
     float rtc_temperature = 0.0f;
     float esp_temperature = 0.0f;
+    float ds18_temperature = 0.0f;
     bool rtc_available = false;
     bool esp_available = false;
+    bool ds18_available = false;
 
     top_panel_temperature_source_t previous = selected;
     top_panel_temperature_source_set(TOP_PANEL_TEMPERATURE_RTC_DS3231);
     rtc_available = top_panel_temperature_read(&rtc_temperature) == ESP_OK;
     top_panel_temperature_source_set(TOP_PANEL_TEMPERATURE_ESP32_S3);
     esp_available = top_panel_temperature_read(&esp_temperature) == ESP_OK;
+    top_panel_temperature_source_set(TOP_PANEL_TEMPERATURE_DS18B20);
+    ds18_available = top_panel_temperature_read(&ds18_temperature) == ESP_OK;
     top_panel_temperature_source_set(previous);
 
+    if (s_temperature_title_label != NULL) {
+        const char *title =
+            ui_language_translate_text("TEMPERATURE SOURCE");
+        if (strcmp(lv_label_get_text(s_temperature_title_label), title) != 0) {
+            lv_label_set_text(s_temperature_title_label, title);
+        }
+    }
+
     if (s_temperature_rtc_state != NULL) {
-        config_label_set_text_if_changed(
+        config_label_set_localized_text_if_changed(
             s_temperature_rtc_state,
             selected == TOP_PANEL_TEMPERATURE_RTC_DS3231
                 ? "Selected"
                 : (rtc_available ? "Available" : "Unavailable"));
     }
     if (s_temperature_esp_state != NULL) {
-        config_label_set_text_if_changed(
+        config_label_set_localized_text_if_changed(
             s_temperature_esp_state,
             selected == TOP_PANEL_TEMPERATURE_ESP32_S3
                 ? "Selected"
                 : (esp_available ? "Available" : "Unavailable"));
+    }
+    if (s_temperature_ds18_state != NULL) {
+        config_label_set_localized_text_if_changed(
+            s_temperature_ds18_state,
+            selected == TOP_PANEL_TEMPERATURE_DS18B20
+                ? "Selected"
+                : (ds18_available ? "Available" : "Unavailable"));
     }
 
     if (s_temperature_rtc_option != NULL) {
@@ -1481,6 +1523,12 @@ static void config_update_temperature_page(void)
     if (s_temperature_esp_option != NULL) {
         lv_obj_set_style_border_color(s_temperature_esp_option,
                                        lv_color_hex(selected == TOP_PANEL_TEMPERATURE_ESP32_S3
+                                                        ? UI_COLOR_ACCENT : UI_COLOR_BORDER),
+                                       LV_PART_MAIN);
+    }
+    if (s_temperature_ds18_option != NULL) {
+        lv_obj_set_style_border_color(s_temperature_ds18_option,
+                                       lv_color_hex(selected == TOP_PANEL_TEMPERATURE_DS18B20
                                                         ? UI_COLOR_ACCENT : UI_COLOR_BORDER),
                                        LV_PART_MAIN);
     }
@@ -1652,7 +1700,8 @@ void top_panel_config_refresh(void)
         status_bar_set_datetime(time_text, date_text);
     } else {
         if (main_page_visible) {
-            config_label_set_text_if_changed(s_rtc_value_label, "RTC unavailable");
+            config_label_set_localized_text_if_changed(s_rtc_value_label,
+                                                        "RTC unavailable");
         }
         status_bar_clear_datetime_override();
     }
@@ -1673,10 +1722,14 @@ void top_panel_config_refresh(void)
         status_bar_set_temperature(true, temperature);
     } else {
         if (main_page_visible && s_temperature_value_label != NULL) {
-            char summary[40];
-            (void)snprintf(summary, sizeof(summary), "%s unavailable",
+            char summary[48];
+            const char *unavailable_text =
+                ui_language_get() == UI_LANGUAGE_INDONESIAN
+                    ? "tidak tersedia" : "unavailable";
+            (void)snprintf(summary, sizeof(summary), "%s %s",
                            top_panel_temperature_source_name(
-                               top_panel_temperature_source_get()));
+                               top_panel_temperature_source_get()),
+                           unavailable_text);
             config_label_set_text_if_changed(s_temperature_value_label, summary);
         }
         status_bar_set_temperature(false, 0.0f);

@@ -10,15 +10,16 @@ static lv_obj_t *s_username_label;
 static lv_obj_t *s_network_label;
 static lv_obj_t *s_battery_label;
 static lv_obj_t *s_state_label;
-static lv_obj_t *s_system_labels[8];
+static lv_obj_t *s_system_labels[7];
 
 static void label_set_if_changed(lv_obj_t *label, const char *value);
 
 static lv_obj_t *create_info_card(lv_obj_t *parent, const char *heading,
-                                  const char *initial_value, lv_obj_t **value_out)
+                                  const char *initial_value, lv_coord_t width,
+                                  lv_obj_t **value_out)
 {
     lv_obj_t *card = lv_obj_create(parent);
-    lv_obj_set_size(card, lv_pct(48), 60);
+    lv_obj_set_size(card, width, 60);
     lv_obj_set_style_bg_color(card, lv_color_hex(UI_COLOR_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_color(card, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
@@ -96,8 +97,8 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
                           LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollable(cards, false);
 
-    create_info_card(cards, "WI-FI NETWORK", "Not connected", &s_network_label);
-    create_info_card(cards, "MAIN BATTERY", "Waiting for data", &s_battery_label);
+    create_info_card(cards, "WI-FI NETWORK", "Not connected", lv_pct(48), &s_network_label);
+    create_info_card(cards, "MAIN BATTERY", "Waiting for data", lv_pct(48), &s_battery_label);
 
     lv_obj_t *state_card = lv_obj_create(page);
     lv_obj_set_size(state_card, lv_pct(100), 44);
@@ -140,14 +141,22 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
                           LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollable(monitor_cards, false);
 
-    create_info_card(monitor_cards, "INTERNAL SRAM", "Waiting", &s_system_labels[0]);
-    create_info_card(monitor_cards, "PSRAM", "Waiting", &s_system_labels[1]);
-    create_info_card(monitor_cards, "TEMPERATURE", "Waiting", &s_system_labels[2]);
-    create_info_card(monitor_cards, "NVS FLASH", "Waiting", &s_system_labels[3]);
-    create_info_card(monitor_cards, "SD CARD", "Waiting", &s_system_labels[4]);
-    create_info_card(monitor_cards, "MCU BATTERY", "Waiting", &s_system_labels[5]);
-    create_info_card(monitor_cards, "SPIFFS FLASH", "Waiting", &s_system_labels[6]);
-    create_info_card(monitor_cards, "UPTIME", "Waiting", &s_system_labels[7]);
+    create_info_card(monitor_cards, "INTERNAL SRAM", "Waiting",
+                     lv_pct(48), &s_system_labels[0]);
+    create_info_card(monitor_cards, "PSRAM", "Waiting",
+                     lv_pct(48), &s_system_labels[1]);
+    /* Wide 2-column card gives all three temperature sources room to fit. */
+    create_info_card(monitor_cards, "TEMPERATURE", "Waiting",
+                     lv_pct(100), &s_system_labels[2]);
+    create_info_card(monitor_cards, "NVS FLASH", "Waiting",
+                     lv_pct(48), &s_system_labels[3]);
+    create_info_card(monitor_cards, "SD CARD", "Waiting",
+                     lv_pct(48), &s_system_labels[4]);
+    /* MCU battery voltage remains available elsewhere; omit this home card. */
+    create_info_card(monitor_cards, "SPIFFS FLASH", "Waiting",
+                     lv_pct(48), &s_system_labels[5]);
+    create_info_card(monitor_cards, "UPTIME", "Waiting",
+                     lv_pct(48), &s_system_labels[6]);
 
     return page;
 }
@@ -236,19 +245,25 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
     }
     label_set_if_changed(s_system_labels[1], value);
 
-    if (snapshot->mcu_temperature_valid && snapshot->rtc_temperature_valid) {
-        (void)snprintf(value, sizeof(value), "MCU %.1f / RTC %.1f C",
-                       (double)snapshot->mcu_temperature_c,
-                       (double)snapshot->rtc_temperature_c);
-    } else if (snapshot->mcu_temperature_valid) {
-        (void)snprintf(value, sizeof(value), "MCU %.1f C",
-                       (double)snapshot->mcu_temperature_c);
-    } else if (snapshot->rtc_temperature_valid) {
-        (void)snprintf(value, sizeof(value), "RTC %.1f C",
-                       (double)snapshot->rtc_temperature_c);
-    } else {
-        (void)snprintf(value, sizeof(value), "Unavailable");
+    char rtc_temperature_text[12] = "--";
+    char mcu_temperature_text[12] = "--";
+    char ds18b20_temperature_text[12] = "--";
+    if (snapshot->rtc_temperature_valid) {
+        (void)snprintf(rtc_temperature_text, sizeof(rtc_temperature_text),
+                       "%.1f", (double)snapshot->rtc_temperature_c);
     }
+    if (snapshot->mcu_temperature_valid) {
+        (void)snprintf(mcu_temperature_text, sizeof(mcu_temperature_text),
+                       "%.1f", (double)snapshot->mcu_temperature_c);
+    }
+    if (snapshot->ds18b20_temperature_valid) {
+        (void)snprintf(ds18b20_temperature_text,
+                       sizeof(ds18b20_temperature_text), "%.1f",
+                       (double)snapshot->ds18b20_temperature_c);
+    }
+    (void)snprintf(value, sizeof(value), "RTC %s  MCU %s  DS18B20 %s C",
+                   rtc_temperature_text, mcu_temperature_text,
+                   ds18b20_temperature_text);
     label_set_if_changed(s_system_labels[2], value);
 
     if (snapshot->system.nvs.valid) {
@@ -273,14 +288,6 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
     }
     label_set_if_changed(s_system_labels[4], value);
 
-    if (snapshot->ina226_valid) {
-        (void)snprintf(value, sizeof(value), "%.2f V",
-                       (double)snapshot->ina226.bus_voltage_v);
-    } else {
-        (void)snprintf(value, sizeof(value), "Unavailable");
-    }
-    label_set_if_changed(s_system_labels[5], value);
-
     if (!snapshot->system.spiffs.partition_present) {
         (void)snprintf(value, sizeof(value), "Not present");
     } else if (snapshot->system.spiffs.mounted && snapshot->system.spiffs.valid) {
@@ -296,7 +303,7 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
         (void)snprintf(value, sizeof(value), "Not mounted · %s reserved",
                        total_text);
     }
-    label_set_if_changed(s_system_labels[6], value);
+    label_set_if_changed(s_system_labels[5], value);
 
     const uint32_t uptime = snapshot->system.uptime_seconds;
     const uint32_t days = uptime / 86400U;
@@ -305,7 +312,7 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
     (void)snprintf(value, sizeof(value), "%lu d %02lu:%02lu",
                    (unsigned long)days, (unsigned long)hours,
                    (unsigned long)minutes);
-    label_set_if_changed(s_system_labels[7], value);
+    label_set_if_changed(s_system_labels[6], value);
 }
 
 void dashboard_screen_set_battery(const lvgl_master_battery_data_t *data)

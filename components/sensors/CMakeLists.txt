@@ -56,4 +56,7 @@ idf_component_register(
         esp_driver_sdspi
         fatfs
         esp_driver_tsens
+        ds18b20
+        onewire_bus
+        esp_driver_rmt
 )

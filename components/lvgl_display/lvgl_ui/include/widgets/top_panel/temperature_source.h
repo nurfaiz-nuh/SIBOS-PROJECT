@@ -10,6 +10,7 @@ extern "C" {
 typedef enum {
     TOP_PANEL_TEMPERATURE_RTC_DS3231 = 0,
     TOP_PANEL_TEMPERATURE_ESP32_S3,
+    TOP_PANEL_TEMPERATURE_DS18B20,
 } top_panel_temperature_source_t;
 
 void top_panel_temperature_source_init(void);

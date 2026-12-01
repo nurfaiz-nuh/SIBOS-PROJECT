@@ -81,7 +81,9 @@
     "OUTPUT POWER":"DAYA KELUARAN","PZEM-004T live snapshot":"Snapshot langsung PZEM-004T",
     "MCU BATTERY":"BATERAI MCU","INA226 bus voltage":"Tegangan bus INA226",
     "RTC TEMPERATURE":"SUHU RTC","DS3231 sensor":"Sensor DS3231","MCU DIE TEMPERATURE":"SUHU CHIP MCU",
-    "ESP32-S3 internal sensor":"Sensor internal ESP32-S3","SYSTEM RESOURCES":"SUMBER DAYA SISTEM",
+    "ESP32-S3 internal sensor":"Sensor internal ESP32-S3","DS18B20 TEMPERATURE":"SUHU DS18B20",
+    "External 1-Wire probe":"Probe 1-Wire eksternal","External 1-Wire temperature probe":"Probe suhu 1-Wire eksternal",
+    "SYSTEM RESOURCES":"SUMBER DAYA SISTEM",
     "System monitor":"Monitor sistem","CORE RESOURCE SNAPSHOT":"SNAPSHOT SUMBER DAYA INTI",
     "INTERNAL SRAM HEAP · FREE":"HEAP SRAM INTERNAL · BEBAS","Largest block":"Blok terbesar",
     "· total":"· total","PSRAM HEAP · FREE":"HEAP PSRAM · BEBAS",
@@ -745,6 +747,7 @@
       pzem004t: data.pzem004t,
       pzem017: data.pzem017,
       mcu_temperature: data.mcu_temperature,
+      ds18b20: data.ds18b20,
       nvs: { status: nvs.valid === true ? "ready" : "unavailable", valid: nvs.valid === true },
       sd: {
         status: sd.enabled !== true ? "disabled" :
@@ -797,6 +800,7 @@
       pzem004t: { status: "uninitialized", valid: false },
       pzem017: { status: "uninitialized", valid: false },
       mcu_temperature: { valid: false },
+      ds18b20: { status: "uninitialized", valid: false },
       nvs: { status: "uninitialized", valid: false },
       sd: { status: "uninitialized", valid: false }
     });

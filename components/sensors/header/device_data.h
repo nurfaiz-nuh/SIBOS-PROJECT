@@ -67,6 +67,11 @@ typedef struct {
     bool mcu_temperature_valid;
     esp_err_t mcu_temperature_last_error;
 
+    /* External DS18B20 temperature probe on the board's 1-Wire GPIO. */
+    float ds18b20_temperature_c;
+    bool ds18b20_temperature_valid;
+    esp_err_t ds18b20_temperature_last_error;
+
     device_status_t rtc_status;
     uint32_t rtc_init_attempts;
     uint32_t rtc_consecutive_failures;

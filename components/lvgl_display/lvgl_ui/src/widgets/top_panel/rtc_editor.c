@@ -11,6 +11,7 @@
 #include "device_monitor.h"
 #include "wifi_manager.h"
 #include "widgets/ui_theme.h"
+#include "widgets/ui_language.h"
 #include "widgets/ui_time_format.h"
 #include "widgets/ui_components.h"
 
@@ -115,8 +116,8 @@ static void rtc_editor_refresh_network_time_button(void)
     bool enabled = false;
     const esp_err_t error = wifi_manager_get_network_time_enabled(&enabled);
     const char *label = error == ESP_OK
-                            ? (enabled ? "USE NETWORK TIME: true"
-                                       : "USE NETWORK TIME: false")
+                            ? (enabled ? "USE NETWORK TIME: TRUE"
+                                       : "USE NETWORK TIME: FALSE")
                             : "USE NETWORK TIME: N/A";
     /* Keep unavailable status muted; otherwise match the Wi-Fi page button. */
     lv_label_set_text(s_network_time_button_label, label);
@@ -580,7 +581,7 @@ static void rtc_editor_time_save_event_cb(lv_event_t *event)
 static lv_obj_t *rtc_editor_create_header_label(lv_obj_t *parent, const char *text)
 {
     lv_obj_t *title = lv_label_create(parent);
-    lv_label_set_text(title, text);
+    lv_label_set_text(title, ui_language_translate_text(text));
     lv_obj_set_style_text_font(title, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(title, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
@@ -623,6 +624,11 @@ static const char *s_month_names[12] = {
 static const char *s_month_abbreviations[12] = {
     "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
     "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
+};
+
+static const char *s_month_abbreviations_indonesian[12] = {
+    "JAN", "FEB", "MAR", "APR", "MEI", "JUN",
+    "JUL", "AGU", "SEP", "OKT", "NOV", "DES"
 };
 
 static uint8_t rtc_editor_days_in_month(uint16_t year, uint8_t month)
@@ -674,10 +680,13 @@ static void rtc_editor_date_update_selected_label(void)
     }
 
     char selected_text[32];
+    const char *month_abbreviation =
+        ui_language_get() == UI_LANGUAGE_INDONESIAN
+            ? s_month_abbreviations_indonesian[s_selected_date.month - 1]
+            : s_month_abbreviations[s_selected_date.month - 1];
     (void)snprintf(selected_text, sizeof(selected_text),
                    "SELECTED: %02u-%s-%04u",
-                   (unsigned)s_selected_date.day,
-                   s_month_abbreviations[s_selected_date.month - 1],
+                   (unsigned)s_selected_date.day, month_abbreviation,
                    (unsigned)s_selected_date.year);
     lv_label_set_text(s_modal_status_label, selected_text);
 }
@@ -691,8 +700,12 @@ static void rtc_editor_date_update_tabs(void)
     char labels[3][24];
     (void)snprintf(labels[RTC_DATE_VIEW_YEAR], sizeof(labels[0]), "YEAR: %u",
                    (unsigned)s_selected_date.year);
+    const char *month_abbreviation =
+        ui_language_get() == UI_LANGUAGE_INDONESIAN
+            ? s_month_abbreviations_indonesian[s_selected_date.month - 1]
+            : s_month_abbreviations[s_selected_date.month - 1];
     (void)snprintf(labels[RTC_DATE_VIEW_MONTH], sizeof(labels[1]), "MONTH: %s",
-                   s_month_abbreviations[s_selected_date.month - 1]);
+                   month_abbreviation);
     (void)snprintf(labels[RTC_DATE_VIEW_DAY], sizeof(labels[2]), "DAY: %u",
                    (unsigned)s_selected_date.day);
 
@@ -893,7 +906,9 @@ static void rtc_editor_create_date_tabs(lv_obj_t *dialog)
 
         lv_obj_t *label = lv_label_create(s_date_tabs[i]);
         lv_label_set_text(label, initial_labels[i]);
+        lv_obj_set_width(label, 86);
         lv_obj_set_style_text_font(label, &lv_font_montserrat_8, LV_PART_MAIN);
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_center(label);
 
         lv_obj_add_event_cb(s_date_tabs[i], rtc_editor_date_tab_event_cb,
@@ -1147,9 +1162,11 @@ static lv_obj_t *rtc_editor_create_overview_card(lv_obj_t *parent,
     lv_obj_set_style_radius(card, 8, LV_PART_MAIN);
 
     lv_obj_t *heading = lv_label_create(card);
-    lv_label_set_text(heading, heading_text);
+    lv_label_set_text(heading, ui_language_translate_text(heading_text));
+    lv_obj_set_width(heading, 128);
     lv_obj_set_style_text_font(heading, &lv_font_montserrat_8, LV_PART_MAIN);
     lv_obj_set_style_text_color(heading, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_set_style_text_align(heading, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 8);
 
     *value_label = lv_label_create(card);
@@ -1161,9 +1178,11 @@ static lv_obj_t *rtc_editor_create_overview_card(lv_obj_t *parent,
     lv_obj_align(*value_label, LV_ALIGN_CENTER, 0, 0);
 
     lv_obj_t *hint = lv_label_create(card);
-    lv_label_set_text(hint, "TAP TO EDIT");
+    lv_label_set_text(hint, ui_language_translate_text("TAP TO EDIT"));
+    lv_obj_set_width(hint, 128);
     lv_obj_set_style_text_font(hint, &lv_font_montserrat_8, LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -8);
 
     lv_obj_add_event_cb(card, callback, LV_EVENT_CLICKED, NULL);
@@ -1211,7 +1230,7 @@ lv_obj_t *rtc_editor_create(lv_obj_t *parent,
     lv_obj_set_style_shadow_offset_y(back_button, 2, LV_PART_MAIN);
     lv_obj_set_style_text_color(back_button, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_t *back_label = lv_label_create(back_button);
-    lv_label_set_text(back_label, LV_SYMBOL_LEFT " BACK");
+    lv_label_set_text(back_label, ui_language_translate_text(LV_SYMBOL_LEFT " BACK"));
     lv_obj_set_style_text_font(back_label, &lv_font_montserrat_10, LV_PART_MAIN);
     lv_obj_center(back_label);
     lv_obj_add_event_cb(back_button, rtc_editor_back_event_cb, LV_EVENT_CLICKED, NULL);
