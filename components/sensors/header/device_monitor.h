@@ -6,10 +6,11 @@
 #include "device_data.h"
 #include "esp_err.h"
 
-#if CONFIG_DEVICES_ENABLE_PZEM004T
+#include "project_config.h"
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM004T
 #include "pzem004t.h"
 #endif
-#if CONFIG_DEVICES_ENABLE_PZEM017
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM017
 #include "pzem017.h"
 #endif
 
@@ -25,11 +26,11 @@ typedef struct {
     float ina226_shunt_resistance_ohms;
     float ina226_maximum_current_amps; /* Calibration scale, not a hardware safety limit */
     bool enable_pzem004t;
-#if CONFIG_DEVICES_ENABLE_PZEM004T
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM004T
     pzem004t_config_t pzem004t;
 #endif
     bool enable_pzem017;
-#if CONFIG_DEVICES_ENABLE_PZEM017
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM017
     pzem017_config_t pzem017;
 #endif
     uint32_t poll_interval_ms;

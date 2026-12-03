@@ -7,14 +7,14 @@
 #include <sys/stat.h>
 #include <dirent.h>
 
-#include "sdkconfig.h"
+#include "project_config.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
 #include "web_auth.h"
 
 static volatile bool s_nvs_unlocked;
 
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 #include "sd_card.h"
 #endif
 
@@ -77,7 +77,7 @@ static int entry_compare(const void *left, const void *right)
 
 bool storage_manager_sd_is_enabled(void)
 {
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
     return true;
 #else
     return false;
@@ -86,7 +86,7 @@ bool storage_manager_sd_is_enabled(void)
 
 bool storage_manager_sd_is_mounted(void)
 {
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
     return sd_card_is_mounted();
 #else
     return false;
@@ -95,7 +95,7 @@ bool storage_manager_sd_is_mounted(void)
 
 esp_err_t storage_manager_sd_ensure_mounted(void)
 {
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
     if (sd_card_is_mounted()) {
         return ESP_OK;
     }
@@ -130,7 +130,7 @@ esp_err_t storage_manager_sd_list(const char *relative_path,
         *truncated = false;
     }
 
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
     if (!relative_path_is_safe(relative_path)) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -220,7 +220,7 @@ esp_err_t storage_manager_sd_read_preview(const char *relative_path,
     preview[0] = '\0';
     *file_size = 0U;
 
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
     if (!relative_path_is_safe(relative_path) || relative_path[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }

@@ -1,4 +1,5 @@
 menu "Wi-Fi manager"
+    depends on SIBOS_APPLICATION_FEATURES_ENABLE
 
     config WIFI_MANAGER_ENABLE
         bool "Enable Wi-Fi station connectivity and recovery AP"

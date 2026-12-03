@@ -5,7 +5,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "sdkconfig.h"
+#include "project_config.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "wifi_manager.h"
@@ -22,9 +22,6 @@
 
 static const char *TAG = "top_panel_config";
 
-#ifndef CONFIG_DEVICES_ENABLE_DS3231
-#define CONFIG_DEVICES_ENABLE_DS3231 0
-#endif
 
 #define CONFIG_MENU_ROW_X       12
 #define CONFIG_MENU_ROW_WIDTH   296

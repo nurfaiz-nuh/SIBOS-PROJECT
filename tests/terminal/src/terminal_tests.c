@@ -1,33 +1,30 @@
 #include "terminal_tests.h"
 
-#include "sdkconfig.h"
+#include "project_config.h"
 #include "esp_log.h"
 
-#if CONFIG_TERMINAL_TESTS_INA226
+#if SIBOS_CFG_TERMINAL_TESTS_INA226
 #include "ina226_test.h"
 #endif
-#if CONFIG_TERMINAL_TESTS_DS3231
+#if SIBOS_CFG_TERMINAL_TESTS_DS3231
 #include "ds3231_test.h"
 #endif
-#if CONFIG_TERMINAL_TESTS_SD_CARD
+#if SIBOS_CFG_TERMINAL_TESTS_SD_CARD
 #include "sd_card_test.h"
 #endif
-#if CONFIG_TERMINAL_TESTS_PZEM004T
+#if SIBOS_CFG_TERMINAL_TESTS_PZEM004T
 #include "pzem004t_test.h"
 #endif
-#if CONFIG_TERMINAL_TESTS_PZEM017
+#if SIBOS_CFG_TERMINAL_TESTS_PZEM017
 #include "pzem017_test.h"
 #endif
 
-#ifndef CONFIG_TERMINAL_TESTS_POLL_INTERVAL_MS
-#define CONFIG_TERMINAL_TESTS_POLL_INTERVAL_MS 1000
-#endif
 
 static const char *TAG = "terminal_tests";
 
-#if CONFIG_TERMINAL_TESTS_INA226 || CONFIG_TERMINAL_TESTS_DS3231 || \
-    CONFIG_TERMINAL_TESTS_SD_CARD || CONFIG_TERMINAL_TESTS_PZEM004T || \
-    CONFIG_TERMINAL_TESTS_PZEM017
+#if SIBOS_CFG_TERMINAL_TESTS_INA226 || SIBOS_CFG_TERMINAL_TESTS_DS3231 || \
+    SIBOS_CFG_TERMINAL_TESTS_SD_CARD || SIBOS_CFG_TERMINAL_TESTS_PZEM004T || \
+    SIBOS_CFG_TERMINAL_TESTS_PZEM017
 static esp_err_t remember_first_error(esp_err_t first, esp_err_t current)
 {
     return (first == ESP_OK && current != ESP_OK) ? current : first;
@@ -40,31 +37,31 @@ esp_err_t terminal_tests_start_enabled(void)
     unsigned selected = 0;
     unsigned started = 0;
 
-#if CONFIG_TERMINAL_TESTS_INA226
+#if SIBOS_CFG_TERMINAL_TESTS_INA226
     selected++;
     esp_err_t ina_err = ina226_test_start();
     first_error = remember_first_error(first_error, ina_err);
     if (ina_err == ESP_OK) started++;
 #endif
-#if CONFIG_TERMINAL_TESTS_DS3231
+#if SIBOS_CFG_TERMINAL_TESTS_DS3231
     selected++;
     esp_err_t rtc_err = ds3231_test_start();
     first_error = remember_first_error(first_error, rtc_err);
     if (rtc_err == ESP_OK) started++;
 #endif
-#if CONFIG_TERMINAL_TESTS_SD_CARD
+#if SIBOS_CFG_TERMINAL_TESTS_SD_CARD
     selected++;
     esp_err_t sd_err = sd_card_test_start();
     first_error = remember_first_error(first_error, sd_err);
     if (sd_err == ESP_OK) started++;
 #endif
-#if CONFIG_TERMINAL_TESTS_PZEM004T
+#if SIBOS_CFG_TERMINAL_TESTS_PZEM004T
     selected++;
     esp_err_t ac_err = pzem004t_test_start();
     first_error = remember_first_error(first_error, ac_err);
     if (ac_err == ESP_OK) started++;
 #endif
-#if CONFIG_TERMINAL_TESTS_PZEM017
+#if SIBOS_CFG_TERMINAL_TESTS_PZEM017
     selected++;
     esp_err_t dc_err = pzem017_test_start();
     first_error = remember_first_error(first_error, dc_err);
@@ -86,31 +83,31 @@ esp_err_t terminal_tests_poll_enabled(void)
     esp_err_t first_error = ESP_OK;
     unsigned polled = 0;
 
-#if CONFIG_TERMINAL_TESTS_INA226
+#if SIBOS_CFG_TERMINAL_TESTS_INA226
     polled++;
     first_error = remember_first_error(
         first_error,
         ina226_test_is_started() ? ina226_test_poll() : ina226_test_start());
 #endif
-#if CONFIG_TERMINAL_TESTS_DS3231
+#if SIBOS_CFG_TERMINAL_TESTS_DS3231
     polled++;
     first_error = remember_first_error(
         first_error,
         ds3231_test_is_started() ? ds3231_test_poll() : ds3231_test_start());
 #endif
-#if CONFIG_TERMINAL_TESTS_SD_CARD
+#if SIBOS_CFG_TERMINAL_TESTS_SD_CARD
     polled++;
     first_error = remember_first_error(
         first_error,
         sd_card_test_is_started() ? sd_card_test_poll() : sd_card_test_start());
 #endif
-#if CONFIG_TERMINAL_TESTS_PZEM004T
+#if SIBOS_CFG_TERMINAL_TESTS_PZEM004T
     polled++;
     first_error = remember_first_error(
         first_error,
         pzem004t_test_is_started() ? pzem004t_test_poll() : pzem004t_test_start());
 #endif
-#if CONFIG_TERMINAL_TESTS_PZEM017
+#if SIBOS_CFG_TERMINAL_TESTS_PZEM017
     polled++;
     first_error = remember_first_error(
         first_error,
@@ -124,19 +121,19 @@ esp_err_t terminal_tests_stop_enabled(void)
 {
     esp_err_t first_error = ESP_OK;
 
-#if CONFIG_TERMINAL_TESTS_INA226
+#if SIBOS_CFG_TERMINAL_TESTS_INA226
     first_error = remember_first_error(first_error, ina226_test_stop());
 #endif
-#if CONFIG_TERMINAL_TESTS_DS3231
+#if SIBOS_CFG_TERMINAL_TESTS_DS3231
     first_error = remember_first_error(first_error, ds3231_test_stop());
 #endif
-#if CONFIG_TERMINAL_TESTS_SD_CARD
+#if SIBOS_CFG_TERMINAL_TESTS_SD_CARD
     first_error = remember_first_error(first_error, sd_card_test_stop());
 #endif
-#if CONFIG_TERMINAL_TESTS_PZEM004T
+#if SIBOS_CFG_TERMINAL_TESTS_PZEM004T
     first_error = remember_first_error(first_error, pzem004t_test_stop());
 #endif
-#if CONFIG_TERMINAL_TESTS_PZEM017
+#if SIBOS_CFG_TERMINAL_TESTS_PZEM017
     first_error = remember_first_error(first_error, pzem017_test_stop());
 #endif
 
@@ -145,5 +142,5 @@ esp_err_t terminal_tests_stop_enabled(void)
 
 uint32_t terminal_tests_poll_interval_ms(void)
 {
-    return CONFIG_TERMINAL_TESTS_POLL_INTERVAL_MS;
+    return SIBOS_CFG_TERMINAL_TESTS_POLL_INTERVAL_MS;
 }

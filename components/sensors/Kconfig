@@ -1,4 +1,5 @@
 menu "Board sensors and peripherals"
+    depends on SIBOS_APPLICATION_FEATURES_ENABLE
 
     config DEVICES_ENABLE
         bool "Enable physical device monitoring"

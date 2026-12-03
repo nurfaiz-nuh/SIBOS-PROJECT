@@ -2,18 +2,18 @@
 
 #include <stdint.h>
 
-#include "sdkconfig.h"
+#include "project_config.h"
 #include "esp_log.h"
 
 #include "graphics_test_common.h"
 
-#if CONFIG_GRAPHICS_TESTS_COLOR
+#if SIBOS_CFG_GRAPHICS_TESTS_COLOR
 #include "color_test.h"
 #endif
-#if CONFIG_GRAPHICS_TESTS_CURSOR
+#if SIBOS_CFG_GRAPHICS_TESTS_CURSOR
 #include "cursor_test.h"
 #endif
-#if CONFIG_GRAPHICS_TESTS_TOUCH
+#if SIBOS_CFG_GRAPHICS_TESTS_TOUCH
 #include "touch_test.h"
 #endif
 
@@ -21,7 +21,7 @@ static const char *TAG = "graphics_tests";
 static lv_display_t *s_display;
 static lv_obj_t *s_menu;
 
-#if CONFIG_GRAPHICS_TESTS_COLOR || CONFIG_GRAPHICS_TESTS_CURSOR || CONFIG_GRAPHICS_TESTS_TOUCH
+#if SIBOS_CFG_GRAPHICS_TESTS_COLOR || SIBOS_CFG_GRAPHICS_TESTS_CURSOR || SIBOS_CFG_GRAPHICS_TESTS_TOUCH
 typedef enum {
     GRAPHICS_TEST_COLOR = 1,
     GRAPHICS_TEST_CURSOR,
@@ -36,17 +36,17 @@ static void launch_test_event(lv_event_t *event)
     if (s_display == NULL) return;
 
     switch (test_id) {
-#if CONFIG_GRAPHICS_TESTS_COLOR
+#if SIBOS_CFG_GRAPHICS_TESTS_COLOR
     case GRAPHICS_TEST_COLOR:
         (void)color_test_start(s_display);
         break;
 #endif
-#if CONFIG_GRAPHICS_TESTS_CURSOR
+#if SIBOS_CFG_GRAPHICS_TESTS_CURSOR
     case GRAPHICS_TEST_CURSOR:
         (void)cursor_test_start(s_display);
         break;
 #endif
-#if CONFIG_GRAPHICS_TESTS_TOUCH
+#if SIBOS_CFG_GRAPHICS_TESTS_TOUCH
     case GRAPHICS_TEST_TOUCH:
         (void)touch_test_start(s_display);
         break;
@@ -76,7 +76,7 @@ esp_err_t graphics_tests_start(lv_display_t *display)
 {
     if (display == NULL) return ESP_ERR_INVALID_ARG;
 
-#if !(CONFIG_GRAPHICS_TESTS_COLOR || CONFIG_GRAPHICS_TESTS_CURSOR || CONFIG_GRAPHICS_TESTS_TOUCH)
+#if !(SIBOS_CFG_GRAPHICS_TESTS_COLOR || SIBOS_CFG_GRAPHICS_TESTS_CURSOR || SIBOS_CFG_GRAPHICS_TESTS_TOUCH)
     ESP_LOGW(TAG, "No graphics test is selected in menuconfig");
     return ESP_ERR_NOT_SUPPORTED;
 #else
@@ -88,15 +88,15 @@ esp_err_t graphics_tests_start(lv_display_t *display)
     int32_t y = 54;
     const int32_t button_width = (width > 40) ? width - 40 : width;
 
-#if CONFIG_GRAPHICS_TESTS_COLOR
+#if SIBOS_CFG_GRAPHICS_TESTS_COLOR
     add_menu_button("RGB565 color bars", GRAPHICS_TEST_COLOR, y, button_width);
     y += 48;
 #endif
-#if CONFIG_GRAPHICS_TESTS_CURSOR
+#if SIBOS_CFG_GRAPHICS_TESTS_CURSOR
     add_menu_button("Pointer / cursor tracking", GRAPHICS_TEST_CURSOR, y, button_width);
     y += 48;
 #endif
-#if CONFIG_GRAPHICS_TESTS_TOUCH
+#if SIBOS_CFG_GRAPHICS_TESTS_TOUCH
     add_menu_button("Touch coordinate test", GRAPHICS_TEST_TOUCH, y, button_width);
 #endif
 

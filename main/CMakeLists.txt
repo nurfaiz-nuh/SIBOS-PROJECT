@@ -11,6 +11,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     REQUIRES
         common
+        control
         sensors
         wifi_manager
         web_server

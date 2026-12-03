@@ -1,4 +1,5 @@
 menu "Local HTTP web server"
+    depends on SIBOS_APPLICATION_FEATURES_ENABLE
 
     config WEB_SERVER_ENABLE
         bool "Enable the local HTTP control server"

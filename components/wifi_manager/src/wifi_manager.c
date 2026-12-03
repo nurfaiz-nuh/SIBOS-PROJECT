@@ -9,27 +9,16 @@
 
 #include "wifi_config.h"
 
-#ifndef CONFIG_WIFI_MANAGER_ENABLE
-#define CONFIG_WIFI_MANAGER_ENABLE 0
-#endif
 
+#include "project_config.h"
 #ifndef CONFIG_WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS
 #define CONFIG_WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS 0
 #endif
 
-#ifndef CONFIG_WIFI_MANAGER_AP_SSID
-#define CONFIG_WIFI_MANAGER_AP_SSID "SIBOS-Setup"
-#endif
-#ifndef CONFIG_WIFI_MANAGER_AP_PASSWORD
-#define CONFIG_WIFI_MANAGER_AP_PASSWORD ""
-#endif
-#ifndef CONFIG_WIFI_MANAGER_TIMEZONE
-#define CONFIG_WIFI_MANAGER_TIMEZONE "WIB-7"
-#endif
 
 #include "esp_log.h"
 
-#if CONFIG_WIFI_MANAGER_ENABLE
+#if SIBOS_CFG_WIFI_MANAGER_ENABLE
 #include "esp_event.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
@@ -46,7 +35,7 @@
 
 static const char *TAG = "wifi_manager";
 
-#if CONFIG_WIFI_MANAGER_ENABLE
+#if SIBOS_CFG_WIFI_MANAGER_ENABLE
 
 #define WIFI_MANAGER_NVS_NAMESPACE       "wifi_mgr"
 #define WIFI_MANAGER_NVS_NETWORKS_KEY   "networks"
@@ -55,25 +44,11 @@ static const char *TAG = "wifi_manager";
 #define WIFI_MANAGER_RECONNECT_LIMIT    3U
 #define WIFI_MANAGER_AP_IP              "192.168.4.1"
 
-#if !defined(CONFIG_WIFI_MANAGER_MODE_APSTA) && \
-    !defined(CONFIG_WIFI_MANAGER_MODE_AP_ONLY) && \
-    !defined(CONFIG_WIFI_MANAGER_MODE_STA_ONLY)
-#define CONFIG_WIFI_MANAGER_MODE_APSTA 1
-#endif
-#ifndef CONFIG_WIFI_MANAGER_MODE_APSTA
-#define CONFIG_WIFI_MANAGER_MODE_APSTA 0
-#endif
-#ifndef CONFIG_WIFI_MANAGER_MODE_AP_ONLY
-#define CONFIG_WIFI_MANAGER_MODE_AP_ONLY 0
-#endif
-#ifndef CONFIG_WIFI_MANAGER_MODE_STA_ONLY
-#define CONFIG_WIFI_MANAGER_MODE_STA_ONLY 0
-#endif
 
-#if CONFIG_WIFI_MANAGER_MODE_AP_ONLY
+#if SIBOS_CFG_WIFI_MANAGER_MODE_AP_ONLY
 #define WIFI_MANAGER_HAS_STA 0
 #define WIFI_MANAGER_HAS_AP 1
-#elif CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+#elif SIBOS_CFG_WIFI_MANAGER_MODE_STA_ONLY
 #define WIFI_MANAGER_HAS_STA 1
 #define WIFI_MANAGER_HAS_AP 0
 #else
@@ -170,7 +145,7 @@ static void start_network_time_service(void)
     if (error == ESP_OK) {
         s_sntp_initialized = true;
         ESP_LOGI(TAG, "SNTP service started (timezone=%s)",
-                 CONFIG_WIFI_MANAGER_TIMEZONE);
+                 SIBOS_CFG_WIFI_MANAGER_TIMEZONE);
     } else if (error != ESP_ERR_INVALID_STATE) {
         ESP_LOGW(TAG, "Could not start SNTP service: %s",
                  esp_err_to_name(error));
@@ -296,8 +271,8 @@ static void load_saved_settings(void)
         s_network_time_enabled = network_time_flag != 0U;
     }
 
-    if (CONFIG_WIFI_MANAGER_AP_PASSWORD[0] != '\0') {
-        (void)strlcpy(s_ap_password, CONFIG_WIFI_MANAGER_AP_PASSWORD,
+    if (SIBOS_CFG_WIFI_MANAGER_AP_PASSWORD[0] != '\0') {
+        (void)strlcpy(s_ap_password, SIBOS_CFG_WIFI_MANAGER_AP_PASSWORD,
                       sizeof(s_ap_password));
     } else {
         size_t password_size = sizeof(s_ap_password);
@@ -338,7 +313,7 @@ static esp_err_t prepare_recovery_ap(void)
     }
 
     wifi_config_t ap_config = {0};
-    const size_t ssid_length = strnlen(CONFIG_WIFI_MANAGER_AP_SSID,
+    const size_t ssid_length = strnlen(SIBOS_CFG_WIFI_MANAGER_AP_SSID,
                                       WIFI_MANAGER_AP_SSID_MAX_LEN);
     const size_t password_length = strlen(s_ap_password);
     if (ssid_length == 0U || ssid_length > WIFI_MANAGER_AP_SSID_MAX_LEN ||
@@ -347,7 +322,7 @@ static esp_err_t prepare_recovery_ap(void)
         return ESP_ERR_INVALID_ARG;
     }
 
-    memcpy(ap_config.ap.ssid, CONFIG_WIFI_MANAGER_AP_SSID, ssid_length);
+    memcpy(ap_config.ap.ssid, SIBOS_CFG_WIFI_MANAGER_AP_SSID, ssid_length);
     memcpy(ap_config.ap.password, s_ap_password, password_length);
     ap_config.ap.ssid_len = (uint8_t)ssid_length;
     ap_config.ap.channel = 1;
@@ -358,14 +333,14 @@ static esp_err_t prepare_recovery_ap(void)
     ap_config.ap.pmf_cfg.capable = true;
     ap_config.ap.pmf_cfg.required = false;
 
-    (void)strlcpy(s_ap_ssid, CONFIG_WIFI_MANAGER_AP_SSID,
+    (void)strlcpy(s_ap_ssid, SIBOS_CFG_WIFI_MANAGER_AP_SSID,
                   sizeof(s_ap_ssid));
     return esp_wifi_set_config(WIFI_IF_AP, &ap_config);
 }
 
 static esp_err_t enable_recovery_ap(void)
 {
-#if CONFIG_WIFI_MANAGER_MODE_APSTA
+#if SIBOS_CFG_WIFI_MANAGER_MODE_APSTA
     const esp_err_t error = esp_wifi_set_mode(WIFI_MODE_APSTA);
     if (error == ESP_OK) {
         status_set_ap_active(true);
@@ -377,7 +352,7 @@ static esp_err_t enable_recovery_ap(void)
 #endif
 }
 
-#if CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+#if SIBOS_CFG_WIFI_MANAGER_MODE_STA_ONLY
 static const char *wifi_auth_mode_name(wifi_auth_mode_t authmode)
 {
     switch (authmode) {
@@ -401,7 +376,7 @@ static const char *wifi_auth_mode_name(wifi_auth_mode_t authmode)
     }
 }
 
-#endif /* CONFIG_WIFI_MANAGER_MODE_STA_ONLY */
+#endif /* SIBOS_CFG_WIFI_MANAGER_MODE_STA_ONLY */
 
 static const char *wifi_disconnect_reason_name(uint16_t reason)
 {
@@ -441,7 +416,7 @@ static esp_err_t configure_station_credentials(const char *ssid,
 }
 #endif /* WIFI_MANAGER_HAS_STA */
 
-#if CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+#if SIBOS_CFG_WIFI_MANAGER_MODE_STA_ONLY
 static void station_diagnostic_scan_task(void *arg)
 {
     (void)arg;
@@ -614,7 +589,7 @@ static void wifi_event_handler(void *arg,
             s_status.ip_address[0] = '\0';
             portEXIT_CRITICAL(&s_status_lock);
 
-#if CONFIG_WIFI_MANAGER_MODE_APSTA
+#if SIBOS_CFG_WIFI_MANAGER_MODE_APSTA
             ESP_LOGW(TAG, "STA disconnected (reason=%u: %s); recovery AP enabled",
                      (unsigned)reason, wifi_disconnect_reason_name(reason));
 #else
@@ -697,7 +672,7 @@ static void wifi_event_handler(void *arg,
 
         ESP_LOGI(TAG, "STA connected: %s (SSID=%s)",
                  ip_text, s_status.ssid);
-#if CONFIG_WIFI_MANAGER_MODE_APSTA
+#if SIBOS_CFG_WIFI_MANAGER_MODE_APSTA
         /* Keep both interfaces enabled; AP and STA share the radio/channel. */
         wifi_mode_t current_mode = WIFI_MODE_NULL;
         uint8_t primary_channel = 0U;
@@ -743,7 +718,7 @@ esp_err_t wifi_manager_init(void)
     }
     load_saved_settings();
 
-    (void)setenv("TZ", CONFIG_WIFI_MANAGER_TIMEZONE, 1);
+    (void)setenv("TZ", SIBOS_CFG_WIFI_MANAGER_TIMEZONE, 1);
     tzset();
 
     error = esp_netif_init();
@@ -805,9 +780,9 @@ esp_err_t wifi_manager_init(void)
     }
 
     wifi_mode_t radio_mode = WIFI_MODE_APSTA;
-#if CONFIG_WIFI_MANAGER_MODE_AP_ONLY
+#if SIBOS_CFG_WIFI_MANAGER_MODE_AP_ONLY
     radio_mode = WIFI_MODE_AP;
-#elif CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+#elif SIBOS_CFG_WIFI_MANAGER_MODE_STA_ONLY
     radio_mode = WIFI_MODE_STA;
 #endif
     error = esp_wifi_set_mode(radio_mode);
@@ -855,10 +830,10 @@ esp_err_t wifi_manager_init(void)
     status_set_ap_active(WIFI_MANAGER_HAS_AP != 0);
     status_set_state(WIFI_MANAGER_STATE_DISCONNECTED, ESP_OK, 0);
 
-#if CONFIG_WIFI_MANAGER_MODE_AP_ONLY
+#if SIBOS_CFG_WIFI_MANAGER_MODE_AP_ONLY
     ESP_LOGW(TAG, "AP-only diagnostic mode: SSID=%s IP=%s; STA is disabled",
              s_ap_ssid, WIFI_MANAGER_AP_IP);
-#elif CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+#elif SIBOS_CFG_WIFI_MANAGER_MODE_STA_ONLY
     ESP_LOGW(TAG, "STA-only diagnostic mode: AP is disabled; starting scan");
     if (xTaskCreate(station_diagnostic_scan_task, "wifi_diag_scan",
                     4096, NULL, 4, NULL) != pdPASS) {
@@ -869,8 +844,8 @@ esp_err_t wifi_manager_init(void)
              s_ap_ssid, WIFI_MANAGER_AP_IP);
 #endif
 
-#if CONFIG_WIFI_MANAGER_MODE_APSTA
-#if defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_SKIP_BOOT_STA_CONNECT) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_SKIP_BOOT_STA_CONNECT
+#if SIBOS_CFG_WIFI_MANAGER_MODE_APSTA
+#if defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_SKIP_BOOT_STA_CONNECT) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_SKIP_BOOT_STA_CONNECT
     ESP_LOGW(TAG,
              "Diagnostic: skipping saved-network auto-connect at boot; "
              "%u saved network(s) retained for manual connection",
@@ -903,23 +878,23 @@ esp_err_t wifi_manager_init(void)
     } else {
         ESP_LOGI(TAG, "No saved network; recovery AP is ready for first-time setup");
     }
-#endif /* CONFIG_WIFI_MANAGER_DIAGNOSTIC_SKIP_BOOT_STA_CONNECT */
-#elif CONFIG_WIFI_MANAGER_MODE_AP_ONLY
+#endif /* SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_SKIP_BOOT_STA_CONNECT */
+#elif SIBOS_CFG_WIFI_MANAGER_MODE_AP_ONLY
     ESP_LOGI(TAG, "AP-only diagnostic mode does not attempt station connections");
 #else
     ESP_LOGI(TAG, "STA-only diagnostic mode skips saved-network auto-connect");
 #endif
 
     ESP_LOGI(TAG, "Wi-Fi manager started (mode=%s, hostname=%s, timezone=%s)",
-#if CONFIG_WIFI_MANAGER_MODE_AP_ONLY
+#if SIBOS_CFG_WIFI_MANAGER_MODE_AP_ONLY
              "AP-only",
-#elif CONFIG_WIFI_MANAGER_MODE_STA_ONLY
+#elif SIBOS_CFG_WIFI_MANAGER_MODE_STA_ONLY
              "STA-only",
 #else
              "AP+STA",
 #endif
              WIFI_MANAGER_HAS_STA ? WIFI_CONFIG_HOSTNAME : "disabled",
-             CONFIG_WIFI_MANAGER_TIMEZONE);
+             SIBOS_CFG_WIFI_MANAGER_TIMEZONE);
     return ESP_OK;
 }
 
@@ -1295,7 +1270,7 @@ esp_err_t wifi_manager_set_network_time_enabled(bool enabled)
     return error;
 }
 
-#else /* CONFIG_WIFI_MANAGER_ENABLE */
+#else /* SIBOS_CFG_WIFI_MANAGER_ENABLE */
 
 #if CONFIG_WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS
 typedef struct {
@@ -1574,4 +1549,4 @@ esp_err_t wifi_manager_set_network_time_enabled(bool enabled)
     return ESP_ERR_NOT_SUPPORTED;
 }
 
-#endif /* CONFIG_WIFI_MANAGER_ENABLE */
+#endif /* SIBOS_CFG_WIFI_MANAGER_ENABLE */

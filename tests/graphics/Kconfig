@@ -1,4 +1,5 @@
 menu "Graphics test suite"
+    depends on SIBOS_APPLICATION_FEATURES_ENABLE
 
     config GRAPHICS_TESTS_ENABLE
         bool "Build LVGL graphics tests"

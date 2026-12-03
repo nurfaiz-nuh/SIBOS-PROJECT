@@ -2,8 +2,8 @@
 
 <div align="center">
 
-![Status](https://img.shields.io/badge/Status-TODO-lightgrey?style=for-the-badge)
-![Build](https://img.shields.io/badge/Build-NOT%20VERIFIED-lightgrey?style=for-the-badge)
+![Status](https://img.shields.io/badge/Status-Implemented-success?style=for-the-badge)
+![Build](https://img.shields.io/badge/Build-Verified-success?style=for-the-badge)
 ![ESP--IDF](https://img.shields.io/badge/ESP--IDF-v6.1-blue?style=for-the-badge&logo=espressif)
 ![Target](https://img.shields.io/badge/Target-ESP32--S3-orange?style=for-the-badge&logo=espressif)
 
@@ -12,13 +12,107 @@
 
 </div>
 
-<!-- TODO: Replace the Status and Build badge values with verified project/module values. -->
+Shared definitions and project-wide configuration helpers used across the firmware.
 
-Shared definitions used across project components.
+## Responsibilities and files
 
-Currently owns:
+| File | Responsibility |
+|---|---|
+| `include/board_config.h` | Single source of truth for the ESP32-S3 (Goouuu Tech N16R8) GPIO and bus pin map |
+| `Kconfig` | Project-wide master gate for optional application feature groups |
+| include/project_config.h | Editable Kconfig/C-macro source selector and effective SIBOS_CFG_* definitions |
+| cmake/project_config.cmake | CMake bridge applying the same selected source to source/dependency selection |
 
-- `include/board_config.h`: single source of truth for the ESP32-S3 (Goouuu Tech N16R8) board pin map.
+Keep cross-component definitions here. Feature-specific settings and implementation code should remain with their owning component.
 
-Keep cross-component, hardware-independent types and small shared helpers here.
-Feature-specific code should remain in its owning component.
+## Configuration architecture
+
+SIBOS supports **two alternative sources of truth** for project-owned application configuration. Select exactly one in components/common/include/project_config.h:
+
+- **Kconfig mode** (SIBOS_CONFIG_SOURCE_KCONFIG) uses the selected sdkconfig values managed by idf.py menuconfig. This remains the default.
+- **Macro mode** (SIBOS_CONFIG_SOURCE_MACROS) uses the editable SIBOS_MACRO_* definitions in components/common/include/project_config.h. It does not merge values with Kconfig: the selected source supplies the complete SIBOS application configuration.
+
+To switch sources, change the SIBOS_CONFIG_SOURCE definition near the top of project_config.h to either SIBOS_CONFIG_SOURCE_KCONFIG or SIBOS_CONFIG_SOURCE_MACROS.
+
+### Macro groups
+
+The central header mirrors project-owned application options from the component Kconfig files. It is grouped by subsystem so quick changes are easy to find:
+
+| Group in project_config.h | Options |
+|---|---|
+| Project-wide features | Master optional-application feature gate |
+| Board control | Control enable, buzzer/switch polarity, switch pull mode, debounce, beep duration |
+| Sensors and peripherals | Device monitor, polling/retry policy, INA226, DS3231, temperature sensors, SD, PZEM |
+| Wi-Fi manager | Radio mode, startup diagnostics, AP SSID/password, timezone |
+| HTTP web server | Enable, port, HTTP task stack |
+| Graphics test suite | Suite enable, auto-start, color/cursor/touch tests |
+| Terminal device test suite | USB Serial/JTAG commands, suite enable, auto-start, poll interval and device tests |
+
+The macro values are initialized to the project's current actual_last application settings. The AP password macro is intentionally empty: in macro mode this keeps the Wi-Fi manager's existing generated-and-NVS-persisted per-device password behavior rather than putting a credential in source control.
+
+### Effective configuration interface
+
+Application C/C++ code consumes the selected values through SIBOS_CFG_* macros. For example:
+
+    #include "project_config.h"
+
+    #if SIBOS_CFG_CONTROL_MANAGER_ENABLE
+        /* Board-control implementation */
+    #endif
+
+    #if SIBOS_CFG_GRAPHICS_TESTS_ENABLE
+        /* Graphics test suite */
+    #endif
+
+    const unsigned poll_interval_ms = SIBOS_CFG_DEVICES_POLL_INTERVAL_MS;
+
+Do not use the project's raw CONFIG_* symbols directly in application code for options mirrored by this header. SIBOS_CFG_* resolves to either the generated Kconfig value or the corresponding SIBOS_MACRO_* value, and applies the same master/dependency gates in either mode. It also validates mutually exclusive choices such as buzzer polarity and Wi-Fi radio mode.
+
+### CMake integration
+
+The file components/common/cmake/project_config.cmake provides the sibos_config_get() helper to component CMakeLists files. It reads the same selected configuration source as the C/C++ header. This is important for options that select actual source files or test drivers: changing a macro can include or omit those files in the build, not just change a runtime condition.
+
+The central header is a CMake configure dependency. After editing its source selector or macro values, run the normal build command again so CMake reconfigures the component source lists.
+
+### Settings intentionally kept in Kconfig
+
+The following are build/preset selections and remain exclusively in Kconfig:
+
+- Display backend selection: no display, QEMU virtual panel, or physical ILI9341/LovyanGFX.
+- Display buffering strategy: Legacy versus Optimized.
+- The remaining DISPLAY_PORT_* panel, color-format, resolution and calibration settings.
+- WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS, which is specifically for virtual/QEMU builds.
+- ESP-IDF and managed-component configuration, including options required by SIBOS features (for example ESP_TIMER_IN_IRAM, FREERTOS_IN_IRAM, and ESP_CONSOLE_USB_SERIAL_JTAG).
+
+Macro mode does not redefine ESP-IDF's generated CONFIG_* symbols and cannot replace SDK-level Kconfig settings. If a macro enables a SIBOS feature that requires a specific ESP-IDF option, the build checks that the required SDK option is already enabled through Kconfig and reports a clear error otherwise.
+
+### How the Kconfig path still works
+
+Each component retains ownership of its option definitions, types, ranges, choices and dependencies in its root Kconfig. In Kconfig mode, idf.py menuconfig updates the selected build's sdkconfig; ESP-IDF then generates the C/C++ and CMake configuration outputs. In macro mode, the central header provides the corresponding SIBOS application values instead.
+
+The project's sdkconfig.defaults and sdkconfig_presets/ files continue to provide initial defaults for build presets. The display/preset separation is not controlled by the macro file.
+
+## Where to change hardware configuration
+
+- **GPIO number / wiring assignment:** edit `include/board_config.h`. Keep each physical signal declared there once.
+- **Electrical behavior:** use the selected configuration source: the corresponding SIBOS_MACRO_* definition in macro mode, or the owning component's Kconfig option in Kconfig mode. For example, buzzer polarity and switch pull-up/pull-down belong to board control, not the board pin map.
+- **Whole optional application feature group or a subsystem/device:** use the corresponding SIBOS_MACRO_* option in macro mode, or the owning component's menu in Kconfig mode.
+- **Display backend, physical/virtual preset, and buffering strategy:** always use the selected preset and Kconfig.
+
+This separation keeps physical wiring, build-time feature selection, and runtime behavior configuration independent.
+
+## Design rules
+
+- Do not duplicate settings as unrelated #define defaults in application source files. Use the central SIBOS_MACRO_* table and consume only SIBOS_CFG_* in application code.
+- Do not redefine ESP-IDF-generated CONFIG_* macros. sdkconfig.h and sdkconfig.cmake are generated outputs.
+- Do not move component-specific Kconfig option definitions into common; retain ownership in the component that implements them. The central header mirrors their application-level values without relocating their Kconfig definitions.
+- Use `board_config.h` for pin identities, not for electrical polarity or feature enablement.
+- Keep the project-wide Kconfig gate limited to optional application feature groups. Core display/backend selection remains in the display component.
+- Components should retain safe disabled behavior (such as a stub API) where other components still depend on their public interface.
+
+## Related documentation
+
+- [Board control and electrical I/O options](../control/README.md)
+- [Sensor and peripheral configuration](../sensors/README.md)
+- [Wi-Fi manager](../wifi_manager/README.md)
+- [HTTP server](../web_server/README.md)

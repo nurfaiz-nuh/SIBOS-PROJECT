@@ -1,8 +1,8 @@
 #include "terminal_command.h"
 
-#include "sdkconfig.h"
+#include "project_config.h"
 
-#if defined(CONFIG_TERMINAL_COMMAND_ENABLE) && CONFIG_TERMINAL_COMMAND_ENABLE
+#if SIBOS_CFG_TERMINAL_COMMAND_ENABLE
 
 #include <ctype.h>
 #include <errno.h>
@@ -15,13 +15,14 @@
 
 #include "device_data.h"
 #include "device_monitor.h"
+#include "control_manager.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
-#if CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 #include "sd_card.h"
 #endif
 
@@ -102,6 +103,7 @@ static const char *command_device_name(command_device_t device)
 static void print_help(void)
 {
     console_printf("\nDevice commands (USB Serial/JTAG):\n");
+    console_printf("  buzzer test               Trigger one diagnostic buzzer pulse\n");
     console_printf("  ina check                 INA226 connectivity/status\n");
     console_printf("  rtc check                 DS3231 connectivity/status\n");
     console_printf("  pzdc check                PZEM-017 connectivity/status\n");
@@ -202,7 +204,7 @@ static esp_err_t load_latest_snapshot(device_data_snapshot_t *snapshot)
 static void execute_check_core0(command_device_t device)
 {
     if (device == COMMAND_DEVICE_SD_CARD) {
-#if CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
         if (sd_card_is_mounted()) {
             console_printf("SD Card: MOUNTED (already available at the application mount point)\n");
             return;
@@ -494,6 +496,22 @@ static void process_command(char *line)
     if (strcasecmp(tokens[0], "help") == 0 ||
         strcmp(tokens[0], "?") == 0) {
         print_help();
+        return;
+    }
+
+    if (strcasecmp(tokens[0], "buzzer") == 0) {
+        if (token_count != 2 || strcasecmp(tokens[1], "test") != 0) {
+            console_printf("Usage: buzzer test\n");
+            return;
+        }
+
+        const esp_err_t err = control_manager_test_buzzer();
+        if (err == ESP_OK) {
+            console_printf("Buzzer test requested. Check the control_manager log for pin, active level and duration.\n");
+        } else {
+            console_printf("Buzzer test unavailable: %s\n", esp_err_to_name(err));
+            console_printf("Check that Board control initialized successfully.\n");
+        }
         return;
     }
 

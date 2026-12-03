@@ -1,36 +1,13 @@
 #include "device_monitor.h"
+#include "project_config.h"
 
 #include <string.h>
 
-#ifndef CONFIG_DEVICES_ENABLE_DS3231
-#define CONFIG_DEVICES_ENABLE_DS3231 0
-#endif
-#ifndef CONFIG_DEVICES_ENABLE_DS3231_SQW
-#define CONFIG_DEVICES_ENABLE_DS3231_SQW 0
-#endif
-#ifndef CONFIG_DEVICES_ENABLE_INA226
-#define CONFIG_DEVICES_ENABLE_INA226 0
-#endif
-#ifndef CONFIG_DEVICES_ENABLE_PZEM004T
-#define CONFIG_DEVICES_ENABLE_PZEM004T 0
-#endif
-#ifndef CONFIG_DEVICES_ENABLE_PZEM017
-#define CONFIG_DEVICES_ENABLE_PZEM017 0
-#endif
-#ifndef CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
-#define CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR 0
-#endif
-#ifndef CONFIG_DEVICES_ENABLE_DS18B20
-#define CONFIG_DEVICES_ENABLE_DS18B20 0
-#endif
-#ifndef CONFIG_DEVICES_ENABLE_SD_CARD
-#define CONFIG_DEVICES_ENABLE_SD_CARD 0
-#endif
 
-#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+#if SIBOS_CFG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
 #include "driver/temperature_sensor.h"
 #endif
-#if CONFIG_DEVICES_ENABLE_DS18B20
+#if SIBOS_CFG_DEVICES_ENABLE_DS18B20
 #include "board_config.h"
 #include "ds18b20.h"
 #include "onewire_bus.h"
@@ -43,40 +20,25 @@
 #include "freertos/queue.h"
 
 
-#if CONFIG_DEVICES_ENABLE_DS3231
+#if SIBOS_CFG_DEVICES_ENABLE_DS3231
 #include "ds3231_device.h"
 #endif
-#if CONFIG_DEVICES_ENABLE_INA226
+#if SIBOS_CFG_DEVICES_ENABLE_INA226
 #include "ina226_device.h"
 #endif
-#if CONFIG_DEVICES_ENABLE_PZEM004T
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM004T
 #include "pzem004t.h"
 #endif
-#if CONFIG_DEVICES_ENABLE_PZEM017
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM017
 #include "pzem017.h"
 #endif
-#if CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 #include "sd_card.h"
 #endif
 
-#ifndef CONFIG_DEVICES_RETRY_INTERVAL_MS
-#define CONFIG_DEVICES_RETRY_INTERVAL_MS 3000
-#endif
-#ifndef CONFIG_DEVICES_MAX_CONSECUTIVE_FAILURES
-#define CONFIG_DEVICES_MAX_CONSECUTIVE_FAILURES 3
-#endif
-#ifndef CONFIG_DEVICES_POLL_INTERVAL_MS
-#define CONFIG_DEVICES_POLL_INTERVAL_MS 1000
-#endif
-#ifndef CONFIG_DEVICES_INA226_SHUNT_MILLIOHMS
-#define CONFIG_DEVICES_INA226_SHUNT_MILLIOHMS 100
-#endif
-#ifndef CONFIG_DEVICES_INA226_MAX_CURRENT_MA
-#define CONFIG_DEVICES_INA226_MAX_CURRENT_MA 800
-#endif
 
-#define DEVICE_RETRY_INTERVAL_US ((int64_t)CONFIG_DEVICES_RETRY_INTERVAL_MS * 1000LL)
-#define DEVICE_MAX_CONSECUTIVE_FAILURES ((uint32_t)CONFIG_DEVICES_MAX_CONSECUTIVE_FAILURES)
+#define DEVICE_RETRY_INTERVAL_US ((int64_t)SIBOS_CFG_DEVICES_RETRY_INTERVAL_MS * 1000LL)
+#define DEVICE_MAX_CONSECUTIVE_FAILURES ((uint32_t)SIBOS_CFG_DEVICES_MAX_CONSECUTIVE_FAILURES)
 
 typedef enum {
     MONITOR_RTC = 0,
@@ -106,13 +68,13 @@ static bool s_initialized;
 static device_data_snapshot_t s_latest;
 static QueueHandle_t s_rtc_set_queue;
 
-#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+#if SIBOS_CFG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
 static temperature_sensor_handle_t s_mcu_temperature_sensor;
 static bool s_mcu_temperature_sensor_enabled;
 #endif
 static int64_t s_mcu_temperature_retry_us;
 
-#if CONFIG_DEVICES_ENABLE_DS18B20
+#if SIBOS_CFG_DEVICES_ENABLE_DS18B20
 static onewire_bus_handle_t s_ds18b20_bus;
 static ds18b20_device_handle_t s_ds18b20_sensor;
 #endif
@@ -154,14 +116,14 @@ static esp_err_t initialize_device(monitor_device_id_t id)
 {
     switch (id) {
     case MONITOR_RTC:
-#if CONFIG_DEVICES_ENABLE_DS3231
+#if SIBOS_CFG_DEVICES_ENABLE_DS3231
         return ds3231_device_init(s_cfg.enable_1hz_sqw);
 #else
         return ESP_ERR_NOT_SUPPORTED;
 #endif
 
     case MONITOR_INA226:
-#if CONFIG_DEVICES_ENABLE_INA226
+#if SIBOS_CFG_DEVICES_ENABLE_INA226
     {
         ina226_device_config_t config = {
             .address = s_cfg.ina226_address,
@@ -175,7 +137,7 @@ static esp_err_t initialize_device(monitor_device_id_t id)
 #endif
 
     case MONITOR_PZEM004T:
-#if CONFIG_DEVICES_ENABLE_PZEM004T
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM004T
     {
         pzem004t_config_t config = s_cfg.pzem004t;
         if (config.tx_gpio == 0 && config.rx_gpio == 0)
@@ -187,7 +149,7 @@ static esp_err_t initialize_device(monitor_device_id_t id)
 #endif
 
     case MONITOR_PZEM017:
-#if CONFIG_DEVICES_ENABLE_PZEM017
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM017
     {
         pzem017_config_t config = s_cfg.pzem017;
         if (config.tx_gpio == 0 && config.rx_gpio == 0)
@@ -207,25 +169,25 @@ static esp_err_t deinitialize_device(monitor_device_id_t id)
 {
     switch (id) {
     case MONITOR_RTC:
-#if CONFIG_DEVICES_ENABLE_DS3231
+#if SIBOS_CFG_DEVICES_ENABLE_DS3231
         return ds3231_device_deinit();
 #else
         return ESP_ERR_NOT_SUPPORTED;
 #endif
     case MONITOR_INA226:
-#if CONFIG_DEVICES_ENABLE_INA226
+#if SIBOS_CFG_DEVICES_ENABLE_INA226
         return ina226_device_deinit();
 #else
         return ESP_ERR_NOT_SUPPORTED;
 #endif
     case MONITOR_PZEM004T:
-#if CONFIG_DEVICES_ENABLE_PZEM004T
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM004T
         return pzem004t_deinit();
 #else
         return ESP_ERR_NOT_SUPPORTED;
 #endif
     case MONITOR_PZEM017:
-#if CONFIG_DEVICES_ENABLE_PZEM017
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM017
         return pzem017_deinit();
 #else
         return ESP_ERR_NOT_SUPPORTED;
@@ -239,7 +201,7 @@ static esp_err_t read_device(monitor_device_id_t id)
 {
     switch (id) {
     case MONITOR_RTC:
-#if CONFIG_DEVICES_ENABLE_DS3231
+#if SIBOS_CFG_DEVICES_ENABLE_DS3231
     {
         struct tm now = {0};
         float temperature = 0.0f;
@@ -257,7 +219,7 @@ static esp_err_t read_device(monitor_device_id_t id)
 #endif
 
     case MONITOR_INA226:
-#if CONFIG_DEVICES_ENABLE_INA226
+#if SIBOS_CFG_DEVICES_ENABLE_INA226
     {
         ina226_measurements_t measurements;
         esp_err_t err = ina226_device_read(&measurements);
@@ -276,7 +238,7 @@ static esp_err_t read_device(monitor_device_id_t id)
 #endif
 
     case MONITOR_PZEM004T:
-#if CONFIG_DEVICES_ENABLE_PZEM004T
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM004T
     {
         pzem004t_measurements_t measurements;
         esp_err_t err = pzem004t_read(&measurements);
@@ -298,7 +260,7 @@ static esp_err_t read_device(monitor_device_id_t id)
 #endif
 
     case MONITOR_PZEM017:
-#if CONFIG_DEVICES_ENABLE_PZEM017
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM017
     {
         pzem017_measurements_t measurements;
         esp_err_t err = pzem017_read(&measurements);
@@ -420,7 +382,7 @@ static void poll_device(monitor_device_id_t id, int64_t now_us)
 
 static esp_err_t install_mcu_temperature_sensor(void)
 {
-#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+#if SIBOS_CFG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
     if (s_mcu_temperature_sensor_enabled && s_mcu_temperature_sensor != NULL) {
         return ESP_OK;
     }
@@ -451,7 +413,7 @@ static esp_err_t install_mcu_temperature_sensor(void)
 
 static void poll_mcu_temperature_sensor(int64_t now_us)
 {
-#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+#if SIBOS_CFG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
     if (s_mcu_temperature_sensor == NULL || !s_mcu_temperature_sensor_enabled) {
         if (now_us < s_mcu_temperature_retry_us) {
             return;
@@ -489,7 +451,7 @@ static void poll_mcu_temperature_sensor(int64_t now_us)
 #endif
 }
 
-#if CONFIG_DEVICES_ENABLE_DS18B20
+#if SIBOS_CFG_DEVICES_ENABLE_DS18B20
 static esp_err_t install_ds18b20_sensor(void)
 {
     if (s_ds18b20_sensor != NULL) {
@@ -623,21 +585,21 @@ static void copy_runtime_to_snapshot(void)
 device_monitor_config_t device_monitor_default_config(void)
 {
     return (device_monitor_config_t) {
-        .enable_ds3231 = CONFIG_DEVICES_ENABLE_DS3231,
-        .enable_1hz_sqw = CONFIG_DEVICES_ENABLE_DS3231_SQW,
-        .enable_ina226 = CONFIG_DEVICES_ENABLE_INA226,
+        .enable_ds3231 = SIBOS_CFG_DEVICES_ENABLE_DS3231,
+        .enable_1hz_sqw = SIBOS_CFG_DEVICES_ENABLE_DS3231_SQW,
+        .enable_ina226 = SIBOS_CFG_DEVICES_ENABLE_INA226,
         .ina226_address = 0x40, /* INA226 default A0=A1=GND */
         .ina226_shunt_resistance_ohms =
-            (float)CONFIG_DEVICES_INA226_SHUNT_MILLIOHMS / 1000.0f,
+            (float)SIBOS_CFG_DEVICES_INA226_SHUNT_MILLIOHMS / 1000.0f,
         .ina226_maximum_current_amps =
-            (float)CONFIG_DEVICES_INA226_MAX_CURRENT_MA / 1000.0f,
-        .enable_pzem004t = CONFIG_DEVICES_ENABLE_PZEM004T,
-        .enable_pzem017 = CONFIG_DEVICES_ENABLE_PZEM017,
-        .poll_interval_ms = CONFIG_DEVICES_POLL_INTERVAL_MS,
-#if CONFIG_DEVICES_ENABLE_PZEM004T
+            (float)SIBOS_CFG_DEVICES_INA226_MAX_CURRENT_MA / 1000.0f,
+        .enable_pzem004t = SIBOS_CFG_DEVICES_ENABLE_PZEM004T,
+        .enable_pzem017 = SIBOS_CFG_DEVICES_ENABLE_PZEM017,
+        .poll_interval_ms = SIBOS_CFG_DEVICES_POLL_INTERVAL_MS,
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM004T
         .pzem004t = {0},
 #endif
-#if CONFIG_DEVICES_ENABLE_PZEM017
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM017
         .pzem017 = {0},
 #endif
     };
@@ -648,16 +610,16 @@ esp_err_t device_monitor_init(const device_monitor_config_t *config)
     if (!config || config->poll_interval_ms == 0) return ESP_ERR_INVALID_ARG;
     if (s_initialized) return ESP_ERR_INVALID_STATE;
 
-#if !CONFIG_DEVICES_ENABLE_DS3231
+#if !SIBOS_CFG_DEVICES_ENABLE_DS3231
     if (config->enable_ds3231) return ESP_ERR_NOT_SUPPORTED;
 #endif
-#if !CONFIG_DEVICES_ENABLE_INA226
+#if !SIBOS_CFG_DEVICES_ENABLE_INA226
     if (config->enable_ina226) return ESP_ERR_NOT_SUPPORTED;
 #endif
-#if !CONFIG_DEVICES_ENABLE_PZEM004T
+#if !SIBOS_CFG_DEVICES_ENABLE_PZEM004T
     if (config->enable_pzem004t) return ESP_ERR_NOT_SUPPORTED;
 #endif
-#if !CONFIG_DEVICES_ENABLE_PZEM017
+#if !SIBOS_CFG_DEVICES_ENABLE_PZEM017
     if (config->enable_pzem017) return ESP_ERR_NOT_SUPPORTED;
 #endif
 
@@ -671,19 +633,19 @@ esp_err_t device_monitor_init(const device_monitor_config_t *config)
     memset(s_runtime, 0, sizeof(s_runtime));
     s_mcu_temperature_retry_us = 0;
     s_latest.mcu_temperature_last_error =
-        CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR ? ESP_ERR_NOT_FOUND
+        SIBOS_CFG_DEVICES_ENABLE_ESP32_TEMP_SENSOR ? ESP_ERR_NOT_FOUND
                                                 : ESP_ERR_NOT_SUPPORTED;
     s_ds18b20_retry_us = 0;
     s_latest.ds18b20_temperature_last_error =
-        CONFIG_DEVICES_ENABLE_DS18B20 ? ESP_ERR_NOT_FOUND
+        SIBOS_CFG_DEVICES_ENABLE_DS18B20 ? ESP_ERR_NOT_FOUND
                                       : ESP_ERR_NOT_SUPPORTED;
 
-#if CONFIG_DEVICES_ENABLE_DS18B20
+#if SIBOS_CFG_DEVICES_ENABLE_DS18B20
     s_ds18b20_bus = NULL;
     s_ds18b20_sensor = NULL;
 #endif
 
-#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+#if SIBOS_CFG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
     s_mcu_temperature_sensor = NULL;
     s_mcu_temperature_sensor_enabled = false;
 #endif
@@ -694,22 +656,22 @@ esp_err_t device_monitor_init(const device_monitor_config_t *config)
     }
 
     const bool enabled[MONITOR_DEVICE_COUNT] = {
-#if CONFIG_DEVICES_ENABLE_DS3231
+#if SIBOS_CFG_DEVICES_ENABLE_DS3231
         s_cfg.enable_ds3231,
 #else
         false,
 #endif
-#if CONFIG_DEVICES_ENABLE_INA226
+#if SIBOS_CFG_DEVICES_ENABLE_INA226
         s_cfg.enable_ina226,
 #else
         false,
 #endif
-#if CONFIG_DEVICES_ENABLE_PZEM004T
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM004T
         s_cfg.enable_pzem004t,
 #else
         false,
 #endif
-#if CONFIG_DEVICES_ENABLE_PZEM017
+#if SIBOS_CFG_DEVICES_ENABLE_PZEM017
         s_cfg.enable_pzem017,
 #else
         false,
@@ -750,9 +712,14 @@ esp_err_t device_monitor_poll_once(void)
     poll_mcu_temperature_sensor(now_us);
     poll_ds18b20_sensor(now_us);
 
+    /* The device monitor executes on core0_task; sample its own stack here
+     * after device polling, before copying the shared system snapshot. */
+    sys_mon_sample_current_task_stack(
+        SYS_MON_TASK_CORE0, SYS_MON_CORE0_TASK_STACK_SIZE_BYTES);
+
     /* Resource monitoring is read-only and shares this Core-0 snapshot.
      * Never mount the SD card just to report its state or capacity. */
-#if CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
     const bool sd_enabled = true;
     const bool sd_mounted = sd_card_is_mounted();
 #else
@@ -761,7 +728,7 @@ esp_err_t device_monitor_poll_once(void)
 #endif
     (void)sys_mon_collect(&s_latest.system, sd_enabled, sd_mounted, "/sdcard");
 
-#if CONFIG_DEVICES_ENABLE_DS3231
+#if SIBOS_CFG_DEVICES_ENABLE_DS3231
     /* RTC writes originate on Core 1 but execute here on the device-owning Core 0. */
     if (s_rtc_set_queue != NULL && ds3231_device_get_handle() != NULL) {
         struct tm requested_time;
@@ -818,7 +785,7 @@ esp_err_t device_monitor_request_rtc_set_time(const struct tm *value)
 
 void device_monitor_deinit(void)
 {
-#if CONFIG_DEVICES_ENABLE_DS18B20
+#if SIBOS_CFG_DEVICES_ENABLE_DS18B20
     if (s_ds18b20_sensor != NULL) {
         (void)ds18b20_del_device(s_ds18b20_sensor);
         s_ds18b20_sensor = NULL;
@@ -828,7 +795,7 @@ void device_monitor_deinit(void)
         s_ds18b20_bus = NULL;
     }
 #endif
-#if CONFIG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+#if SIBOS_CFG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
     if (s_mcu_temperature_sensor != NULL) {
         if (s_mcu_temperature_sensor_enabled) {
             (void)temperature_sensor_disable(s_mcu_temperature_sensor);

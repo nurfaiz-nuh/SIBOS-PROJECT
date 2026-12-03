@@ -3,11 +3,8 @@
 
 #include <string.h>
 
-#include "sdkconfig.h"
+#include "project_config.h"
 
-#ifndef CONFIG_WEB_SERVER_PORT
-#define CONFIG_WEB_SERVER_PORT 80
-#endif
 
 bool web_auth_take_login_event(web_auth_login_event_t *event)
 {
@@ -38,7 +35,7 @@ esp_err_t web_server_get_status(web_server_status_t *status)
 
     memset(status, 0, sizeof(*status));
     status->state = WEB_SERVER_STATE_DISABLED;
-    status->port = CONFIG_WEB_SERVER_PORT;
+    status->port = SIBOS_CFG_WEB_SERVER_PORT;
     return ESP_OK;
 }
 

@@ -1,4 +1,5 @@
 menu "Terminal device test suite"
+    depends on SIBOS_APPLICATION_FEATURES_ENABLE
 
     config TERMINAL_COMMAND_ENABLE
         bool "Enable USB Serial/JTAG device commands"

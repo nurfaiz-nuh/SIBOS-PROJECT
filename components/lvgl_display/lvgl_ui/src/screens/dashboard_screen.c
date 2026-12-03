@@ -10,7 +10,7 @@ static lv_obj_t *s_username_label;
 static lv_obj_t *s_network_label;
 static lv_obj_t *s_battery_label;
 static lv_obj_t *s_state_label;
-static lv_obj_t *s_system_labels[7];
+static lv_obj_t *s_system_labels[9];
 
 static void label_set_if_changed(lv_obj_t *label, const char *value);
 
@@ -130,7 +130,7 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
     lv_obj_set_style_text_color(monitor_heading, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
 
     lv_obj_t *monitor_cards = lv_obj_create(page);
-    lv_obj_set_size(monitor_cards, lv_pct(100), 258);
+    lv_obj_set_size(monitor_cards, lv_pct(100), 324);
     lv_obj_set_style_bg_opa(monitor_cards, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(monitor_cards, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(monitor_cards, 0, LV_PART_MAIN);
@@ -157,6 +157,10 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
                      lv_pct(48), &s_system_labels[5]);
     create_info_card(monitor_cards, "UPTIME", "Waiting",
                      lv_pct(48), &s_system_labels[6]);
+    create_info_card(monitor_cards, "CORE 0 TASK STACK", "Waiting",
+                     lv_pct(48), &s_system_labels[7]);
+    create_info_card(monitor_cards, "CORE 1 TASK STACK", "Waiting",
+                     lv_pct(48), &s_system_labels[8]);
 
     return page;
 }
@@ -217,7 +221,7 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
 {
     if (snapshot == NULL) return;
 
-    char value[48];
+    char value[72];
     char free_text[16];
     char total_text[16];
 
@@ -313,6 +317,28 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
                    (unsigned long)days, (unsigned long)hours,
                    (unsigned long)minutes);
     label_set_if_changed(s_system_labels[6], value);
+
+    const sys_mon_task_stack_stats_t *stack_stats[2] = {
+        &snapshot->system.task_stacks.core0_stack,
+        &snapshot->system.task_stacks.core1_stack,
+    };
+    for (size_t i = 0; i < 2U; ++i) {
+        if (stack_stats[i]->valid) {
+            format_bytes_compact(stack_stats[i]->minimum_free_bytes,
+                                 free_text, sizeof(free_text));
+            format_bytes_compact(stack_stats[i]->total_bytes,
+                                 total_text, sizeof(total_text));
+            char used_text[16];
+            format_bytes_compact(stack_stats[i]->peak_used_bytes,
+                                 used_text, sizeof(used_text));
+            (void)snprintf(value, sizeof(value),
+                           "Min free %s / %s\nPeak used %s",
+                           free_text, total_text, used_text);
+        } else {
+            (void)snprintf(value, sizeof(value), "Unavailable");
+        }
+        label_set_if_changed(s_system_labels[7U + i], value);
+    }
 }
 
 void dashboard_screen_set_battery(const lvgl_master_battery_data_t *data)

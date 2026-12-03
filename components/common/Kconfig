@@ -1,0 +1,17 @@
+menu "SIBOS project-wide configuration"
+
+    config SIBOS_APPLICATION_FEATURES_ENABLE
+        bool "Enable optional application features"
+        default y
+        help
+            Master gate for optional application feature groups. When disabled,
+            component-level feature options for board control, sensor/peripheral
+            monitoring, Wi-Fi, the web server, and development test suites are
+            unavailable and resolve to disabled.
+
+            The core application, selected display backend, board pin map, and
+            shared infrastructure remain available. This option does not remove
+            every component from the build; individual components may retain
+            small API stubs or common data structures.
+
+endmenu

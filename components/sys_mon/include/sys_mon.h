@@ -45,6 +45,28 @@ typedef struct {
     uint64_t free_bytes;
 } sys_mon_spiffs_stats_t;
 
+/* Keep these values aligned with the task-creation arguments in main.cpp/core0_task.c. */
+#define SYS_MON_CORE0_TASK_STACK_SIZE_BYTES 8192U
+#define SYS_MON_CORE1_TASK_STACK_SIZE_BYTES 16384U
+
+typedef enum {
+    SYS_MON_TASK_CORE0 = 0,
+    SYS_MON_TASK_CORE1,
+    SYS_MON_TASK_COUNT
+} sys_mon_task_id_t;
+
+typedef struct {
+    bool valid;
+    uint32_t total_bytes;
+    uint32_t minimum_free_bytes;
+    uint32_t peak_used_bytes;
+} sys_mon_task_stack_stats_t;
+
+typedef struct {
+    sys_mon_task_stack_stats_t core0_stack;
+    sys_mon_task_stack_stats_t core1_stack;
+} sys_mon_task_stack_snapshot_t;
+
 /**
  * @brief Read-only system resource snapshot.
  *
@@ -60,6 +82,7 @@ typedef struct {
     sys_mon_nvs_stats_t nvs;
     sys_mon_sd_stats_t sd;
     sys_mon_spiffs_stats_t spiffs;
+    sys_mon_task_stack_snapshot_t task_stacks;
 } sys_mon_snapshot_t;
 
 /**
@@ -72,6 +95,15 @@ esp_err_t sys_mon_collect(sys_mon_snapshot_t *out,
                           bool sd_enabled,
                           bool sd_mounted,
                           const char *sd_mount_point);
+
+/**
+ * @brief Sample the calling task's historical minimum free stack space.
+ *
+ * The caller must identify itself and pass the same allocation size used
+ * when its FreeRTOS task was created. ESP-IDF reports this watermark in bytes.
+ */
+void sys_mon_sample_current_task_stack(sys_mon_task_id_t task,
+                                        uint32_t stack_size_bytes);
 
 #ifdef __cplusplus
 }

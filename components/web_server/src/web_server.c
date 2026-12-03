@@ -10,17 +10,18 @@
 #include <time.h>
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#include "project_config.h"
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 #include <dirent.h>
 #include <sys/stat.h>
 #include "sd_card.h"
 #endif
 
 #include "board_config.h"
+#include "control_manager.h"
 #include "device_data.h"
 #include "wifi_manager.h"
 
-#include "driver/gpio.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
@@ -32,13 +33,9 @@
 #include "nvs_flash.h"
 
 #include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "freertos/idf_additions.h"
 
-#ifndef CONFIG_WEB_SERVER_PORT
-#define CONFIG_WEB_SERVER_PORT 80
-#endif
 
 #define WEB_SERVER_TASK_STACK_SIZE 4096
 #define WEB_SERVER_TASK_PRIORITY   4
@@ -47,7 +44,6 @@ static const char *TAG = "web_server";
 
 static httpd_handle_t s_http_server;
 static TaskHandle_t s_service_task;
-static SemaphoreHandle_t s_output_mutex;
 static esp_event_handler_instance_t s_wifi_event_instance;
 static esp_event_handler_instance_t s_ip_event_instance;
 static bool s_initialized;
@@ -56,8 +52,9 @@ static bool s_requested = true;
 static portMUX_TYPE s_status_lock = portMUX_INITIALIZER_UNLOCKED;
 static web_server_status_t s_status = {
     .state = WEB_SERVER_STATE_WAITING_FOR_WIFI,
-    .port = CONFIG_WEB_SERVER_PORT,
+    .port = SIBOS_CFG_WEB_SERVER_PORT,
     .gpio_num = BOARD_OPTO_AND_LED,
+    .output_source = "boot",
 };
 
 /* Bounded, RAM-only client observations. Entries expire after ten minutes. */
@@ -387,6 +384,8 @@ extern const uint8_t style_css_start[] asm("_binary_style_css_start");
 extern const uint8_t style_css_end[] asm("_binary_style_css_end");
 extern const uint8_t app_js_start[] asm("_binary_app_js_start");
 extern const uint8_t app_js_end[] asm("_binary_app_js_end");
+extern const uint8_t favicon_png_start[] asm("_binary_favicon_png_start");
+extern const uint8_t favicon_png_end[] asm("_binary_favicon_png_end");
 
 static void status_set(web_server_state_t state,
                        esp_err_t error,
@@ -430,6 +429,17 @@ esp_err_t web_server_get_status(web_server_status_t *status)
     portENTER_CRITICAL(&s_status_lock);
     *status = s_status;
     portEXIT_CRITICAL(&s_status_lock);
+
+    control_manager_status_t control_status = {0};
+    if (control_manager_get_status(&control_status) == ESP_OK) {
+        status->output_on = control_status.output_on;
+        status->switch_on = control_status.switch_on;
+        status->switch_valid = control_status.switch_valid;
+        status->switch_boot_lockout = control_status.switch_boot_lockout;
+        (void)strlcpy(status->output_source,
+                      control_manager_source_name(control_status.output_source),
+                      sizeof(status->output_source));
+    }
     return ESP_OK;
 }
 
@@ -448,23 +458,11 @@ esp_err_t web_server_get_auth_status(bool *configured)
 
 esp_err_t web_server_set_output(bool enabled)
 {
-    if (!s_initialized || s_output_mutex == NULL) {
+    if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
 
-    if (xSemaphoreTake(s_output_mutex, portMAX_DELAY) != pdTRUE) {
-        return ESP_ERR_TIMEOUT;
-    }
-
-    const esp_err_t error = gpio_set_level(BOARD_OPTO_AND_LED, enabled ? 1 : 0);
-    if (error == ESP_OK) {
-        portENTER_CRITICAL(&s_status_lock);
-        s_status.output_on = enabled;
-        portEXIT_CRITICAL(&s_status_lock);
-    }
-
-    xSemaphoreGive(s_output_mutex);
-    return error;
+    return control_manager_set_output(enabled, CONTROL_OUTPUT_SOURCE_WEB);
 }
 
 static esp_err_t send_embedded_asset(httpd_req_t *request,
@@ -520,6 +518,14 @@ static esp_err_t javascript_get_handler(httpd_req_t *request)
     return send_embedded_asset(request, app_js_start, app_js_end,
                                "application/javascript; charset=utf-8",
                                "no-cache");
+}
+
+static esp_err_t favicon_get_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    return send_embedded_asset(request,
+                               favicon_png_start, favicon_png_end,
+                               "image/png", "public, max-age=86400");
 }
 
 static const char *wifi_state_name(wifi_manager_state_t state)
@@ -582,17 +588,23 @@ static esp_err_t status_get_handler(httpd_req_t *request)
     (void)wifi_manager_get_status(&wifi_status);
 
     char escaped_ssid[(WIFI_MANAGER_SSID_MAX_LEN * 6U) + 1U] = {0};
-    char response[384] = {0};
+    char response[512] = {0};
     json_escape_string(wifi_status.ssid, escaped_ssid, sizeof(escaped_ssid));
 
     (void)snprintf(response, sizeof(response),
                    "{\"output\":%s,\"gpio\":%d,\"server\":\"%s\","
-                   "\"port\":%u,\"wifi\":{\"state\":\"%s\","
+                   "\"port\":%u,\"output_source\":\"%s\","
+                   "\"switch\":{\"valid\":%s,\"on\":%s,\"boot_lockout\":%s},"
+                   "\"wifi\":{\"state\":\"%s\","
                    "\"ssid\":\"%s\",\"ip\":\"%s\"}}",
                    server_status.output_on ? "true" : "false",
                    server_status.gpio_num,
                    server_state_name(server_status.state),
                    (unsigned)server_status.port,
+                   server_status.output_source,
+                   server_status.switch_valid ? "true" : "false",
+                   server_status.switch_on ? "true" : "false",
+                   server_status.switch_boot_lockout ? "true" : "false",
                    wifi_state_name(wifi_status.state),
                    escaped_ssid,
                    wifi_status.ip_address);
@@ -750,6 +762,9 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         "\"memory\":{"
         "\"internal_sram\":{\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu,\"minimum_free_bytes\":%llu,\"largest_free_block_bytes\":%llu},"
         "\"psram\":{\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu,\"minimum_free_bytes\":%llu,\"largest_free_block_bytes\":%llu}},"
+        "\"task_stacks\":{"
+        "\"core0_stack\":{\"valid\":%s,\"total_bytes\":%lu,\"minimum_free_bytes\":%lu,\"peak_used_bytes\":%lu},"
+        "\"core1_stack\":{\"valid\":%s,\"total_bytes\":%lu,\"minimum_free_bytes\":%lu,\"peak_used_bytes\":%lu}},"
         "\"storage\":{"
         "\"nvs\":{\"valid\":%s,\"partition_size_bytes\":%llu,\"used_entries\":%lu,\"free_entries\":%lu,\"available_entries\":%lu,\"total_entries\":%lu,\"namespace_count\":%lu},"
         "\"sd\":{\"enabled\":%s,\"mounted\":%s,\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu},"
@@ -804,6 +819,14 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         (unsigned long long)snapshot.system.psram.free_bytes,
         (unsigned long long)snapshot.system.psram.minimum_free_bytes,
         (unsigned long long)snapshot.system.psram.largest_free_block_bytes,
+        snapshot.system.task_stacks.core0_stack.valid ? "true" : "false",
+        (unsigned long)snapshot.system.task_stacks.core0_stack.total_bytes,
+        (unsigned long)snapshot.system.task_stacks.core0_stack.minimum_free_bytes,
+        (unsigned long)snapshot.system.task_stacks.core0_stack.peak_used_bytes,
+        snapshot.system.task_stacks.core1_stack.valid ? "true" : "false",
+        (unsigned long)snapshot.system.task_stacks.core1_stack.total_bytes,
+        (unsigned long)snapshot.system.task_stacks.core1_stack.minimum_free_bytes,
+        (unsigned long)snapshot.system.task_stacks.core1_stack.peak_used_bytes,
         snapshot.system.nvs.valid ? "true" : "false",
         (unsigned long long)snapshot.system.nvs.partition_size_bytes,
         (unsigned long)snapshot.system.nvs.used_entries,
@@ -842,7 +865,7 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
 
 #define WEB_SERVER_FILE_LIST_LIMIT 64U
 
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 static bool sd_relative_path_is_safe(const char *path)
 {
     if (path == NULL || path[0] == '/') {
@@ -892,7 +915,7 @@ static esp_err_t files_get_handler(httpd_req_t *request)
         return ESP_OK;
     }
 
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
     if (!sd_card_is_mounted()) {
         httpd_resp_set_type(request, "application/json");
         httpd_resp_set_hdr(request, "Cache-Control", "no-store");
@@ -1103,7 +1126,7 @@ static esp_err_t files_read_handler(httpd_req_t *request)
     track_http_client(request);
     if (web_auth_require_session(request) != ESP_OK) return ESP_OK;
 
-#if defined(CONFIG_DEVICES_ENABLE_SD_CARD) && CONFIG_DEVICES_ENABLE_SD_CARD
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
     if (!sd_card_is_mounted()) {
         httpd_resp_set_status(request, "409 Conflict");
         httpd_resp_set_type(request, "application/json");
@@ -1888,10 +1911,10 @@ static esp_err_t http_server_start(void)
     }
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    config.server_port = CONFIG_WEB_SERVER_PORT;
-    config.stack_size = CONFIG_WEB_SERVER_HTTPD_STACK_SIZE;
+    config.server_port = SIBOS_CFG_WEB_SERVER_PORT;
+    config.stack_size = SIBOS_CFG_WEB_SERVER_HTTPD_STACK_SIZE;
     config.task_priority = 2U;
-    config.max_uri_handlers = 18;
+    config.max_uri_handlers = 19;
     config.lru_purge_enable = true;
     /* Keep HTTP request handling on Core 0 and below LVGL's swdraw priority. */
     config.core_id = 0;
@@ -1930,6 +1953,12 @@ static esp_err_t http_server_start(void)
         .uri = "/js/app.js",
         .method = HTTP_GET,
         .handler = javascript_get_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t favicon_uri = {
+        .uri = "/favicon.png",
+        .method = HTTP_GET,
+        .handler = favicon_get_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t auth_status_uri = {
@@ -2026,6 +2055,7 @@ static esp_err_t http_server_start(void)
     error = httpd_register_uri_handler(server, &index_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &stylesheet_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &javascript_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &favicon_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_status_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_setup_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_login_uri);
@@ -2049,7 +2079,7 @@ static esp_err_t http_server_start(void)
 
     s_http_server = server;
     ESP_LOGI(TAG, "HTTP server listening on port %u",
-             (unsigned)CONFIG_WEB_SERVER_PORT);
+             (unsigned)SIBOS_CFG_WEB_SERVER_PORT);
     return ESP_OK;
 }
 
@@ -2124,7 +2154,7 @@ static void web_server_service_task(void *arg)
             status_set(WEB_SERVER_STATE_RUNNING, ESP_OK, listener_ip);
             if (!server_was_running) {
                 ESP_LOGI(TAG, "Open the device UI at http://%s:%u",
-                         listener_ip, (unsigned)CONFIG_WEB_SERVER_PORT);
+                         listener_ip, (unsigned)SIBOS_CFG_WEB_SERVER_PORT);
             }
         } else {
             ESP_LOGE(TAG, "Could not start HTTP server: %s",
@@ -2155,38 +2185,10 @@ static esp_err_t web_server_prepare(void)
         return ESP_OK;
     }
 
-    const gpio_config_t output_config = {
-        .pin_bit_mask = (1ULL << BOARD_OPTO_AND_LED),
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-
-    esp_err_t error = gpio_config(&output_config);
-    if (error != ESP_OK) {
-        status_set(WEB_SERVER_STATE_ERROR, error, NULL);
-        return error;
-    }
-
-    error = gpio_set_level(BOARD_OPTO_AND_LED, 0);
-    if (error != ESP_OK) {
-        status_set(WEB_SERVER_STATE_ERROR, error, NULL);
-        return error;
-    }
-
-    s_output_mutex = xSemaphoreCreateMutex();
-    if (s_output_mutex == NULL) {
-        status_set(WEB_SERVER_STATE_ERROR, ESP_ERR_NO_MEM, NULL);
-        return ESP_ERR_NO_MEM;
-    }
-
-    error = web_auth_init();
+    esp_err_t error = web_auth_init();
     if (error != ESP_OK) {
         ESP_LOGE(TAG, "Authentication storage initialization failed: %s",
                  esp_err_to_name(error));
-        vSemaphoreDelete(s_output_mutex);
-        s_output_mutex = NULL;
         status_set(WEB_SERVER_STATE_ERROR, error, NULL);
         return error;
     }
@@ -2195,10 +2197,9 @@ static esp_err_t web_server_prepare(void)
              web_auth_is_configured() ? "is configured" : "requires first-time setup");
 
     portENTER_CRITICAL(&s_status_lock);
-    s_status.output_on = false;
     s_status.state = WEB_SERVER_STATE_WAITING_FOR_WIFI;
     s_status.last_error = ESP_OK;
-    s_status.port = CONFIG_WEB_SERVER_PORT;
+    s_status.port = SIBOS_CFG_WEB_SERVER_PORT;
     s_status.gpio_num = BOARD_OPTO_AND_LED;
     s_status.ip_address[0] = '\0';
     s_requested = true;
@@ -2227,8 +2228,6 @@ esp_err_t web_server_init(void)
                 tskNO_AFFINITY, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS
                 ? ESP_OK : ESP_ERR_NO_MEM;
     if (error != ESP_OK) {
-        vSemaphoreDelete(s_output_mutex);
-        s_output_mutex = NULL;
         status_set(WEB_SERVER_STATE_ERROR, error, NULL);
         return error;
     }
@@ -2239,8 +2238,6 @@ esp_err_t web_server_init(void)
     if (error != ESP_OK) {
         vTaskDelete(s_service_task);
         s_service_task = NULL;
-        vSemaphoreDelete(s_output_mutex);
-        s_output_mutex = NULL;
         status_set(WEB_SERVER_STATE_ERROR, error, NULL);
         return error;
     }
@@ -2253,8 +2250,6 @@ esp_err_t web_server_init(void)
             WIFI_EVENT, ESP_EVENT_ANY_ID, s_wifi_event_instance);
         vTaskDelete(s_service_task);
         s_service_task = NULL;
-        vSemaphoreDelete(s_output_mutex);
-        s_output_mutex = NULL;
         status_set(WEB_SERVER_STATE_ERROR, error, NULL);
         return error;
     }

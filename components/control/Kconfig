@@ -1,0 +1,91 @@
+menu "Board control"
+
+    config CONTROL_MANAGER_ENABLE
+        bool "Enable board output, hardware switch and active buzzer"
+        depends on SIBOS_APPLICATION_FEATURES_ENABLE
+        default y if DISPLAY_PORT_BACKEND_LGFX
+        default n
+        select ESP_TIMER_IN_IRAM
+        select FREERTOS_IN_IRAM
+        help
+            Initialize the active-high BOARD_OPTO_AND_LED output, the
+            configurable-polarity BOARD_BUZZER_SPEAK active buzzer, and the
+            configurable-polarity BOARD_SWITCH_INPUT hardware switch. The GPIO
+            ISR is installed with ESP_INTR_FLAG_IRAM and uses
+            esp_timer_get_time() for edge timing. Keep the ESP Timer
+            implementation in IRAM so the timestamp function remains safe
+            while flash cache is disabled.
+
+    if CONTROL_MANAGER_ENABLE
+
+        choice CONTROL_BUZZER_ACTIVE_LEVEL
+            prompt "Active buzzer signal level"
+            default CONTROL_BUZZER_ACTIVE_HIGH
+            help
+                Select the GPIO level that energizes the active buzzer.
+                This changes the signal polarity only; it does not change the
+                buzzer supply voltage or current-drive requirements.
+
+            config CONTROL_BUZZER_ACTIVE_HIGH
+                bool "HIGH = beep (active-high)"
+
+            config CONTROL_BUZZER_ACTIVE_LOW
+                bool "LOW = beep (active-low)"
+        endchoice
+
+        choice CONTROL_SWITCH_ACTIVE_LEVEL
+            prompt "Switch ON signal level"
+            default CONTROL_SWITCH_ACTIVE_HIGH
+            help
+                Select which sampled GPIO level represents the physical switch
+                being ON. The status API and output arbitration use the
+                normalized logical ON/OFF state.
+
+            config CONTROL_SWITCH_ACTIVE_HIGH
+                bool "HIGH = ON (active-high)"
+
+            config CONTROL_SWITCH_ACTIVE_LOW
+                bool "LOW = ON (active-low)"
+        endchoice
+
+        choice CONTROL_SWITCH_PULL_MODE
+            prompt "Switch input internal pull resistor"
+            default CONTROL_SWITCH_PULL_UP if CONTROL_SWITCH_ACTIVE_LOW
+            default CONTROL_SWITCH_PULL_DOWN
+            help
+                Select the ESP32-S3 internal pull resistor for the switch
+                input. Use pull-up for a switch that pulls the pin to ground
+                when active-low, or pull-down for a switch that drives the pin
+                to 3.3 V when active-high. Select disabled only when an
+                appropriate external bias resistor is fitted.
+
+            config CONTROL_SWITCH_PULL_UP
+                bool "Enable internal pull-up"
+
+            config CONTROL_SWITCH_PULL_DOWN
+                bool "Enable internal pull-down"
+
+            config CONTROL_SWITCH_PULL_NONE
+                bool "Disable internal pull-up and pull-down"
+        endchoice
+
+        config CONTROL_SWITCH_DEBOUNCE_MS
+            int "Hardware switch debounce interval (ms)"
+            range 5 250
+            default 40
+            help
+                Quiet time required after the last GPIO edge before the
+                switch task samples and accepts its stable logical state.
+
+        config CONTROL_BUZZER_BEEP_DURATION_MS
+            int "Active buzzer beep duration (ms)"
+            range 10 1000
+            default 80
+            help
+                Duration of the buzzer's active-level pulse after each actual
+                BOARD_OPTO_AND_LED output state change. This value can also
+                be overridden in menuconfig.
+
+    endif
+
+endmenu

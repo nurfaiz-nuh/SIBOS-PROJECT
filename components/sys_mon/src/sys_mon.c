@@ -9,8 +9,49 @@
 #include "esp_vfs_fat.h"
 #include "esp_spiffs.h"
 #include "nvs_flash.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #define NVS_PARTITION_LABEL "nvs"
+
+static sys_mon_task_stack_stats_t s_task_stack_stats[SYS_MON_TASK_COUNT];
+static portMUX_TYPE s_task_stack_mux = portMUX_INITIALIZER_UNLOCKED;
+
+void sys_mon_sample_current_task_stack(sys_mon_task_id_t task,
+                                        uint32_t stack_size_bytes)
+{
+    if (task < SYS_MON_TASK_CORE0 || task >= SYS_MON_TASK_COUNT ||
+        stack_size_bytes == 0U) {
+        return;
+    }
+
+    /* ESP-IDF's FreeRTOS port returns this watermark in bytes. */
+    const uint32_t minimum_free_bytes =
+        (uint32_t)uxTaskGetStackHighWaterMark(NULL);
+    if (minimum_free_bytes > stack_size_bytes) {
+        return;
+    }
+
+    const sys_mon_task_stack_stats_t sample = {
+        .valid = true,
+        .total_bytes = stack_size_bytes,
+        .minimum_free_bytes = minimum_free_bytes,
+        .peak_used_bytes = stack_size_bytes - minimum_free_bytes,
+    };
+
+    portENTER_CRITICAL(&s_task_stack_mux);
+    s_task_stack_stats[task] = sample;
+    portEXIT_CRITICAL(&s_task_stack_mux);
+}
+
+static void collect_task_stacks(sys_mon_task_stack_snapshot_t *out)
+{
+    if (out == NULL) return;
+    portENTER_CRITICAL(&s_task_stack_mux);
+    out->core0_stack = s_task_stack_stats[SYS_MON_TASK_CORE0];
+    out->core1_stack = s_task_stack_stats[SYS_MON_TASK_CORE1];
+    portEXIT_CRITICAL(&s_task_stack_mux);
+}
 
 static void collect_heap(sys_mon_heap_stats_t *out, uint32_t capabilities)
 {
@@ -113,5 +154,6 @@ esp_err_t sys_mon_collect(sys_mon_snapshot_t *out, bool sd_enabled,
     collect_nvs(&out->nvs);
     collect_sd(&out->sd, sd_enabled, sd_mounted, sd_mount_point);
     collect_spiffs(&out->spiffs);
+    collect_task_stacks(&out->task_stacks);
     return ESP_OK;
 }

@@ -16,7 +16,8 @@
 #include "web_auth.h"
 #include "terminal_command.h"
 #include "web_server.h"
-#include "sdkconfig.h"
+#include "project_config.h"
+#include "sys_mon.h"
 
 #include "color_test.h"
 
@@ -31,8 +32,8 @@ static uint32_t s_login_perf_handler_calls;
 static lvgl_port_perf_stats_t s_login_perf_callback_totals;
 #endif
 
-#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
-    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
+#if (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
+    (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
 static void log_core1_diagnostic_heap(const char *stage)
 {
     const uint32_t internal_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
@@ -72,14 +73,14 @@ void core1_task(void *arg)
 {
     (void)arg;
     ESP_LOGI(TAG, "Core 1 task started");
-#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
-    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
+#if (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
+    (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
     log_core1_diagnostic_heap("before_lcd_init");
 #endif
 
     lcd_init();
-#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
-    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
+#if (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
+    (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
     log_core1_diagnostic_heap("after_lcd_init");
 #endif
     lv_init();
@@ -102,16 +103,18 @@ void core1_task(void *arg)
          * the initialization failure rather than timing out. */
         while (true) {
             terminal_command_core1_poll(false, 0, 0);
+            sys_mon_sample_current_task_stack(
+                SYS_MON_TASK_CORE1, SYS_MON_CORE1_TASK_STACK_SIZE_BYTES);
             vTaskDelay(pdMS_TO_TICKS(20));
         }
     }
 
-#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
-    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
+#if (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
+    (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
     log_core1_diagnostic_heap("after_display_port_init");
 #endif
 
-#if defined(CONFIG_GRAPHICS_TESTS_AUTO_START) && CONFIG_GRAPHICS_TESTS_AUTO_START
+#if defined(SIBOS_CFG_GRAPHICS_TESTS_AUTO_START) && SIBOS_CFG_GRAPHICS_TESTS_AUTO_START
     esp_err_t test_err = graphics_tests_start(display);
     if (test_err != ESP_OK) {
         ESP_LOGE(TAG, "Graphics test launcher failed: %s", esp_err_to_name(test_err));
@@ -124,8 +127,8 @@ void core1_task(void *arg)
     // color_test_start(display);
     ESP_LOGI(TAG, "Application UI started");
 #endif
-#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
-    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
+#if (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
+    (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
     log_core1_diagnostic_heap("after_app_ui_start");
 #endif
 
@@ -141,7 +144,7 @@ void core1_task(void *arg)
         while (device_data_receive(&queued_snapshot, 0) == ESP_OK) {
             received_snapshot = true;
         }
-#if !defined(CONFIG_GRAPHICS_TESTS_AUTO_START) || !CONFIG_GRAPHICS_TESTS_AUTO_START
+#if !defined(SIBOS_CFG_GRAPHICS_TESTS_AUTO_START) || !SIBOS_CFG_GRAPHICS_TESTS_AUTO_START
         web_auth_login_event_t login_event = {};
         while (web_auth_take_login_event(&login_event)) {
             lvgl_master_login_state_t notification_state =
@@ -228,7 +231,7 @@ void core1_task(void *arg)
         }
 #endif
 
-#if !defined(CONFIG_GRAPHICS_TESTS_AUTO_START) || !CONFIG_GRAPHICS_TESTS_AUTO_START
+#if !defined(SIBOS_CFG_GRAPHICS_TESTS_AUTO_START) || !SIBOS_CFG_GRAPHICS_TESTS_AUTO_START
         const int64_t now_us = esp_timer_get_time();
         if (lvgl_master_get_active_page() == LVGL_MASTER_PAGE_LOGGED_USERS &&
             now_us - last_client_refresh_us >= 1000000LL) {
@@ -271,6 +274,8 @@ void core1_task(void *arg)
 #endif
         const int64_t lvgl_handler_started_us = esp_timer_get_time();
         uint32_t delay_ms = lv_timer_handler();
+        sys_mon_sample_current_task_stack(
+            SYS_MON_TASK_CORE1, SYS_MON_CORE1_TASK_STACK_SIZE_BYTES);
         if (s_login_perf_started_us != 0) {
             const int64_t handler_elapsed_us =
                 esp_timer_get_time() - lvgl_handler_started_us;

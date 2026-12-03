@@ -3,6 +3,7 @@
 
 #include "device_data.h"
 #include "device_monitor.h"
+#include "control_manager.h"
 #include "terminal_command.h"
 #include "terminal_tests.h"
 #include "wifi_manager.h"
@@ -11,14 +12,14 @@
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "sdkconfig.h"
+#include "project_config.h"
 
 static const char *TAG = "core0_task";
 #define CORE1_STARTUP_DELAY_MS 2000U
 
-#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) || \
-    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) || \
-    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED)
+#if (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) || \
+    (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) || \
+    (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED)
 static void log_diagnostic_internal_heap(const char *stage)
 {
     const uint32_t internal_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
@@ -48,16 +49,27 @@ void core0_task(void *arg)
         return;
     }
 
+    /*
+     * The board-control manager owns BOARD_OPTO_AND_LED, the hardware switch,
+     * and the active buzzer. Install its IRAM GPIO ISR service before the
+     * INA226 driver registers any other per-pin GPIO interrupt handler.
+     */
+    err = control_manager_init();
+    if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGE(TAG, "Board control initialization failed: %s",
+                 esp_err_to_name(err));
+    }
+
     /* Wi-Fi owns its own event task; initialize it on Core 0, not LVGL Core 1. */
-#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) || \
-    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) || \
-    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED)
+#if (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) || \
+    (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) || \
+    (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED)
     log_diagnostic_internal_heap("before_wifi_manager");
 #endif
     err = wifi_manager_init();
-#if (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) || \
-    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) || \
-    (defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED)
+#if (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) || \
+    (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) || \
+    (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED)
     log_diagnostic_internal_heap("after_wifi_manager");
 #endif
     if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
@@ -70,13 +82,13 @@ void core0_task(void *arg)
         ESP_LOGW(TAG, "Web server did not initialize: %s", esp_err_to_name(err));
     }
 
-#if defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY
+#if defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY
     log_diagnostic_internal_heap("after_web_server");
     ESP_LOGW(TAG, "Wi-Fi + production HTTP diagnostic active; UI, terminal, and sensor workloads are intentionally disabled");
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
-#elif defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY
+#elif defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY
     log_diagnostic_internal_heap("after_web_server");
     ESP_LOGW(TAG, "Wi-Fi + production HTTP + LVGL/Core 1 diagnostic active; terminal and sensor workloads are intentionally disabled");
     ESP_LOGI(TAG, "Waiting %u ms before starting the display/UI task",
@@ -84,7 +96,7 @@ void core0_task(void *arg)
     vTaskDelay(pdMS_TO_TICKS(CORE1_STARTUP_DELAY_MS));
     log_diagnostic_internal_heap("before_core1_start");
     const BaseType_t core1_result =
-        xTaskCreatePinnedToCore(core1_task, "core1_task", 16384, NULL, 8, NULL, 1);
+        xTaskCreatePinnedToCore(core1_task, "core1_task", SYS_MON_CORE1_TASK_STACK_SIZE_BYTES, NULL, 8, NULL, 1);
     if (core1_result != pdPASS) {
         ESP_LOGE(TAG, "Could not create diagnostic Core 1 task");
     } else {
@@ -99,14 +111,14 @@ void core0_task(void *arg)
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
-#elif defined(CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && CONFIG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED
+#elif defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED
     log_diagnostic_internal_heap("after_web_server");
     ESP_LOGW(TAG, "Waiting %u ms before starting Core 1 so AP+STA and HTTP can settle",
              (unsigned)CORE1_STARTUP_DELAY_MS);
     vTaskDelay(pdMS_TO_TICKS(CORE1_STARTUP_DELAY_MS));
     log_diagnostic_internal_heap("before_core1_start");
     const BaseType_t core1_result =
-        xTaskCreatePinnedToCore(core1_task, "core1_task", 16384, NULL, 8, NULL, 1);
+        xTaskCreatePinnedToCore(core1_task, "core1_task", SYS_MON_CORE1_TASK_STACK_SIZE_BYTES, NULL, 8, NULL, 1);
     if (core1_result != pdPASS) {
         ESP_LOGE(TAG, "Could not create diagnostic Core 1 task");
     } else {
@@ -131,7 +143,7 @@ void core0_task(void *arg)
     vTaskDelay(pdMS_TO_TICKS(CORE1_STARTUP_DELAY_MS));
 
     const BaseType_t core1_result =
-        xTaskCreatePinnedToCore(core1_task, "core1_task", 16384, NULL, 8, NULL, 1);
+        xTaskCreatePinnedToCore(core1_task, "core1_task", SYS_MON_CORE1_TASK_STACK_SIZE_BYTES, NULL, 8, NULL, 1);
     if (core1_result != pdPASS) {
         ESP_LOGE(TAG, "Could not create Core 1 display/UI task");
     } else {
@@ -139,7 +151,7 @@ void core0_task(void *arg)
     }
 #endif
 
-#if defined(CONFIG_TERMINAL_COMMAND_ENABLE) && CONFIG_TERMINAL_COMMAND_ENABLE
+#if defined(SIBOS_CFG_TERMINAL_COMMAND_ENABLE) && SIBOS_CFG_TERMINAL_COMMAND_ENABLE
     err = terminal_command_start();
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "USB Serial/JTAG command console did not start: %s",
@@ -147,7 +159,7 @@ void core0_task(void *arg)
     }
 #endif
 
-#if defined(CONFIG_TERMINAL_TESTS_AUTO_START) && CONFIG_TERMINAL_TESTS_AUTO_START
+#if defined(SIBOS_CFG_TERMINAL_TESTS_AUTO_START) && SIBOS_CFG_TERMINAL_TESTS_AUTO_START
     /*
      * Standalone terminal tests own their device drivers in this mode.
      * They do not run beside device_monitor, preventing duplicate driver
@@ -171,7 +183,7 @@ void core0_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(terminal_tests_poll_interval_ms()));
     }
 
-#elif defined(CONFIG_DEVICES_MONITOR_ENABLE) && CONFIG_DEVICES_MONITOR_ENABLE
+#elif defined(SIBOS_CFG_DEVICES_MONITOR_ENABLE) && SIBOS_CFG_DEVICES_MONITOR_ENABLE
     device_monitor_config_t config = device_monitor_default_config();
     err = device_monitor_init(&config);
     if (err != ESP_OK) {

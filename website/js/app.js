@@ -255,7 +255,11 @@
     "DISPLAY":"TAMPILAN","Page scale":"Skala tampilan",
     "Increase the overall size of the dashboard. This preference is saved in this browser.":"Perbesar tampilan dasbor secara keseluruhan. Pengaturan ini disimpan di peramban ini.",
     "Standard":"Standar","Large":"Besar","Extra large":"Sangat besar",
-    "DISCONNECTED":"TERPUTUS","CONNECTED":"TERHUBUNG"
+    "DISCONNECTED":"TERPUTUS","CONNECTED":"TERHUBUNG",
+    "Output starts":"Keluaran dimulai","after reboot":"setelah mulai ulang",
+    "Hardware switch:":"Sakelar perangkat keras:","Last control:":"Kontrol terakhir:",
+    "BOOT":"SAAT MULAI","HARDWARE":"SAKELAR","WEB":"WEB",
+    "ON (BOOT LOCKOUT)":"NYALA (PENGUNCIAN AWAL)","NOT READY":"BELUM SIAP"
   });
   const languagePairsReverse = Object.freeze(
     Object.fromEntries(Object.entries(languagePairs).map(([english, indonesian]) => [indonesian, english]))
@@ -518,6 +522,8 @@
     $("#server-port").textContent = "—";
     setTag($("#server-state-tag"),"OFFLINE","error");
     $("#output-state").textContent = "—";
+    setLanguageText($("#hardware-switch-state"), "UNKNOWN");
+    setLanguageText($("#output-source-state"), "BOOT");
     $("#output-pin").textContent = "BOARD_OPTO_AND_LED · GPIO —";
     setTag($("#output-state-tag"),"UNKNOWN","error");
     $("#output-visual").dataset.outputState = "unknown";
@@ -558,6 +564,19 @@
     const ip = wifi.ip || "";
     const port = Number(data.port) || 80;
     const gpio = Number.isFinite(Number(data.gpio)) ? Number(data.gpio) : "—";
+    const hardwareSwitch = data.switch && typeof data.switch === "object"
+      ? data.switch : {};
+    const switchLabel = hardwareSwitch.valid !== true
+      ? "NOT READY"
+      : (hardwareSwitch.boot_lockout === true
+        ? "ON (BOOT LOCKOUT)"
+        : (hardwareSwitch.on === true ? "ON" : "OFF"));
+    const outputSource = ["boot", "hardware", "web"].includes(
+      String(data.output_source || "").toLowerCase()
+    ) ? String(data.output_source).toUpperCase() : "UNKNOWN";
+
+    setLanguageText($("#hardware-switch-state"), switchLabel);
+    setLanguageText($("#output-source-state"), outputSource);
 
     $("#topbar-connect").dataset.state = wifiConnected && serverRunning ? "online" : "waiting";
     $("#topbar-connect-text").textContent = serverRunning ? "DEVICE ONLINE" : (wifiConnected ? "WI-FI CONNECTED" : "DEVICE LINKED");
@@ -682,6 +701,15 @@
         "system.memory.psram.total_bytes"
       );
     }
+    const taskStacks = system && system.task_stacks ? system.task_stacks : {};
+    ["core0_stack", "core1_stack"].forEach((taskName) => {
+      const task = taskStacks[taskName];
+      if (!task || task.valid !== true) {
+        ["minimum_free_bytes", "peak_used_bytes", "total_bytes"].forEach((field) => {
+          unavailablePaths.push("system.task_stacks." + taskName + "." + field);
+        });
+      }
+    });
     if (nvs.valid !== true) {
       unavailablePaths.push(
         "system.storage.nvs.used_entries",

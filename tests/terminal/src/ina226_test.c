@@ -1,6 +1,6 @@
 #include "ina226_test.h"
 
-#include "sdkconfig.h"
+#include "project_config.h"
 #include "ina226_device.h"
 #include "terminal_test_common.h"
 #include "esp_log.h"
@@ -21,8 +21,8 @@ esp_err_t ina226_test_start(void)
 
     const ina226_device_config_t config = {
         .address = 0x40,
-        .shunt_resistance_ohms = (float)CONFIG_DEVICES_INA226_SHUNT_MILLIOHMS / 1000.0f,
-        .maximum_current_amps = (float)CONFIG_DEVICES_INA226_MAX_CURRENT_MA / 1000.0f,
+        .shunt_resistance_ohms = (float)SIBOS_CFG_DEVICES_INA226_SHUNT_MILLIOHMS / 1000.0f,
+        .maximum_current_amps = (float)SIBOS_CFG_DEVICES_INA226_MAX_CURRENT_MA / 1000.0f,
     };
 
     err = ina226_device_init(&config);

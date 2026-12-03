@@ -4,7 +4,7 @@
 #include "terminal_test_common.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "sdkconfig.h"
+#include "project_config.h"
 
 static const char *TAG = "test_ds3231";
 static bool s_started;
@@ -18,7 +18,7 @@ esp_err_t ds3231_test_start(void)
         return ESP_OK;
     }
 
-#if defined(CONFIG_DEVICES_ENABLE_DS3231_SQW) && CONFIG_DEVICES_ENABLE_DS3231_SQW
+#if SIBOS_CFG_DEVICES_ENABLE_DS3231_SQW
     const bool enable_sqw = true;
 #else
     const bool enable_sqw = false;

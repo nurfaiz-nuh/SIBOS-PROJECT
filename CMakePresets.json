@@ -15,7 +15,8 @@
         "IDF_TARGET": "esp32s3",
         "SDKCONFIG": "./build/actual_first/sdkconfig",
         "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.actual_first",
-        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.actual_first"
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.actual_first",
+        "SIBOS_CONFIG_SOURCE": "KCONFIG"
       }
     },
     {
@@ -27,7 +28,8 @@
         "IDF_TARGET": "esp32s3",
         "SDKCONFIG": "./build/actual_test/sdkconfig",
         "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.actual_test",
-        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.actual_test"
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.actual_test",
+        "SIBOS_CONFIG_SOURCE": "MACROS"
       },
       "vendor": {
         "espressif/vscode-esp-idf": {
@@ -56,7 +58,8 @@
         "IDF_TARGET": "esp32s3",
         "SDKCONFIG": "./build/actual_last/sdkconfig",
         "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.actual_last",
-        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.actual_last"
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.actual_last",
+        "SIBOS_CONFIG_SOURCE": "KCONFIG"
       },
       "environment": {
         "OPENOCD_USB_ADAPTER_LOCATION": "1-1"
@@ -88,7 +91,8 @@
         "IDF_TARGET": "esp32s3",
         "SDKCONFIG": "./build/virtual_first/sdkconfig",
         "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.virtual_first",
-        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.virtual_first"
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.virtual_first",
+        "SIBOS_CONFIG_SOURCE": "KCONFIG"
       }
     },
     {
@@ -100,7 +104,8 @@
         "IDF_TARGET": "esp32s3",
         "SDKCONFIG": "./build/virtual_test/sdkconfig",
         "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.virtual_test",
-        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.virtual_test"
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.virtual_test",
+        "SIBOS_CONFIG_SOURCE": "MACROS"
       }
     },
     {
@@ -112,7 +117,8 @@
         "IDF_TARGET": "esp32s3",
         "SDKCONFIG": "./build/virtual_last/sdkconfig",
         "SDKCONFIG_DEFAULTS": "./sdkconfig_presets/sdkconfig.defaults.virtual_last",
-        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.virtual_last"
+        "KCONFIG_DEFCONFIG": "./sdkconfig_presets/sdkconfig.defaults.virtual_last",
+        "SIBOS_CONFIG_SOURCE": "KCONFIG"
       }
     }
   ]

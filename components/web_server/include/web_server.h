@@ -63,14 +63,19 @@ typedef struct {
     uint16_t port;
     int gpio_num;
     bool output_on;
+    bool switch_on;
+    bool switch_valid;
+    bool switch_boot_lockout;
+    char output_source[12];
     char ip_address[WEB_SERVER_IP_TEXT_LEN];
 } web_server_status_t;
 
 /**
- * Initialize the local HTTP service and the BOARD_OPTO_AND_LED output.
+ * Initialize the local HTTP service.
  *
  * The service is enabled by default and listens on the available STA address
- * or recovery Soft-AP address (192.168.4.1). The output is initialized OFF.
+ * or recovery Soft-AP address (192.168.4.1). The shared control_manager owns
+ * BOARD_OPTO_AND_LED and initializes it OFF before this service starts.
  */
 esp_err_t web_server_init(void);
 
@@ -98,7 +103,7 @@ bool web_server_take_admin_action_result(
 /** Read whether the persistent administrator account has been initialized. */
 esp_err_t web_server_get_auth_status(bool *configured);
 
-/** Set the active-high BOARD_OPTO_AND_LED output. */
+/** Set the active-high BOARD_OPTO_AND_LED output through control_manager. */
 esp_err_t web_server_set_output(bool enabled);
 
 #ifdef __cplusplus
