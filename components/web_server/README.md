@@ -1,5 +1,19 @@
 # Local HTTP Web Server and Authentication
 
+<div align="center">
+
+![Status](https://img.shields.io/badge/Status-TODO-lightgrey?style=for-the-badge)
+![Build](https://img.shields.io/badge/Build-NOT%20VERIFIED-lightgrey?style=for-the-badge)
+![ESP--IDF](https://img.shields.io/badge/ESP--IDF-v6.1-blue?style=for-the-badge&logo=espressif)
+![Target](https://img.shields.io/badge/Target-ESP32--S3-orange?style=for-the-badge&logo=espressif)
+
+[![GitHub](https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github)](https://github.com/nurfaiz-nuh/SIBOS-PROJECT)
+[![ESP-IDF Docs](https://img.shields.io/badge/ESP--IDF-Documentation-E7352C?style=for-the-badge&logo=espressif)](https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/)
+
+</div>
+
+<!-- TODO: Replace the Status and Build badge values with verified project/module values. -->
+
 ## Current firmware behavior
 
 The ESP32-S3 serves the browser dashboard with ESP-IDF's `esp_http_server` over plain HTTP. The listener starts when either the Wi-Fi station has an IPv4 address or the recovery Soft-AP is active. It uses TCP port 80 by default and binds to all local interfaces.
