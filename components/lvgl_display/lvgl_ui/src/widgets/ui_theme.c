@@ -23,6 +23,7 @@ typedef enum {
     THEME_COLOR_GRID,
     THEME_COLOR_GREEN,
     THEME_COLOR_BRIGHT_GREEN,
+    THEME_COLOR_ACCENT,
     THEME_COLOR_WELCOME_BACKGROUND,
     THEME_COLOR_WELCOME_GRADIENT,
     THEME_COLOR_WELCOME_BORDER,
@@ -53,6 +54,7 @@ static const uint32_t s_dark_palette[THEME_COLOR_COUNT] = {
     UI_COLOR_GRID,       /* chart grid */
     UI_COLOR_GREEN,      /* semantic success green */
     0x00FF00,            /* bright green status indicator */
+    UI_COLOR_ACCENT,      /* primary accent */
     0x1A4B43, /* welcome gradient: green start */
     0x1C5A66, /* welcome gradient: cyan end */
     0x3E7F75, /* welcome border */
@@ -72,6 +74,7 @@ static const uint32_t s_light_palette[THEME_COLOR_COUNT] = {
     0xD5DEE8, /* chart grid */
     0x15803D, /* semantic success green */
     0x166534, /* bright green status indicator */
+    0x0369A1, /* darker primary accent for light surfaces */
     0xC4EB8E, /* welcome gradient: green start */
     0x5AC2CB, /* welcome gradient: cyan end */
     0x31756C, /* welcome border */
@@ -211,7 +214,7 @@ ui_theme_mode_t ui_theme_get_mode(void)
 lv_color_t ui_theme_get_color(ui_theme_color_t color)
 {
     if (color < UI_THEME_COLOR_BACKGROUND ||
-        color > UI_THEME_COLOR_BRIGHT_GREEN) {
+        color > UI_THEME_COLOR_ACCENT) {
         return theme_color_for(THEME_COLOR_TEXT);
     }
 
@@ -260,6 +263,9 @@ void ui_theme_refresh(void)
 
     refresh_object_tree(lv_display_get_screen_active(s_display));
     refresh_object_tree(lv_display_get_layer_top(s_display));
+
+    /* Refresh non-style LVGL colors as well as object style properties. */
+    ui_components_refresh_theme();
 
     /* Keep the Wi-Fi keyboard's high-contrast key palette after remapping. */
     simple_ui_refresh_keyboard_theme();

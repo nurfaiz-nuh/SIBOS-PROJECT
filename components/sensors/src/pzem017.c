@@ -10,8 +10,8 @@ pzem017_config_t pzem017_default_config(void)
 {
     return (pzem017_config_t) {
         .uart_port = UART_NUM_2,
-        .tx_gpio = BOARD_UART_TX2,
-        .rx_gpio = BOARD_UART_RX2,
+        .tx_gpio = BOARD_UART_TX1,
+        .rx_gpio = BOARD_UART_RX1,
         .direction_mode = PZEM017_DIRECTION_AUTO,
         .rts_gpio = BOARD_UART_RTS,
         .address = 0x01,

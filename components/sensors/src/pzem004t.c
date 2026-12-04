@@ -10,8 +10,8 @@ pzem004t_config_t pzem004t_default_config(void)
 {
     return (pzem004t_config_t) {
         .uart_port = UART_NUM_1,
-        .tx_gpio = BOARD_UART_TX1,
-        .rx_gpio = BOARD_UART_RX1,
+        .tx_gpio = BOARD_UART_TX2,
+        .rx_gpio = BOARD_UART_RX2,
         .address = 0xF8,
         .baud_rate = 9600,
         .response_timeout_ms = 250,

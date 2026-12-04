@@ -227,7 +227,7 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
     ui_language_mark_dynamic_label(s_active_sessions_label);
     lv_label_set_text(s_active_sessions_label, "Checking...");
     lv_obj_set_style_text_font(s_active_sessions_label, &lv_font_montserrat_12, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_active_sessions_label, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_active_sessions_label, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_align(s_active_sessions_label, LV_ALIGN_RIGHT_MID, 0, 0);
 
     lv_obj_t *monitor_heading = lv_label_create(page);

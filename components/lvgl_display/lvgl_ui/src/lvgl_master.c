@@ -60,7 +60,7 @@ static void master_login_notification_create(void)
                               lv_color_hex(UI_COLOR_PANEL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_login_notification, LV_OPA_90, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_login_notification,
-                                  lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+                                  ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_login_notification, 2, LV_PART_MAIN);
     lv_obj_set_style_radius(s_login_notification, 12, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_login_notification, 10, LV_PART_MAIN);
@@ -74,7 +74,7 @@ static void master_login_notification_create(void)
     lv_obj_set_style_text_font(s_login_notification_title,
                                &lv_font_montserrat_16, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_login_notification_title,
-                                lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+                                ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_align(s_login_notification_title, LV_ALIGN_TOP_MID, 0, 3);
     lv_obj_set_style_text_align(s_login_notification_title,
                                 LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -358,7 +358,7 @@ void lvgl_master_show_login_notification(const char *username,
 
     const char *title = "USER LOGIN";
     const char *role = administrator ? "Administrator" : "Standard user";
-    lv_color_t status_color = lv_color_hex(UI_COLOR_ACCENT);
+    lv_color_t status_color = ui_theme_get_color(UI_THEME_COLOR_ACCENT);
     uint32_t duration_ms = LOGIN_NOTIFICATION_PENDING_MS;
 
     switch (state) {

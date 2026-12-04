@@ -14,6 +14,10 @@ static lv_obj_t *s_device_status_dots[UI_DEVICE_SOURCE_COUNT];
 static uint32_t s_device_status_colors[UI_DEVICE_SOURCE_COUNT];
 static bool s_device_status_color_valid[UI_DEVICE_SOURCE_COUNT];
 
+#define UI_TREND_CHART_REGISTRY_CAPACITY 8U
+static ui_trend_chart_t *s_trend_charts[UI_TREND_CHART_REGISTRY_CAPACITY];
+static size_t s_trend_chart_count;
+
 static void label_set_text_if_changed(lv_obj_t *label, const char *text)
 {
     if (label == NULL) return;
@@ -164,7 +168,10 @@ void ui_metric_card_create(lv_obj_t *parent, const char *title,
     card->unit_label = lv_label_create(card->root);
     ui_language_mark_dynamic_label(card->unit_label);
     lv_label_set_text(card->unit_label, unit != NULL ? unit : "");
-    set_label_font(card->unit_label, &lv_font_montserrat_10, UI_COLOR_ACCENT);
+    lv_obj_set_style_text_font(card->unit_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_color(card->unit_label,
+                                ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+                                LV_PART_MAIN);
     lv_obj_align(card->unit_label, LV_ALIGN_BOTTOM_RIGHT, -1, -2);
 }
 
@@ -246,9 +253,9 @@ void ui_trend_chart_create(lv_obj_t *parent, const char *title,
     lv_obj_set_style_pad_top(chart->chart, 2, LV_PART_MAIN);
     lv_obj_set_style_pad_bottom(chart->chart, 2, LV_PART_MAIN);
 
-    chart->history = lv_chart_add_series(chart->chart,
-                                         lv_color_hex(UI_COLOR_ACCENT),
-                                         LV_CHART_AXIS_PRIMARY_Y);
+    chart->history = lv_chart_add_series(
+        chart->chart, ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+        LV_CHART_AXIS_PRIMARY_Y);
     chart->forecast = NULL;
     if (chart->history != NULL) {
         lv_chart_set_all_values(chart->chart, chart->history, LV_CHART_POINT_NONE);
@@ -263,11 +270,35 @@ void ui_trend_chart_create(lv_obj_t *parent, const char *title,
         }
     }
 
+    if (s_trend_chart_count < UI_TREND_CHART_REGISTRY_CAPACITY) {
+        bool already_registered = false;
+        for (size_t i = 0U; i < s_trend_chart_count; ++i) {
+            if (s_trend_charts[i] == chart) {
+                already_registered = true;
+                break;
+            }
+        }
+        if (!already_registered) {
+            s_trend_charts[s_trend_chart_count++] = chart;
+        }
+    }
+
     chart->empty_label = lv_label_create(chart->root);
     lv_label_set_text(chart->empty_label, "Waiting for telemetry");
     set_label_font(chart->empty_label, &lv_font_montserrat_10, UI_COLOR_MUTED);
     lv_obj_align(chart->empty_label, LV_ALIGN_CENTER, 0, 14);
     lv_obj_set_clickable(chart->empty_label, false);
+}
+
+void ui_components_refresh_theme(void)
+{
+    const lv_color_t accent = ui_theme_get_color(UI_THEME_COLOR_ACCENT);
+    for (size_t i = 0U; i < s_trend_chart_count; ++i) {
+        ui_trend_chart_t *chart = s_trend_charts[i];
+        if (chart != NULL && chart->chart != NULL && chart->history != NULL) {
+            lv_chart_set_series_color(chart->chart, chart->history, accent);
+        }
+    }
 }
 
 static size_t clamp_sample_count(size_t count)

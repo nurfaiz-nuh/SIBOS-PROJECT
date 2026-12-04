@@ -358,9 +358,9 @@ static void status_bar_apply_wifi_mode(bool connected, bool connecting, bool ap_
                                    : "OFF";
     const lv_color_t text_color = connected
         ? ui_theme_get_color(UI_THEME_COLOR_BRIGHT_GREEN)
-        : lv_color_hex(ap_mode ? STATUS_BAR_WIFI_AP_BLUE
-                               : connecting ? UI_COLOR_ACCENT
-                                            : UI_COLOR_MUTED);
+        : ap_mode ? lv_color_hex(STATUS_BAR_WIFI_AP_BLUE)
+        : connecting ? ui_theme_get_color(UI_THEME_COLOR_ACCENT)
+                     : ui_theme_get_color(UI_THEME_COLOR_MUTED);
 
     status_bar_set_label_text_if_changed(s_wifi_label,
                                           ui_language_translate_text(mode));

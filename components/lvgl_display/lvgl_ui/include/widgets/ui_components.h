@@ -86,6 +86,7 @@ void ui_trend_chart_set_data(ui_trend_chart_t *chart,
                              size_t history_count,
                              const float *forecast,
                              size_t forecast_count);
+void ui_components_refresh_theme(void);
 
 typedef enum {
     UI_BATTERY_ICON_EMPTY = 0,

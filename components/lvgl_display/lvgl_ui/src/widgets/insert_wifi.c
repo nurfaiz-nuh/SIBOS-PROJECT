@@ -282,7 +282,7 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_set_style_arc_width(connection_spinner, 3, LV_PART_MAIN);
     lv_obj_set_style_arc_color(connection_spinner, ui_theme_get_color(UI_THEME_COLOR_BORDER), LV_PART_MAIN);
     lv_obj_set_style_arc_width(connection_spinner, 3, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(connection_spinner, lv_color_hex(UI_COLOR_ACCENT), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(connection_spinner, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_INDICATOR);
     lv_obj_set_style_bg_opa(connection_spinner, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(connection_spinner, LV_OPA_TRANSP, LV_PART_KNOB);
     lv_obj_set_style_border_opa(connection_spinner, LV_OPA_TRANSP, LV_PART_KNOB);
@@ -381,7 +381,7 @@ void simple_ui_set_wifi_status(const char *message, simple_ui_wifi_status_t stat
     lv_color_t color = ui_theme_get_color(UI_THEME_COLOR_MUTED);
     switch (status) {
     case SIMPLE_UI_WIFI_BUSY:
-        color = lv_color_hex(UI_COLOR_ACCENT);
+        color = ui_theme_get_color(UI_THEME_COLOR_ACCENT);
         break;
     case SIMPLE_UI_WIFI_CONNECTED:
         color = ui_theme_get_color(UI_THEME_COLOR_BRIGHT_GREEN);

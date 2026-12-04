@@ -393,7 +393,7 @@ static lv_obj_t *rtc_editor_create_modal_overlay(lv_coord_t dialog_width,
     lv_obj_center(dialog);
     lv_obj_set_style_bg_color(dialog, ui_theme_get_color(UI_THEME_COLOR_PANEL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(dialog, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(dialog, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_set_style_border_color(dialog, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_border_width(dialog, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(dialog, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(dialog, 12, LV_PART_MAIN);
@@ -741,7 +741,7 @@ static void rtc_editor_date_show_view(rtc_date_view_t view)
         const bool active = (int)view == i;
         lv_obj_set_style_border_color(
             s_date_tabs[i],
-            active ? lv_color_hex(UI_COLOR_ACCENT)
+            active ? ui_theme_get_color(UI_THEME_COLOR_ACCENT)
                    : ui_theme_get_color(UI_THEME_COLOR_BORDER),
             LV_PART_MAIN);
         lv_obj_set_style_border_width(s_date_tabs[i], active ? 2 : 1, LV_PART_MAIN);
@@ -808,7 +808,7 @@ static void rtc_editor_year_page_refresh(void)
         const bool selected = year == (int32_t)s_selected_date.year;
         lv_obj_set_style_border_color(
             s_year_buttons[i],
-            selected ? lv_color_hex(UI_COLOR_ACCENT)
+            selected ? ui_theme_get_color(UI_THEME_COLOR_ACCENT)
                      : ui_theme_get_color(UI_THEME_COLOR_BORDER),
             LV_PART_MAIN);
         lv_obj_set_style_border_width(s_year_buttons[i], selected ? 2 : 1,
@@ -866,7 +866,7 @@ static void rtc_editor_month_page_refresh(void)
         const bool selected = month == s_selected_date.month;
         lv_obj_set_style_border_color(
             button,
-            selected ? lv_color_hex(UI_COLOR_ACCENT)
+            selected ? ui_theme_get_color(UI_THEME_COLOR_ACCENT)
                      : ui_theme_get_color(UI_THEME_COLOR_BORDER),
             LV_PART_MAIN);
         lv_obj_set_style_border_width(button, selected ? 2 : 1, LV_PART_MAIN);
@@ -998,7 +998,7 @@ static void rtc_editor_create_month_view(lv_obj_t *dialog)
         const bool selected = month == s_selected_date.month;
         lv_obj_set_style_border_color(
             button,
-            selected ? lv_color_hex(UI_COLOR_ACCENT)
+            selected ? ui_theme_get_color(UI_THEME_COLOR_ACCENT)
                      : ui_theme_get_color(UI_THEME_COLOR_BORDER),
             LV_PART_MAIN);
         lv_obj_set_style_border_width(button, selected ? 2 : 1, LV_PART_MAIN);
@@ -1181,7 +1181,7 @@ static lv_obj_t *rtc_editor_create_overview_card(lv_obj_t *parent,
     lv_label_set_text(hint, ui_language_translate_text("TAP TO EDIT"));
     lv_obj_set_width(hint, 128);
     lv_obj_set_style_text_font(hint, &lv_font_montserrat_8, LV_PART_MAIN);
-    lv_obj_set_style_text_color(hint, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_set_style_text_color(hint, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -8);
 

@@ -204,7 +204,7 @@ static void file_manager_render_entries(void)
         lv_obj_t *icon = lv_label_create(row);
         lv_label_set_text(icon, symbol);
         lv_obj_set_style_text_font(icon, &lv_font_montserrat_10, LV_PART_MAIN);
-        lv_obj_set_style_text_color(icon, lv_color_hex(UI_COLOR_ACCENT),
+        lv_obj_set_style_text_color(icon, ui_theme_get_color(UI_THEME_COLOR_ACCENT),
                                     LV_PART_MAIN);
         lv_obj_align(icon, LV_ALIGN_LEFT_MID, 1, 0);
 
@@ -584,11 +584,11 @@ static void file_manager_update_tabs(void)
 {
     const bool sd_selected = s_source == FILE_MANAGER_SOURCE_SD;
     lv_obj_set_style_bg_color(s_sd_tab,
-                              sd_selected ? lv_color_hex(UI_COLOR_ACCENT)
+                              sd_selected ? ui_theme_get_color(UI_THEME_COLOR_ACCENT)
                                            : ui_theme_get_color(UI_THEME_COLOR_CARD),
                               LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_nvs_tab,
-                              !sd_selected ? lv_color_hex(UI_COLOR_ACCENT)
+                              !sd_selected ? ui_theme_get_color(UI_THEME_COLOR_ACCENT)
                                             : ui_theme_get_color(UI_THEME_COLOR_CARD),
                               LV_PART_MAIN);
 }
@@ -829,7 +829,7 @@ static void file_manager_open_unlock_popup(void)
     lv_obj_set_style_bg_color(dialog, ui_theme_get_color(UI_THEME_COLOR_PANEL),
                                LV_PART_MAIN);
     lv_obj_set_style_bg_opa(dialog, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(dialog, lv_color_hex(UI_COLOR_ACCENT),
+    lv_obj_set_style_border_color(dialog, ui_theme_get_color(UI_THEME_COLOR_ACCENT),
                                   LV_PART_MAIN);
     lv_obj_set_style_border_width(dialog, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(dialog, 8, LV_PART_MAIN);

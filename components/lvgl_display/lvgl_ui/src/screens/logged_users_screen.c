@@ -308,7 +308,7 @@ static void open_action_dialog(const logged_user_action_context_t *context)
                               ui_theme_get_color(UI_THEME_COLOR_PANEL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_action_dialog, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_action_dialog,
-                                  lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+                                  ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_action_dialog, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(s_action_dialog, 9, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_action_dialog, 8, LV_PART_MAIN);
@@ -398,7 +398,7 @@ static void open_visitor_nudge_dialog(const logged_user_action_context_t *contex
                               ui_theme_get_color(UI_THEME_COLOR_PANEL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_action_dialog, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_action_dialog,
-                                  lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+                                  ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_action_dialog, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(s_action_dialog, 9, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_action_dialog, 8, LV_PART_MAIN);
@@ -431,7 +431,7 @@ static void open_visitor_nudge_dialog(const logged_user_action_context_t *contex
         action_nudge_visitor_event_cb, &s_revoke_label);
     lv_obj_align(s_revoke_button, LV_ALIGN_TOP_MID, 0, 48);
     lv_obj_set_style_bg_color(s_revoke_button,
-                              lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+                              ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
 
     s_action_status = lv_label_create(s_action_dialog);
     lv_obj_set_width(s_action_status, 260);

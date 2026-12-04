@@ -63,8 +63,9 @@ static void set_button_active_style(lv_obj_t *button, bool active)
         return;
     }
 
-    const lv_color_t border_color =
-        lv_color_hex(active ? UI_COLOR_ACCENT : UI_COLOR_BORDER);
+    const lv_color_t border_color = active
+        ? ui_theme_get_color(UI_THEME_COLOR_ACCENT)
+        : ui_theme_get_color(UI_THEME_COLOR_BORDER);
     const lv_color_t current_border_color =
         lv_obj_get_style_border_color(button, LV_PART_MAIN);
 
@@ -225,7 +226,7 @@ void navigation_sidebar_create(navigation_sidebar_t *sidebar,
                             LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(sidebar->toggle_button, LV_OPA_COVER,
                             LV_PART_MAIN | LV_STATE_PRESSED);
-    lv_obj_set_style_border_color(sidebar->toggle_button, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_set_style_border_color(sidebar->toggle_button, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_border_width(sidebar->toggle_button, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(sidebar->toggle_button, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(sidebar->toggle_button, 0, LV_PART_MAIN);

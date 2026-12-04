@@ -332,7 +332,8 @@ static lv_obj_t *config_create_menu_row(lv_obj_t *parent,
     lv_label_set_text(icon, symbol);
     lv_obj_set_style_text_font(icon, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(icon,
-                                lv_color_hex(disabled ? UI_COLOR_MUTED : UI_COLOR_ACCENT),
+                                disabled ? ui_theme_get_color(UI_THEME_COLOR_MUTED)
+                                         : ui_theme_get_color(UI_THEME_COLOR_ACCENT),
                                 LV_PART_MAIN);
     lv_obj_align(icon, LV_ALIGN_LEFT_MID, 10, 0);
 
@@ -505,7 +506,7 @@ static void config_create_temperature_option(lv_obj_t *parent,
     lv_obj_set_width(state_label, 76);
     lv_label_set_text(state_label, "");
     lv_obj_set_style_text_font(state_label, &lv_font_montserrat_8, LV_PART_MAIN);
-    lv_obj_set_style_text_color(state_label, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_set_style_text_color(state_label, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_text_align(state_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_align(state_label, LV_ALIGN_RIGHT_MID, -9, -7);
 
@@ -611,7 +612,7 @@ static void config_create_main_page(lv_obj_t *parent)
     ui_language_mark_dynamic_label(s_temperature_value_label);
 
     (void)config_create_menu_row(s_main_page, 4, LV_SYMBOL_BLUETOOTH,
-                                 "Bluetooth", "BT undeveloped",
+                                 "Bluetooth", "BT undeveloped yet",
                                  NULL, true, NULL);
 
     config_create_footer(s_main_page);
@@ -921,7 +922,7 @@ static lv_obj_t *config_create_modal_overlay(lv_obj_t **overlay_out,
     lv_obj_center(dialog);
     lv_obj_set_style_bg_color(dialog, ui_theme_get_color(UI_THEME_COLOR_PANEL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(dialog, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(dialog, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_set_style_border_color(dialog, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_border_width(dialog, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(dialog, 10, LV_PART_MAIN);
     lv_obj_set_style_shadow_width(dialog, 12, LV_PART_MAIN);
@@ -1363,7 +1364,7 @@ static void config_network_time_open_event_cb(lv_event_t *event)
     lv_obj_set_width(s_network_time_value_label, 284);
     lv_label_set_text(s_network_time_value_label, "WAITING FOR TIME");
     lv_obj_set_style_text_font(s_network_time_value_label, &lv_font_montserrat_16, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_network_time_value_label, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_network_time_value_label, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_network_time_value_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(s_network_time_value_label, LV_ALIGN_CENTER, 0,
                  CONFIG_NETWORK_TIME_VALUE_Y_OFFSET);
@@ -1575,20 +1576,20 @@ static void config_update_temperature_page(void)
 
     if (s_temperature_rtc_option != NULL) {
         lv_obj_set_style_border_color(s_temperature_rtc_option,
-                                       lv_color_hex(selected == TOP_PANEL_TEMPERATURE_RTC_DS3231
-                                                        ? UI_COLOR_ACCENT : UI_COLOR_BORDER),
+                                       ui_theme_get_color(selected == TOP_PANEL_TEMPERATURE_RTC_DS3231
+                                                        ? UI_THEME_COLOR_ACCENT : UI_THEME_COLOR_BORDER),
                                        LV_PART_MAIN);
     }
     if (s_temperature_esp_option != NULL) {
         lv_obj_set_style_border_color(s_temperature_esp_option,
-                                       lv_color_hex(selected == TOP_PANEL_TEMPERATURE_ESP32_S3
-                                                        ? UI_COLOR_ACCENT : UI_COLOR_BORDER),
+                                       ui_theme_get_color(selected == TOP_PANEL_TEMPERATURE_ESP32_S3
+                                                        ? UI_THEME_COLOR_ACCENT : UI_THEME_COLOR_BORDER),
                                        LV_PART_MAIN);
     }
     if (s_temperature_ds18_option != NULL) {
         lv_obj_set_style_border_color(s_temperature_ds18_option,
-                                       lv_color_hex(selected == TOP_PANEL_TEMPERATURE_DS18B20
-                                                        ? UI_COLOR_ACCENT : UI_COLOR_BORDER),
+                                       ui_theme_get_color(selected == TOP_PANEL_TEMPERATURE_DS18B20
+                                                        ? UI_THEME_COLOR_ACCENT : UI_THEME_COLOR_BORDER),
                                        LV_PART_MAIN);
     }
 }
@@ -1709,7 +1710,7 @@ void top_panel_config_refresh(void)
                                    ap_info.ip_address);
                     config_label_set_text_if_changed(s_wifi_ap_info_label, ap_text);
                     lv_obj_set_style_text_color(s_wifi_ap_info_label,
-                                                lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+                                                ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
                 } else {
                     config_label_set_text_if_changed(s_wifi_ap_info_label,
                                                      "RECOVERY AP: OFF");
