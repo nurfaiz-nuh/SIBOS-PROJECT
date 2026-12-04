@@ -21,6 +21,8 @@ typedef enum {
     THEME_COLOR_TEXT,
     THEME_COLOR_MUTED,
     THEME_COLOR_GRID,
+    THEME_COLOR_GREEN,
+    THEME_COLOR_BRIGHT_GREEN,
     THEME_COLOR_WELCOME_BACKGROUND,
     THEME_COLOR_WELCOME_GRADIENT,
     THEME_COLOR_WELCOME_BORDER,
@@ -33,8 +35,8 @@ typedef enum {
 
 /*
  * Keep gradients localized to the welcome banner and sidebar expander.
- * Light mode uses the requested pastel green-to-cyan pair. Dark mode keeps
- * the same hue progression but lowers luminance for a calmer, readable UI.
+ * Light mode uses the requested pastel green-to-cyan pair. Semantic green
+ * status colors also have darker light-theme variants for contrast on white.
  *
  * IMPORTANT: Every color across both palettes must remain unique after
  * RGB565 quantization. remap_palette_color() compares lv_color_t values,
@@ -49,6 +51,8 @@ static const uint32_t s_dark_palette[THEME_COLOR_COUNT] = {
     UI_COLOR_TEXT,       /* text (kept RGB565-distinct from light background) */
     UI_COLOR_MUTED,      /* muted text */
     UI_COLOR_GRID,       /* chart grid */
+    UI_COLOR_GREEN,      /* semantic success green */
+    0x00FF00,            /* bright green status indicator */
     0x1A4B43, /* welcome gradient: green start */
     0x1C5A66, /* welcome gradient: cyan end */
     0x3E7F75, /* welcome border */
@@ -66,6 +70,8 @@ static const uint32_t s_light_palette[THEME_COLOR_COUNT] = {
     0x172435, /* text */
     0x64748B, /* muted text */
     0xD5DEE8, /* chart grid */
+    0x15803D, /* semantic success green */
+    0x166534, /* bright green status indicator */
     0xC4EB8E, /* welcome gradient: green start */
     0x5AC2CB, /* welcome gradient: cyan end */
     0x31756C, /* welcome border */
@@ -204,7 +210,8 @@ ui_theme_mode_t ui_theme_get_mode(void)
 
 lv_color_t ui_theme_get_color(ui_theme_color_t color)
 {
-    if (color < UI_THEME_COLOR_BACKGROUND || color > UI_THEME_COLOR_GRID) {
+    if (color < UI_THEME_COLOR_BACKGROUND ||
+        color > UI_THEME_COLOR_BRIGHT_GREEN) {
         return theme_color_for(THEME_COLOR_TEXT);
     }
 

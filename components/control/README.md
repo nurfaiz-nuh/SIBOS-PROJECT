@@ -35,11 +35,12 @@ Use a suitable transistor or MOSFET driver if the active buzzer requires more cu
 There is one state owner and one output-writing function. The HTTP `/api/output` handler calls `control_manager_set_output()`; the hardware-switch task calls the same internal setter after its debounce interval.
 
 - The latest accepted action wins: a later web request can override the physical switch, and a later stable physical switch transition can override the web request.
-- The output starts OFF. The buzzer starts at its configured inactive level, so an active-low buzzer idles HIGH and an active-high buzzer idles LOW.
+- The output state is retained in NVS under namespace `board_control`, key `output_on`. Each successful HIGH/LOW transition is committed before the GPIO change; the last saved state is restored when `control_manager_init()` configures the output after reset. A first boot with no saved key defaults to OFF. This is a software restore after reset, not electrical pin hold during the reset interval.
+- The buzzer starts at its configured inactive level, so an active-low buzzer idles HIGH and an active-high buzzer idles LOW.
 - The switch's raw GPIO level is converted to a logical ON/OFF value using the selected active level. The status API reports this logical switch state, not the raw voltage.
-- If the switch is already logically ON at boot, it is placed in a boot lockout. The output remains OFF until the user sends a web command, or the physical switch is moved logically OFF and then ON.
+- If the switch is already logically ON at boot, it is placed in a boot lockout so that the already-held switch does not overwrite the restored output state. The saved output remains unchanged until the user sends a web command, or the physical switch is moved logically OFF and then ON.
 - A web command releases the boot lockout. After that, later physical switch transitions are accepted normally.
-- Repeating a command that leaves the output at its existing level does not cause another beep.
+- Repeating a command that leaves the output at its existing level does not write NVS or cause another buzzer beep. The HTTP output response includes `output_changed`, allowing the website to play a browser-side confirmation sound only after a successful transition.
 
 The HTTP status endpoint reports the output state, logical physical-switch state, whether the boot lockout is active, and the source of the most recent output command.
 
@@ -106,8 +107,9 @@ Initialize this component once from task context before calling `web_server_init
 - [ ] Active-low buzzer beeps at LOW and idles HIGH.
 - [ ] Switch active-high + pull-down reports ON when the pin is HIGH.
 - [ ] Switch active-low + pull-up reports ON when the pin is LOW.
-- [ ] Switch OFF at boot leaves the output OFF.
-- [ ] Switch ON at boot keeps the output OFF.
+- [ ] First boot with no saved output key defaults to OFF.
+- [ ] Saved HIGH and LOW states are restored after software reset and power cycle.
+- [ ] A switch already ON at boot does not overwrite the restored state.
 - [ ] Boot-held switch OFF then ON enables the output.
 - [ ] Web ON/OFF commands work while the switch is in either position.
 - [ ] A newer web or physical-switch action overrides the older action.

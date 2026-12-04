@@ -39,6 +39,7 @@ idf_component_register(
         esp_driver_gpio
     PRIV_REQUIRES
         common
+        algorithm
         sensors
         esp_timer
         mbedtls

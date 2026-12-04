@@ -24,6 +24,7 @@
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "esp_random.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -41,7 +42,9 @@ static const char *TAG = "wifi_manager";
 #define WIFI_MANAGER_NVS_NETWORKS_KEY   "networks"
 #define WIFI_MANAGER_NVS_AP_PASS_KEY    "ap_pass"
 #define WIFI_MANAGER_NVS_TIME_KEY       "net_time"
-#define WIFI_MANAGER_RECONNECT_LIMIT    3U
+#define WIFI_MANAGER_RETRY_INITIAL_MS   1000U
+#define WIFI_MANAGER_RETRY_MAX_MS       30000U
+#define WIFI_MANAGER_RETRY_MAX_STEP     6U
 #define WIFI_MANAGER_AP_IP              "192.168.4.1"
 
 
@@ -68,12 +71,14 @@ static esp_event_handler_instance_t s_ip_event_instance;
 static bool s_initialized;
 static bool s_ignore_disconnect_event;
 static bool s_manual_disconnect_requested;
-static bool s_had_station_connection;
+static bool s_sta_auto_retry_enabled;
+static bool s_sta_retry_scheduled;
 static bool s_sntp_initialized;
 static bool s_network_time_enabled;
 static bool s_network_time_synced;
 static uint32_t s_network_time_generation;
-static unsigned s_reconnect_attempts;
+static unsigned s_sta_retry_attempts;
+static esp_timer_handle_t s_sta_retry_timer;
 static char s_ap_ssid[WIFI_MANAGER_AP_SSID_MAX_LEN + 1];
 static char s_ap_password[WIFI_MANAGER_AP_PASSWORD_MAX_LEN + 1];
 
@@ -82,6 +87,7 @@ static size_t s_saved_network_count;
 static wifi_saved_credential_t s_pending_credential;
 static bool s_pending_credential_valid;
 static SemaphoreHandle_t s_config_mutex;
+static SemaphoreHandle_t s_sta_retry_mutex;
 
 static portMUX_TYPE s_status_lock = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE s_time_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -108,6 +114,167 @@ static void status_set_ap_active(bool active)
     portENTER_CRITICAL(&s_status_lock);
     s_status.ap_active = active;
     portEXIT_CRITICAL(&s_status_lock);
+}
+
+/*
+ * Retry STA association indefinitely while bounding the delay between
+ * attempts. The recovery SoftAP remains enabled throughout this process.
+ * Retry state is protected by s_status_lock because timer and event callbacks
+ * execute in different tasks.
+ */
+static void station_retry_timer_callback(void *arg);
+
+static esp_err_t station_retry_timer_init(void)
+{
+    if (s_sta_retry_timer != NULL) {
+        return ESP_OK;
+    }
+
+    const esp_timer_create_args_t timer_args = {
+        .callback = station_retry_timer_callback,
+        .arg = NULL,
+        .dispatch_method = ESP_TIMER_TASK,
+        .name = "wifi_sta_retry",
+        .skip_unhandled_events = true,
+    };
+    return esp_timer_create(&timer_args, &s_sta_retry_timer);
+}
+
+static void station_retry_cancel(bool disable_auto_retry, bool reset_backoff)
+{
+    if (s_sta_retry_mutex != NULL &&
+        xSemaphoreTake(s_sta_retry_mutex, portMAX_DELAY) != pdTRUE) {
+        ESP_LOGE(TAG, "Could not lock STA retry state for cancellation");
+        return;
+    }
+
+    portENTER_CRITICAL(&s_status_lock);
+    if (disable_auto_retry) {
+        s_sta_auto_retry_enabled = false;
+    }
+    s_sta_retry_scheduled = false;
+    if (reset_backoff) {
+        s_sta_retry_attempts = 0U;
+    }
+    portEXIT_CRITICAL(&s_status_lock);
+
+    if (s_sta_retry_timer != NULL) {
+        const esp_err_t error = esp_timer_stop(s_sta_retry_timer);
+        if (error != ESP_OK && error != ESP_ERR_INVALID_STATE) {
+            ESP_LOGW(TAG, "Could not stop STA retry timer: %s",
+                     esp_err_to_name(error));
+        }
+    }
+
+    if (s_sta_retry_mutex != NULL) {
+        xSemaphoreGive(s_sta_retry_mutex);
+    }
+}
+
+static void station_retry_schedule(esp_err_t last_error,
+                                   uint16_t disconnect_reason)
+{
+    if (s_sta_retry_timer == NULL) {
+        ESP_LOGE(TAG, "STA retry timer is unavailable; automatic retry stopped");
+        status_set_state(WIFI_MANAGER_STATE_FAILED,
+                         last_error != ESP_OK ? last_error : ESP_ERR_INVALID_STATE,
+                         disconnect_reason);
+        return;
+    }
+
+    if (s_sta_retry_mutex != NULL &&
+        xSemaphoreTake(s_sta_retry_mutex, portMAX_DELAY) != pdTRUE) {
+        ESP_LOGE(TAG, "Could not lock STA retry state for scheduling");
+        return;
+    }
+
+    uint32_t delay_ms = WIFI_MANAGER_RETRY_INITIAL_MS;
+    unsigned attempt = 0U;
+    bool should_schedule = false;
+
+    portENTER_CRITICAL(&s_status_lock);
+    if (s_sta_auto_retry_enabled && !s_manual_disconnect_requested &&
+        !s_sta_retry_scheduled) {
+        if (s_sta_retry_attempts < WIFI_MANAGER_RETRY_MAX_STEP) {
+            s_sta_retry_attempts++;
+        }
+        attempt = s_sta_retry_attempts;
+        const unsigned shift = attempt > 0U ? attempt - 1U : 0U;
+        const uint32_t exponential_delay =
+            WIFI_MANAGER_RETRY_INITIAL_MS << shift;
+        delay_ms = exponential_delay > WIFI_MANAGER_RETRY_MAX_MS
+            ? WIFI_MANAGER_RETRY_MAX_MS : exponential_delay;
+        s_sta_retry_scheduled = true;
+        s_status.state = WIFI_MANAGER_STATE_CONNECTING;
+        s_status.last_error = last_error;
+        s_status.disconnect_reason = disconnect_reason;
+        s_status.ip_address[0] = '\0';
+        should_schedule = true;
+    }
+    portEXIT_CRITICAL(&s_status_lock);
+
+    if (!should_schedule) {
+        if (s_sta_retry_mutex != NULL) {
+            xSemaphoreGive(s_sta_retry_mutex);
+        }
+        return;
+    }
+
+    const esp_err_t timer_error = esp_timer_start_once(
+        s_sta_retry_timer, (uint64_t)delay_ms * 1000ULL);
+    if (timer_error != ESP_OK) {
+        portENTER_CRITICAL(&s_status_lock);
+        s_sta_retry_scheduled = false;
+        s_status.state = WIFI_MANAGER_STATE_FAILED;
+        s_status.last_error = timer_error;
+        portEXIT_CRITICAL(&s_status_lock);
+        ESP_LOGE(TAG, "Could not schedule STA retry: %s",
+                 esp_err_to_name(timer_error));
+        if (s_sta_retry_mutex != NULL) {
+            xSemaphoreGive(s_sta_retry_mutex);
+        }
+        return;
+    }
+
+    ESP_LOGW(TAG,
+             "STA reconnect scheduled in %lu ms (retry %u, capped backoff); "
+             "recovery AP remains available",
+             (unsigned long)delay_ms, attempt);
+    if (s_sta_retry_mutex != NULL) {
+        xSemaphoreGive(s_sta_retry_mutex);
+    }
+}
+
+static void station_retry_timer_callback(void *arg)
+{
+    (void)arg;
+
+    if (s_sta_retry_mutex != NULL &&
+        xSemaphoreTake(s_sta_retry_mutex, portMAX_DELAY) != pdTRUE) {
+        return;
+    }
+
+    bool should_retry = false;
+    portENTER_CRITICAL(&s_status_lock);
+    s_sta_retry_scheduled = false;
+    should_retry = s_sta_auto_retry_enabled &&
+                   !s_manual_disconnect_requested;
+    portEXIT_CRITICAL(&s_status_lock);
+
+    esp_err_t error = ESP_ERR_INVALID_STATE;
+    if (should_retry) {
+        ESP_LOGI(TAG, "Retrying saved STA connection");
+        error = esp_wifi_connect();
+    }
+
+    if (s_sta_retry_mutex != NULL) {
+        xSemaphoreGive(s_sta_retry_mutex);
+    }
+
+    if (should_retry && error != ESP_OK) {
+        ESP_LOGW(TAG, "STA retry could not start: %s", esp_err_to_name(error));
+        station_retry_schedule(error, 0U);
+    }
 }
 
 static esp_err_t init_failed(esp_err_t error)
@@ -571,8 +738,7 @@ static void wifi_event_handler(void *arg,
                 s_status.ssid[0] = '\0';
                 portEXIT_CRITICAL(&s_status_lock);
 
-                s_had_station_connection = false;
-                s_reconnect_attempts = 0U;
+                station_retry_cancel(true, true);
                 if (s_config_mutex != NULL &&
                     xSemaphoreTake(s_config_mutex, 0) == pdTRUE) {
                     memset(&s_pending_credential, 0, sizeof(s_pending_credential));
@@ -597,22 +763,7 @@ static void wifi_event_handler(void *arg,
                      (unsigned)reason, wifi_disconnect_reason_name(reason));
 #endif
 
-            if (s_had_station_connection &&
-                s_reconnect_attempts < WIFI_MANAGER_RECONNECT_LIMIT) {
-                s_reconnect_attempts++;
-                status_set_state(WIFI_MANAGER_STATE_CONNECTING, ESP_OK, reason);
-                ESP_LOGI(TAG, "Attempting saved-network reconnect (%u/%u)",
-                         s_reconnect_attempts, WIFI_MANAGER_RECONNECT_LIMIT);
-                const esp_err_t retry_error = esp_wifi_connect();
-                if (retry_error != ESP_OK) {
-                    ESP_LOGW(TAG, "Automatic STA reconnect could not start: %s",
-                             esp_err_to_name(retry_error));
-                    status_set_state(WIFI_MANAGER_STATE_FAILED,
-                                     retry_error, reason);
-                }
-            } else {
-                status_set_state(WIFI_MANAGER_STATE_FAILED, ESP_OK, reason);
-            }
+            station_retry_schedule(ESP_OK, reason);
             break;
         }
 
@@ -650,8 +801,10 @@ static void wifi_event_handler(void *arg,
         (void)strlcpy(s_status.ip_address, ip_text, sizeof(s_status.ip_address));
         portEXIT_CRITICAL(&s_status_lock);
 
-        s_had_station_connection = true;
-        s_reconnect_attempts = 0U;
+        station_retry_cancel(false, true);
+        portENTER_CRITICAL(&s_status_lock);
+        s_sta_auto_retry_enabled = true;
+        portEXIT_CRITICAL(&s_status_lock);
 
         wifi_saved_credential_t pending = {0};
         bool save_pending = false;
@@ -716,6 +869,10 @@ esp_err_t wifi_manager_init(void)
     if (s_config_mutex == NULL) {
         return init_failed(ESP_ERR_NO_MEM);
     }
+    s_sta_retry_mutex = xSemaphoreCreateMutex();
+    if (s_sta_retry_mutex == NULL) {
+        return init_failed(ESP_ERR_NO_MEM);
+    }
     load_saved_settings();
 
     (void)setenv("TZ", SIBOS_CFG_WIFI_MANAGER_TIMEZONE, 1);
@@ -761,6 +918,11 @@ esp_err_t wifi_manager_init(void)
     }
 
     error = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    if (error != ESP_OK) {
+        return init_failed(error);
+    }
+
+    error = station_retry_timer_init();
     if (error != ESP_OK) {
         return init_failed(error);
     }
@@ -860,18 +1022,25 @@ esp_err_t wifi_manager_init(void)
         if (first.ssid[0] != '\0') {
             error = configure_station_credentials(first.ssid, first.password);
             if (error == ESP_OK) {
+                station_retry_cancel(false, true);
                 portENTER_CRITICAL(&s_status_lock);
+                s_sta_auto_retry_enabled = true;
                 (void)strlcpy(s_status.ssid, first.ssid, sizeof(s_status.ssid));
                 s_status.state = WIFI_MANAGER_STATE_CONNECTING;
+                s_status.last_error = ESP_OK;
+                s_status.disconnect_reason = 0U;
                 portEXIT_CRITICAL(&s_status_lock);
                 error = esp_wifi_connect();
             }
             if (error != ESP_OK) {
                 ESP_LOGW(TAG, "Could not start saved-network connection: %s",
                          esp_err_to_name(error));
-                status_set_state(WIFI_MANAGER_STATE_FAILED, error, 0);
+                station_retry_schedule(error, 0U);
             } else {
-                ESP_LOGI(TAG, "Trying saved network %s at boot", first.ssid);
+                ESP_LOGI(TAG,
+                         "Trying saved network %s at boot; automatic retry "
+                         "uses bounded exponential backoff",
+                         first.ssid);
             }
         }
         memset(&first, 0, sizeof(first));
@@ -921,7 +1090,12 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
 
     wifi_manager_status_t current_status = {0};
     (void)wifi_manager_get_status(&current_status);
-    if (current_status.state == WIFI_MANAGER_STATE_CONNECTING ||
+    bool retry_waiting = false;
+    portENTER_CRITICAL(&s_status_lock);
+    retry_waiting = s_sta_retry_scheduled;
+    portEXIT_CRITICAL(&s_status_lock);
+    if ((current_status.state == WIFI_MANAGER_STATE_CONNECTING &&
+         !retry_waiting) ||
         current_status.state == WIFI_MANAGER_STATE_OBTAINING_IP) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -930,6 +1104,11 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
     if (error != ESP_OK) {
         return error;
     }
+
+    station_retry_cancel(true, true);
+    portENTER_CRITICAL(&s_status_lock);
+    s_manual_disconnect_requested = false;
+    portEXIT_CRITICAL(&s_status_lock);
 
     if (current_status.state == WIFI_MANAGER_STATE_CONNECTED) {
         portENTER_CRITICAL(&s_status_lock);
@@ -941,6 +1120,9 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
             s_ignore_disconnect_event = false;
             portEXIT_CRITICAL(&s_status_lock);
             if (error != ESP_ERR_WIFI_NOT_CONNECT) {
+                portENTER_CRITICAL(&s_status_lock);
+                s_sta_auto_retry_enabled = true;
+                portEXIT_CRITICAL(&s_status_lock);
                 return error;
             }
         }
@@ -964,6 +1146,7 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
     }
 
     portENTER_CRITICAL(&s_status_lock);
+    s_sta_auto_retry_enabled = true;
     s_status.state = WIFI_MANAGER_STATE_CONNECTING;
     s_status.last_error = ESP_OK;
     s_status.disconnect_reason = 0;
@@ -974,8 +1157,9 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
     ESP_LOGI(TAG, "Connecting to SSID %s", ssid);
     error = esp_wifi_connect();
     if (error != ESP_OK) {
-        status_set_state(WIFI_MANAGER_STATE_FAILED, error, 0);
-        ESP_LOGE(TAG, "esp_wifi_connect failed: %s", esp_err_to_name(error));
+        ESP_LOGW(TAG, "esp_wifi_connect failed: %s; retry will be scheduled",
+                 esp_err_to_name(error));
+        station_retry_schedule(error, 0U);
         return error;
     }
 
@@ -1018,6 +1202,7 @@ esp_err_t wifi_manager_disconnect(void)
         return ap_error;
     }
 
+    station_retry_cancel(true, true);
     portENTER_CRITICAL(&s_status_lock);
     s_manual_disconnect_requested = true;
     portEXIT_CRITICAL(&s_status_lock);
@@ -1033,8 +1218,7 @@ esp_err_t wifi_manager_disconnect(void)
         s_status.ssid[0] = '\0';
         portEXIT_CRITICAL(&s_status_lock);
 
-        s_had_station_connection = false;
-        s_reconnect_attempts = 0U;
+        station_retry_cancel(true, true);
         if (s_config_mutex != NULL &&
             xSemaphoreTake(s_config_mutex, portMAX_DELAY) == pdTRUE) {
             memset(&s_pending_credential, 0, sizeof(s_pending_credential));
@@ -1052,9 +1236,7 @@ esp_err_t wifi_manager_disconnect(void)
         return error;
     }
 
-    s_had_station_connection = false;
-    s_reconnect_attempts = 0U;
-    ESP_LOGI(TAG, "Manual STA disconnect requested");
+    ESP_LOGI(TAG, "Manual STA disconnect requested; automatic retry disabled");
     return ESP_OK;
 #endif /* WIFI_MANAGER_HAS_STA */
 }

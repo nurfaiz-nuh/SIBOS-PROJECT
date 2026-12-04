@@ -49,25 +49,28 @@ On the first visit, the dashboard displays an administrator setup form. Create o
 
 The password is not stored in plaintext. The firmware stores a random 16-byte salt and a PBKDF2-HMAC-SHA256 verifier (60,000 iterations) in NVS. The derivation is split into short MAC operations and yields every 256 rounds so login/setup does not starve the FreeRTOS idle task or trigger the task watchdog. This preserves the PBKDF2 output and existing stored credentials. NVS encryption is not automatically enabled by this component.
 
-The first version supports one administrator account. Multiple accounts, roles, password changes and account recovery are not yet implemented. Clearing NVS to repeat setup may also remove saved Wi-Fi/device settings, depending on the rest of the firmware configuration.
+The firmware supports one built-in administrator account and up to eight additional member accounts. The administrator manages member creation, password changes and deletion. Clearing NVS to repeat setup may also remove saved Wi-Fi/device settings, depending on the rest of the firmware configuration.
 
 ## Sessions and protected routes
 
-After successful setup/login, the server issues a random session cookie. Sessions are held in RAM, allow up to four concurrent browser sessions, and use an eight-hour sliding idle expiry. Restarting the ESP32 invalidates all existing sessions but preserves the administrator verifier in NVS.
+After successful setup/login, the server issues a random session cookie. Sessions are held in RAM, allow up to two concurrent administrator sessions plus up to seven member sessions, and use an eight-hour sliding idle expiry. Restarting the ESP32 invalidates all existing sessions but preserves account verifiers in NVS.
 
 - `GET /api/auth/status` — reports whether setup is required and whether this browser has a valid session.
 - `POST /api/auth/setup` — creates the first administrator; only works before an account exists.
 - `POST /api/auth/login` — validates administrator credentials and creates a session.
 - `POST /api/auth/logout` — invalidates this session and clears its cookie.
 - `GET /api/status`, `GET /api/telemetry`, `GET /api/files` — require an authenticated session.
-- `GET /api/clients` — returns the bounded list of recently observed HTTP clients; requires an authenticated session.
+- `GET /api/clients` — returns the bounded list of recently observed HTTP clients; requires an authenticated administrator. Authenticated entries include opaque RAM-only session IDs for selective revocation; grouped visitor entries include temporary IDs for notification.
+- `POST /api/clients/revoke` — revokes one selected authenticated browser session; administrator-only and same-origin. The administrator session issuing the request cannot revoke itself.
+- `POST /api/clients/nudge` — queues a sound notification for one active visitor row; administrator-only and same-origin. Authenticated clients cannot be nudged.
+- `GET /api/visitor/nudge-status` — lightweight unauthenticated polling endpoint for the login page. It returns only the caller’s temporary visitor ID and notification sequence.
 - `POST /api/output` — requires an authenticated session and a same-origin HTTP request.
 
-Five consecutive failed login attempts trigger a 30-second device-wide cooldown. Static HTML/CSS/JS files are public so the login page can load before authentication; device data and control endpoints are protected.
+HTTP login failures are rate-limited per source IP. Five consecutive failures within a ten-minute window trigger a 30-second cooldown for that source; repeated lockouts increase progressively up to four minutes. Login attempts from a different source are not blocked by another visitor's failures. Requests from one source are also paced to at most one password-verification attempt per second. The local touchscreen administrator password check has a separate cooldown and cannot block HTTP logins. Static HTML/CSS/JS files are public so the login page can load before authentication; device data and control endpoints are protected.
 
 ## HTTP client tracking
 
-Every handled dashboard/API request records the client's IPv4 address and a coarse browser family derived from its User-Agent. The in-memory table is capped at eight entries; entries expire after ten minutes without requests and are considered active when seen within the last 60 seconds. A valid session cookie marks the client as logged in and associates the administrator username. Logout or a later unauthenticated request clears that state. `GET /api/clients` exposes this list only to the authenticated administrator. The browser Users page refreshes it while open, and the LVGL Web Clients page polls the same shared tracker while that page is selected.
+Every handled dashboard/API request records the client's IPv4 address and a coarse browser family derived from its User-Agent. The in-memory table has separate pools for nine authenticated observations and four grouped visitor observations; authenticated entries expire after ten minutes, visitor entries after three minutes, and records are considered active when seen within the last 60 seconds. A valid session cookie marks the client as logged in and associates the administrator username. Logout explicitly removes the authenticated observation before recording the same browser as a visitor again. Requests without a recognizable browser User-Agent are not added as anonymous visitor rows, preventing stray `Unknown` entries. `GET /api/clients` exposes this list only to the authenticated administrator. The browser Users page refreshes it while open, and the LVGL Web Clients page polls the same shared tracker while that page is selected. Visitor entries retain the existing IP/browser grouping and receive temporary IDs. A visible login page checks for notification updates every five seconds, while hidden tabs stop polling and resume immediately when shown. The server rejects polls that arrive more frequently than once every three seconds. Visitor rows expire after three minutes without requests; authenticated observations are retained for ten minutes. Browser autoplay restrictions may defer the sound until the visitor interacts with the page or the browser otherwise allows autoplay. Authenticated administrator and member sessions do not poll for or receive visitor nudges; the LVGL visitor action updates the same notification sequence and uses the bell symbol.
 
 This is request-based observation, not a Wi-Fi association list. In STA mode the ESP32 sees only clients that actually contact its HTTP server. The IP/browser pair is a practical grouping key, not a guaranteed physical-device identity: NAT, shared devices, browser privacy settings and identical User-Agent strings can cause multiple people/devices to appear as one entry. Records are RAM-only and reset when the ESP32 restarts.
 
@@ -97,4 +100,9 @@ The `actual_last` preset uses HTTP port 80. Build with Ninja using its existing 
 
 ## Scope
 
-Sensor data comes from the shared Core 0 `device_data_snapshot_t`; HTTP handlers do not access I²C/UART drivers directly. Charging remains unavailable until a dedicated input source is added. Battery state-of-charge still needs a configured battery-capacity model. SD-card browsing remains read-only and requires support enabled plus an already-mounted card. The Users pages display recently observed HTTP clients and whether each browser has an authenticated administrator session; full multi-user accounts and roles remain future work.
+Sensor data comes from the shared Core 0 `device_data_snapshot_t`; HTTP handlers do not access I²C/UART drivers directly. Charging remains unavailable until a dedicated input source is added. Battery state-of-charge still needs a configured battery-capacity model. SD-card browsing remains read-only and requires support enabled plus an already-mounted card. The Users pages display recently observed HTTP clients and whether each browser has an authenticated administrator or member session.
+
+- Client monitoring uses separate fixed pools: up to 9 authenticated sessions and 4 grouped visitor observations. Visitor overflow replaces the least-recently-seen visitor rather than displacing authenticated clients.
+- Authentication reserves two session slots for the administrator and allows up to 7 member sessions. A full role-specific pool rejects a new login with `session_limit_reached`; active sessions are never silently replaced.
+
+- Administrator browser sessions request the browser's generic leave-page confirmation. If the page actually unloads, the browser sends a best-effort logout request; choosing to stay keeps the session active. Member sessions do not prompt and remain logged in when their tab is closed. Browser crashes, mobile app-manager closure, power loss and failed network delivery can prevent unload logout, so normal session expiry/revocation remains the fallback.

@@ -26,11 +26,12 @@ typedef struct {
 /**
  * Initialize the shared board-output controller.
  *
- * BOARD_OPTO_AND_LED starts OFF and the active buzzer starts at the
- * inactive level selected by Kconfig. The switch input is normalized using
- * its configured active level. If the switch is already logically ON at
- * boot, it is ignored until it first moves OFF; the following OFF-to-ON
- * transition is accepted.
+ * BOARD_OPTO_AND_LED restores its last successfully saved HIGH/LOW state
+ * from NVS (OFF on first boot or when no saved value exists). The active
+ * buzzer starts at its inactive level selected by Kconfig. The switch input
+ * is normalized using its configured active level. If the switch is already
+ * logically ON at boot, it is ignored until it first moves OFF; the following
+ * OFF-to-ON transition is accepted without changing the restored state early.
  *
  * Must be called once from a normal task before the web server starts.
  */
@@ -44,6 +45,10 @@ esp_err_t control_manager_init(void);
  */
 esp_err_t control_manager_set_output(bool enabled,
                                      control_output_source_t source);
+
+/** Set the output and optionally report whether its logical state changed. */
+esp_err_t control_manager_set_output_with_result(
+    bool enabled, control_output_source_t source, bool *state_changed);
 
 /**
  * Request one diagnostic buzzer pulse without changing BOARD_OPTO_AND_LED.

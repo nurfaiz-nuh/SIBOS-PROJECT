@@ -40,6 +40,7 @@ const char *web_auth_peek_username(httpd_req_t *request);
 /* Internal client identity and local-management operations. Call management
  * operations from HTTPD context so session/account state remains serialized. */
 uint32_t web_auth_peek_session_id(httpd_req_t *request);
+bool web_auth_session_is_active(uint32_t session_id);
 esp_err_t web_auth_revoke_session(uint32_t session_id);
 esp_err_t web_auth_delete_user(const char *username);
 
@@ -49,6 +50,9 @@ esp_err_t web_auth_login_handler(httpd_req_t *request);
 esp_err_t web_auth_logout_handler(httpd_req_t *request);
 esp_err_t web_auth_users_handler(httpd_req_t *request);
 esp_err_t web_auth_user_create_handler(httpd_req_t *request);
+esp_err_t web_auth_user_delete_handler(httpd_req_t *request);
+esp_err_t web_auth_user_password_handler(httpd_req_t *request);
+esp_err_t web_auth_admin_credentials_handler(httpd_req_t *request);
 
 esp_err_t web_auth_require_session(httpd_req_t *request);
 esp_err_t web_auth_require_admin_session(httpd_req_t *request);

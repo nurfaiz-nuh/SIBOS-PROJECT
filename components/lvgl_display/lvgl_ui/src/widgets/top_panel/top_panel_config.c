@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdint.h>
+#include <stddef.h>
 #include <string.h>
 #include <time.h>
 
@@ -89,6 +90,9 @@ static lv_obj_t *s_temperature_ds18_option;
 static lv_obj_t *s_temperature_rtc_state;
 static lv_obj_t *s_temperature_esp_state;
 static lv_obj_t *s_temperature_ds18_state;
+static lv_obj_t *s_temperature_rtc_value;
+static lv_obj_t *s_temperature_esp_value;
+static lv_obj_t *s_temperature_ds18_value;
 
 static lv_obj_t *s_wifi_ap_info_label;
 static lv_obj_t *s_saved_network_button_label;
@@ -98,6 +102,7 @@ static lv_obj_t *s_saved_network_rows;
 static lv_obj_t *s_saved_network_count_label;
 static bool s_saved_network_rows_status_valid;
 static bool s_saved_network_rows_connected;
+static bool s_saved_network_rows_connecting;
 static char s_saved_network_rows_connected_ssid[WIFI_MANAGER_SSID_MAX_LEN + 1];
 static lv_obj_t *s_network_time_overlay;
 static lv_obj_t *s_network_time_prompt_label;
@@ -476,7 +481,8 @@ static void config_create_temperature_option(lv_obj_t *parent,
                                               const char *description,
                                               top_panel_temperature_source_t source,
                                               lv_obj_t **button_out,
-                                              lv_obj_t **state_label_out)
+                                              lv_obj_t **state_label_out,
+                                              lv_obj_t **temperature_label_out)
 {
     lv_obj_t *button = lv_button_create(parent);
     lv_obj_set_size(button, 292, 44);
@@ -496,12 +502,21 @@ static void config_create_temperature_option(lv_obj_t *parent,
     lv_obj_align(description_label, LV_ALIGN_BOTTOM_LEFT, 10, -4);
 
     lv_obj_t *state_label = lv_label_create(button);
-    lv_obj_set_width(state_label, 70);
+    lv_obj_set_width(state_label, 76);
     lv_label_set_text(state_label, "");
     lv_obj_set_style_text_font(state_label, &lv_font_montserrat_8, LV_PART_MAIN);
     lv_obj_set_style_text_color(state_label, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_text_align(state_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_obj_align(state_label, LV_ALIGN_RIGHT_MID, -9, 0);
+    lv_obj_align(state_label, LV_ALIGN_RIGHT_MID, -9, -7);
+
+    lv_obj_t *temperature_label = lv_label_create(button);
+    lv_obj_set_width(temperature_label, 76);
+    lv_label_set_text(temperature_label, "--.-°C");
+    lv_obj_set_style_text_font(temperature_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_color(temperature_label,
+                                ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_set_style_text_align(temperature_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_align(temperature_label, LV_ALIGN_RIGHT_MID, -9, 8);
 
     lv_obj_add_event_cb(button, config_temperature_select_event_cb,
                         LV_EVENT_CLICKED, (void *)(intptr_t)source);
@@ -511,6 +526,9 @@ static void config_create_temperature_option(lv_obj_t *parent,
     }
     if (state_label_out != NULL) {
         *state_label_out = state_label;
+    }
+    if (temperature_label_out != NULL) {
+        *temperature_label_out = temperature_label;
     }
 }
 
@@ -537,19 +555,22 @@ static void config_create_temperature_page(lv_obj_t *parent)
                                     "DS3231 RTC", "TEMPERATURE FROM THE EXTERNAL RTC",
                                     TOP_PANEL_TEMPERATURE_RTC_DS3231,
                                     &s_temperature_rtc_option,
-                                    &s_temperature_rtc_state);
+                                    &s_temperature_rtc_state,
+                                    &s_temperature_rtc_value);
 
     config_create_temperature_option(s_temperature_page, 85,
                                     "ESP32-S3", "INTERNAL SILICON / DIE TEMPERATURE",
                                     TOP_PANEL_TEMPERATURE_ESP32_S3,
                                     &s_temperature_esp_option,
-                                    &s_temperature_esp_state);
+                                    &s_temperature_esp_state,
+                                    &s_temperature_esp_value);
 
     config_create_temperature_option(s_temperature_page, 135,
                                     "DS18B20", "EXTERNAL 1-WIRE TEMPERATURE SENSOR",
                                     TOP_PANEL_TEMPERATURE_DS18B20,
                                     &s_temperature_ds18_option,
-                                    &s_temperature_ds18_state);
+                                    &s_temperature_ds18_state,
+                                    &s_temperature_ds18_value);
 
     lv_obj_t *note = lv_label_create(s_temperature_page);
     lv_label_set_text(note, "TAP A SOURCE TO USE IT IN THE STATUS BAR.");
@@ -937,6 +958,7 @@ static void config_close_saved_network_popup(void)
     s_saved_network_count_label = NULL;
     s_saved_network_rows_status_valid = false;
     s_saved_network_rows_connected = false;
+    s_saved_network_rows_connecting = false;
     s_saved_network_rows_connected_ssid[0] = '\0';
 }
 
@@ -973,9 +995,12 @@ static void config_saved_network_connect_event_cb(lv_event_t *event)
     }
 
     (void)wifi_manager_get_status(&status);
+    const bool station_busy =
+        status.state == WIFI_MANAGER_STATE_CONNECTED ||
+        status.state == WIFI_MANAGER_STATE_CONNECTING ||
+        status.state == WIFI_MANAGER_STATE_OBTAINING_IP;
     const bool disconnect_current =
-        status.state == WIFI_MANAGER_STATE_CONNECTED &&
-        strcmp(status.ssid, networks[index].ssid) == 0;
+        station_busy && strcmp(status.ssid, networks[index].ssid) == 0;
 
     const esp_err_t error = disconnect_current
         ? wifi_manager_disconnect()
@@ -1036,15 +1061,19 @@ static void config_saved_networks_refresh_rows(void)
     if (error != ESP_OK) count = 0U;
 
     wifi_manager_status_t wifi_status = {0};
-    const bool connected =
-        wifi_manager_get_status(&wifi_status) == ESP_OK &&
+    const bool status_valid = wifi_manager_get_status(&wifi_status) == ESP_OK;
+    const bool connected = status_valid &&
         wifi_status.state == WIFI_MANAGER_STATE_CONNECTED;
-    const char *connected_ssid =
-        connected ? wifi_status.ssid : "";
+    const bool connecting = status_valid &&
+        (wifi_status.state == WIFI_MANAGER_STATE_CONNECTING ||
+         wifi_status.state == WIFI_MANAGER_STATE_OBTAINING_IP);
+    const char *active_ssid =
+        (connected || connecting) ? wifi_status.ssid : "";
     s_saved_network_rows_status_valid = true;
     s_saved_network_rows_connected = connected;
+    s_saved_network_rows_connecting = connecting;
     (void)strlcpy(s_saved_network_rows_connected_ssid,
-                  connected_ssid,
+                  active_ssid,
                   sizeof(s_saved_network_rows_connected_ssid));
 
     if (s_saved_network_count_label != NULL) {
@@ -1080,10 +1109,11 @@ static void config_saved_networks_refresh_rows(void)
         lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
         lv_obj_set_scrollable(row, false);
 
-        const bool network_is_connected =
-            connected && strcmp(networks[i].ssid, connected_ssid) == 0;
+        const bool network_is_selected =
+            (connected || connecting) &&
+            strcmp(networks[i].ssid, active_ssid) == 0;
         const char *connect_text =
-            network_is_connected ? "DISCONNECT" : "CONNECT";
+            network_is_selected ? "DISCONNECT" : "CONNECT";
 
         /* Size the action button from its actual label so DISCONNECT gets
          * more room than CONNECT without colliding with the remove button. */
@@ -1120,7 +1150,8 @@ static void config_saved_networks_refresh_rows(void)
             (void *)(intptr_t)i);
         lv_obj_set_style_text_color(
             connect,
-            lv_color_hex(network_is_connected ? UI_COLOR_RED : UI_COLOR_GREEN),
+            network_is_selected ? lv_color_hex(UI_COLOR_RED)
+                                : ui_theme_get_color(UI_THEME_COLOR_GREEN),
             LV_PART_MAIN);
         lv_obj_set_style_shadow_opa(connect, LV_OPA_TRANSP, LV_PART_MAIN);
 
@@ -1282,7 +1313,7 @@ static void config_update_network_time_popup(void)
                             &network_time);
             lv_label_set_text(s_network_time_status_label, date_text);
             lv_obj_set_style_text_color(s_network_time_status_label,
-                                        lv_color_hex(UI_COLOR_GREEN), LV_PART_MAIN);
+                                        ui_theme_get_color(UI_THEME_COLOR_GREEN), LV_PART_MAIN);
         } else {
             config_label_set_localized_text_if_changed(
                 s_network_time_status_label,
@@ -1511,6 +1542,37 @@ static void config_update_temperature_page(void)
                 : (ds18_available ? "Available" : "Unavailable"));
     }
 
+    const struct {
+        lv_obj_t *label;
+        bool available;
+        float temperature;
+    } temperature_values[] = {
+        { s_temperature_rtc_value, rtc_available, rtc_temperature },
+        { s_temperature_esp_value, esp_available, esp_temperature },
+        { s_temperature_ds18_value, ds18_available, ds18_temperature },
+    };
+    for (size_t i = 0; i < (sizeof(temperature_values) / sizeof(temperature_values[0])); ++i) {
+        lv_obj_t *label = temperature_values[i].label;
+        if (label == NULL) {
+            continue;
+        }
+
+        char value[20];
+        if (temperature_values[i].available) {
+            (void)snprintf(value, sizeof(value), "%.1f°C",
+                           (double)temperature_values[i].temperature);
+        } else {
+            (void)snprintf(value, sizeof(value), "--.-°C");
+        }
+        config_label_set_text_if_changed(label, value);
+        lv_obj_set_style_text_color(
+            label,
+            ui_theme_get_color(temperature_values[i].available
+                                   ? UI_THEME_COLOR_GREEN
+                                   : UI_THEME_COLOR_MUTED),
+            LV_PART_MAIN);
+    }
+
     if (s_temperature_rtc_option != NULL) {
         lv_obj_set_style_border_color(s_temperature_rtc_option,
                                        lv_color_hex(selected == TOP_PANEL_TEMPERATURE_RTC_DS3231
@@ -1625,9 +1687,14 @@ void top_panel_config_refresh(void)
             if (s_saved_network_rows != NULL &&
                 s_saved_network_overlay != NULL &&
                 !lv_obj_is_hidden(s_saved_network_overlay)) {
-                const char *active_ssid = connected ? wifi_status.ssid : "";
+                const bool connecting =
+                    wifi_status.state == WIFI_MANAGER_STATE_CONNECTING ||
+                    wifi_status.state == WIFI_MANAGER_STATE_OBTAINING_IP;
+                const char *active_ssid = (connected || connecting)
+                    ? wifi_status.ssid : "";
                 if (!s_saved_network_rows_status_valid ||
                     s_saved_network_rows_connected != connected ||
+                    s_saved_network_rows_connecting != connecting ||
                     strcmp(s_saved_network_rows_connected_ssid, active_ssid) != 0) {
                     config_saved_networks_refresh_rows();
                 }

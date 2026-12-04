@@ -1,5 +1,6 @@
 #include "widgets/ui_components.h"
 #include "widgets/ui_language.h"
+#include "widgets/ui_theme.h"
 
 #include <stdio.h>
 #include <stdint.h>
@@ -128,7 +129,10 @@ void ui_page_set_device_status(ui_device_source_t source, ui_device_status_t sta
 
     s_device_status_colors[source] = color;
     s_device_status_color_valid[source] = true;
-    lv_obj_set_style_bg_color(dot, lv_color_hex(color), LV_PART_MAIN);
+    const lv_color_t indicator_color = color == UI_STATUS_GREEN
+        ? ui_theme_get_color(UI_THEME_COLOR_BRIGHT_GREEN)
+        : lv_color_hex(color);
+    lv_obj_set_style_bg_color(dot, indicator_color, LV_PART_MAIN);
 }
 
 void ui_metric_card_create(lv_obj_t *parent, const char *title,

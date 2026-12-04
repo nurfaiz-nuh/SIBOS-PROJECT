@@ -2,6 +2,11 @@
 
 #include "battery_estimator.h"
 
+/* Customer-supplied main battery pack rating; this does not imply an SOC. */
+#define BATTERY_MAIN_PACK_CHEMISTRY       "24V LiFePO4"
+#define BATTERY_MAIN_PACK_CAPACITY_AH     80.0f
+#define BATTERY_MAIN_PACK_CAPACITY_MAH    80000UL
+
 #ifdef __cplusplus
 extern "C" {
 #endif

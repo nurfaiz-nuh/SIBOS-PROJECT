@@ -21,7 +21,9 @@ typedef enum {
     WEB_SERVER_STATE_ERROR,
 } web_server_state_t;
 
-#define WEB_SERVER_CLIENT_LIMIT 8U
+#define WEB_SERVER_AUTH_CLIENT_LIMIT 9U
+#define WEB_SERVER_VISITOR_CLIENT_LIMIT 4U
+#define WEB_SERVER_CLIENT_LIMIT (WEB_SERVER_AUTH_CLIENT_LIMIT + WEB_SERVER_VISITOR_CLIENT_LIMIT)
 /* Maximum textual IPv6 address length (45 chars) plus the NUL terminator. */
 #define WEB_SERVER_CLIENT_IP_LEN 46U
 #define WEB_SERVER_CLIENT_BROWSER_LEN 32U
@@ -33,6 +35,12 @@ typedef struct {
     char username[WEB_SERVER_CLIENT_USERNAME_LEN];
     /* Opaque RAM-only identifier; never serialize the session cookie/token. */
     uint32_t session_id;
+    /* Temporary ID for one grouped unauthenticated visitor row. */
+    uint32_t visitor_id;
+    /* Incremented whenever an administrator nudges this visitor. */
+    uint32_t nudge_sequence;
+    /* Last accepted login-page nudge poll, in wrapping milliseconds. */
+    uint32_t nudge_poll_ms;
     uint32_t request_count;
     uint32_t last_seen_seconds;
     bool authenticated;
@@ -92,6 +100,9 @@ esp_err_t web_server_get_status(web_server_status_t *status);
 esp_err_t web_server_get_clients(web_server_client_t *clients, size_t capacity,
                                  size_t *count);
 
+/** Send a login-page sound nudge to an active unauthenticated visitor row. */
+esp_err_t web_server_nudge_visitor(uint32_t visitor_id);
+
 /** Queue one local touchscreen administrator action in HTTPD context. */
 esp_err_t web_server_queue_admin_action(
     const web_server_admin_action_request_t *request);
@@ -105,6 +116,9 @@ esp_err_t web_server_get_auth_status(bool *configured);
 
 /** Set the active-high BOARD_OPTO_AND_LED output through control_manager. */
 esp_err_t web_server_set_output(bool enabled);
+
+/** Set the output and report whether the requested state actually changed. */
+esp_err_t web_server_set_output_with_result(bool enabled, bool *state_changed);
 
 #ifdef __cplusplus
 }

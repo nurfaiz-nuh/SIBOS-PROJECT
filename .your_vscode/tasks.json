@@ -1,0 +1,44 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "ESP-IDF: Run export.sh",
+      "type": "shell",
+      "command": "bash",
+      "args": [
+        ".vscode/idf_py.sh"
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "ESP-IDF: Save & Export",
+      "type": "shell",
+      "command": "bash .vscode/save-config.sh",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "ESP-IDF: Display QEMU",
+      "type": "shell",
+      "command": "bash",
+      "args": [
+        ".vscode/run-qemu.sh"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}",
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}

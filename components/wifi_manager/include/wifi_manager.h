@@ -49,7 +49,10 @@ typedef struct {
     bool active;
 } wifi_manager_ap_info_t;
 
-/** Initialize the selected radio mode, load saved networks and optionally auto-connect. */
+/** Initialize the selected radio mode, load saved networks and optionally auto-connect.
+ * A saved STA network is retried indefinitely with a 1..30 second exponential
+ * backoff after connection failures; the recovery AP remains available.
+ */
 esp_err_t wifi_manager_init(void);
 
 /** Attempt a station connection; credentials are saved after DHCP succeeds. */

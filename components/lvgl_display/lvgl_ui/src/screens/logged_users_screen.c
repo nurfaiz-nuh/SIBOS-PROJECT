@@ -9,9 +9,11 @@
 
 typedef struct {
     uint32_t session_id;
+    uint32_t visitor_id;
     bool administrator;
     char username[WEB_SERVER_CLIENT_USERNAME_LEN];
     char browser[WEB_SERVER_CLIENT_BROWSER_LEN];
+    char ip_address[WEB_SERVER_CLIENT_IP_LEN];
 } logged_user_action_context_t;
 
 static lv_obj_t *s_users_container;
@@ -35,6 +37,7 @@ static lv_timer_t *s_action_result_timer;
 static uint32_t s_next_action_request_id = 1U;
 static uint32_t s_pending_action_request_id;
 static uint32_t s_selected_session_id;
+static uint32_t s_selected_visitor_id;
 static bool s_selected_administrator;
 static bool s_delete_confirmation;
 
@@ -67,6 +70,7 @@ static void close_action_dialog(void)
     s_delete_label = NULL;
     s_cancel_label = NULL;
     s_selected_session_id = 0U;
+    s_selected_visitor_id = 0U;
     s_selected_administrator = false;
     s_delete_confirmation = false;
 }
@@ -175,6 +179,30 @@ static void action_revoke_event_cb(lv_event_t *event)
 {
     if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
         submit_admin_action(WEB_SERVER_ADMIN_ACTION_REVOKE_SESSION);
+    }
+}
+
+static void action_nudge_visitor_event_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED ||
+        s_selected_visitor_id == 0U || s_action_status == NULL) {
+        return;
+    }
+
+    const esp_err_t result = web_server_nudge_visitor(s_selected_visitor_id);
+    if (result == ESP_OK) {
+        if (s_action_title != NULL) {
+            lv_label_set_text(s_action_title, "VISITOR NOTIFIED");
+        }
+        lv_label_set_text(s_action_status,
+                          "A sound cue was sent to the visitor's login page.");
+        if (s_revoke_button != NULL) lv_obj_set_hidden(s_revoke_button, true);
+        if (s_cancel_label != NULL) lv_label_set_text(s_cancel_label, "CLOSE");
+    } else {
+        lv_label_set_text(s_action_status,
+            result == ESP_ERR_NOT_FOUND
+                ? "The visitor is no longer active. Refresh the list."
+                : "Could not send the visitor notification.");
     }
 }
 
@@ -340,12 +368,97 @@ static void open_action_dialog(const logged_user_action_context_t *context)
     }
 }
 
+static void open_visitor_nudge_dialog(const logged_user_action_context_t *context)
+{
+    if (context == NULL || context->visitor_id == 0U) return;
+    close_action_dialog();
+
+    lv_display_t *display = lv_display_get_default();
+    if (display == NULL) return;
+    lv_obj_t *top = lv_display_get_layer_top(display);
+    if (top == NULL) return;
+
+    s_selected_visitor_id = context->visitor_id;
+    s_action_overlay = lv_obj_create(top);
+    if (s_action_overlay == NULL) return;
+    lv_obj_set_size(s_action_overlay,
+                    lv_display_get_horizontal_resolution(display),
+                    lv_display_get_vertical_resolution(display));
+    lv_obj_set_pos(s_action_overlay, 0, 0);
+    lv_obj_set_style_bg_color(s_action_overlay, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_action_overlay, LV_OPA_60, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_action_overlay, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_action_overlay, 0, LV_PART_MAIN);
+    lv_obj_set_scrollable(s_action_overlay, false);
+
+    s_action_dialog = lv_obj_create(s_action_overlay);
+    lv_obj_set_size(s_action_dialog, 280, 166);
+    lv_obj_center(s_action_dialog);
+    lv_obj_set_style_bg_color(s_action_dialog,
+                              ui_theme_get_color(UI_THEME_COLOR_PANEL), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_action_dialog, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_action_dialog,
+                                  lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_action_dialog, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_action_dialog, 9, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_action_dialog, 8, LV_PART_MAIN);
+    lv_obj_set_scrollable(s_action_dialog, false);
+
+    s_action_title = lv_label_create(s_action_dialog);
+    lv_label_set_text(s_action_title, "NUDGE VISITOR");
+    lv_obj_set_width(s_action_title, 260);
+    lv_obj_set_style_text_font(s_action_title, &lv_font_montserrat_14, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_action_title,
+                                ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
+    lv_obj_align(s_action_title, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    s_action_target = lv_label_create(s_action_dialog);
+    ui_language_mark_dynamic_label(s_action_target);
+    lv_obj_set_width(s_action_target, 260);
+    lv_label_set_long_mode(s_action_target, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(s_action_target, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_action_target,
+                                ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
+    char target[88];
+    (void)snprintf(target, sizeof(target), "%s | %s",
+                   context->ip_address[0] != '\0' ? context->ip_address : "Unknown IP",
+                   context->browser[0] != '\0' ? context->browser : "Browser");
+    lv_label_set_text(s_action_target, target);
+    lv_obj_align(s_action_target, LV_ALIGN_TOP_LEFT, 0, 23);
+
+    s_revoke_button = create_dialog_button(
+        s_action_dialog, "NOTIFY", 244, 48,
+        action_nudge_visitor_event_cb, &s_revoke_label);
+    lv_obj_align(s_revoke_button, LV_ALIGN_TOP_MID, 0, 48);
+    lv_obj_set_style_bg_color(s_revoke_button,
+                              lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+
+    s_action_status = lv_label_create(s_action_dialog);
+    lv_obj_set_width(s_action_status, 260);
+    lv_label_set_long_mode(s_action_status, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(s_action_status, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_action_status,
+                                ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
+    lv_label_set_text(s_action_status,
+                      "Send a sound cue to the visitor's login page.");
+    lv_obj_align(s_action_status, LV_ALIGN_BOTTOM_LEFT, 0, -25);
+
+    s_cancel_button = create_dialog_button(
+        s_action_dialog, "CANCEL", 96, 22,
+        action_cancel_event_cb, &s_cancel_label);
+    lv_obj_align(s_cancel_button, LV_ALIGN_BOTTOM_MID, 0, 0);
+}
+
 static void user_action_button_event_cb(lv_event_t *event)
 {
     if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
     const logged_user_action_context_t *context =
         (const logged_user_action_context_t *)lv_event_get_user_data(event);
-    open_action_dialog(context);
+    if (context != NULL && context->visitor_id != 0U && context->session_id == 0U) {
+        open_visitor_nudge_dialog(context);
+    } else {
+        open_action_dialog(context);
+    }
 }
 
 static void add_user_row(const lvgl_master_user_entry_t *user)
@@ -365,11 +478,14 @@ static void add_user_row(const lvgl_master_user_entry_t *user)
     lv_label_set_text(status, user->active ? LV_SYMBOL_OK : LV_SYMBOL_MINUS);
     lv_obj_set_style_text_font(status, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(status,
-        lv_color_hex(user->active ? UI_COLOR_GREEN : UI_COLOR_MUTED), LV_PART_MAIN);
+        user->active ? ui_theme_get_color(UI_THEME_COLOR_GREEN)
+                     : lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(status, LV_ALIGN_LEFT_MID, 0, 0);
 
-    const bool has_action = user->authenticated && user->session_id != 0U &&
-                            s_action_context_count < WEB_SERVER_CLIENT_LIMIT;
+    const bool has_action =
+        ((user->authenticated && user->session_id != 0U) ||
+         (!user->authenticated && user->active && user->visitor_id != 0U)) &&
+        s_action_context_count < WEB_SERVER_CLIENT_LIMIT;
     const lv_coord_t text_width = lv_pct(has_action ? 78 : 92);
 
     char title[64];
@@ -385,7 +501,8 @@ static void add_user_row(const lvgl_master_user_entry_t *user)
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(name, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(name,
-        lv_color_hex(user->authenticated ? UI_COLOR_GREEN : UI_COLOR_TEXT),
+        user->authenticated ? ui_theme_get_color(UI_THEME_COLOR_GREEN)
+                             : lv_color_hex(UI_COLOR_TEXT),
         LV_PART_MAIN);
     lv_obj_align(name, LV_ALIGN_TOP_LEFT, 17, -1);
 
@@ -409,6 +526,7 @@ static void add_user_row(const lvgl_master_user_entry_t *user)
             &s_action_contexts[s_action_context_count++];
         memset(context, 0, sizeof(*context));
         context->session_id = user->session_id;
+        context->visitor_id = user->visitor_id;
         context->administrator = user->administrator;
         (void)strlcpy(context->username,
                       user->username != NULL ? user->username : "",
@@ -416,6 +534,9 @@ static void add_user_row(const lvgl_master_user_entry_t *user)
         (void)strlcpy(context->browser,
                       user->browser != NULL ? user->browser : "",
                       sizeof(context->browser));
+        (void)strlcpy(context->ip_address,
+                      user->ip_address != NULL ? user->ip_address : "",
+                      sizeof(context->ip_address));
 
         lv_obj_t *edit = lv_button_create(row);
         lv_obj_set_size(edit, 28, 28);
@@ -433,7 +554,8 @@ static void add_user_row(const lvgl_master_user_entry_t *user)
 
         lv_obj_t *edit_icon = lv_label_create(edit);
         lv_obj_set_clickable(edit_icon, false);
-        lv_label_set_text(edit_icon, LV_SYMBOL_EDIT);
+        lv_label_set_text(edit_icon,
+                          user->authenticated ? LV_SYMBOL_EDIT : LV_SYMBOL_BELL);
         lv_obj_set_style_text_font(edit_icon, &lv_font_montserrat_14, LV_PART_MAIN);
         lv_obj_set_style_text_color(edit_icon,
                                     ui_theme_get_color(UI_THEME_COLOR_TEXT),
@@ -501,7 +623,7 @@ void logged_users_screen_set_account_status(bool available, bool configured)
                           ui_language_translate_label_text(s_account_label,
                                                            "ADMIN ACCOUNT: CONFIGURED"));
         lv_obj_set_style_text_color(s_account_label,
-                                    lv_color_hex(UI_COLOR_GREEN), LV_PART_MAIN);
+                                    ui_theme_get_color(UI_THEME_COLOR_GREEN), LV_PART_MAIN);
     } else {
         lv_label_set_text(s_account_label,
                           ui_language_translate_label_text(s_account_label,

@@ -18,6 +18,7 @@
 #endif
 
 #include "board_config.h"
+#include "battery_profiles.h"
 #include "control_manager.h"
 #include "device_data.h"
 #include "wifi_manager.h"
@@ -57,10 +58,14 @@ static web_server_status_t s_status = {
     .output_source = "boot",
 };
 
-/* Bounded, RAM-only client observations. Entries expire after ten minutes. */
-#define WEB_CLIENT_RETENTION_SECONDS 600U
-#define WEB_CLIENT_ACTIVE_SECONDS    60U
+/* Bounded, RAM-only client observations. Visitor rows age out sooner than
+ * authenticated rows once the login page stops its visible-tab heartbeat. */
+#define WEB_CLIENT_AUTH_RETENTION_SECONDS    600U
+#define WEB_CLIENT_VISITOR_RETENTION_SECONDS 180U
+#define WEB_CLIENT_ACTIVE_SECONDS             60U
+#define WEB_VISITOR_NUDGE_POLL_MIN_INTERVAL_MS 3000U
 static web_server_client_t s_clients[WEB_SERVER_CLIENT_LIMIT];
+static uint32_t s_next_visitor_id = 1U;
 static portMUX_TYPE s_clients_lock = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE s_admin_action_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool s_admin_action_pending;
@@ -99,9 +104,8 @@ static const char *client_browser_name(const char *agent)
 }
 
 /* Authenticated observations are keyed by the actual server-side session,
- * not only by IP/browser/account. This keeps parallel sessions for one user
- * independently revocable. Visitors have no session ID and remain grouped by
- * IP address and browser family. */
+ * not only by IP/browser/account. Visitors retain the monitor's existing
+ * IP/browser grouping and receive a temporary row ID for notification. */
 static bool client_identity_matches(const web_server_client_t *entry,
                                     const char *ip,
                                     const char *browser,
@@ -116,14 +120,36 @@ static bool client_identity_matches(const web_server_client_t *entry,
            strcmp(entry->browser, browser) == 0;
 }
 
-static void track_http_client(httpd_req_t *request)
+/* Called with s_clients_lock held. Zero is reserved for authenticated or
+ * unavailable identities; avoid reusing an ID that is still present. */
+static uint32_t allocate_visitor_id_locked(void)
 {
-    if (request == NULL) return;
+    for (size_t attempt = 0U; attempt <= WEB_SERVER_CLIENT_LIMIT; ++attempt) {
+        uint32_t candidate = s_next_visitor_id++;
+        if (candidate == 0U) candidate = s_next_visitor_id++;
+        bool in_use = false;
+        for (size_t index = 0U; index < WEB_SERVER_CLIENT_LIMIT; ++index) {
+            if (s_clients[index].visitor_id == candidate) {
+                in_use = true;
+                break;
+            }
+        }
+        if (!in_use) return candidate;
+    }
+    return 0U;
+}
+
+static uint32_t track_http_client_ex(httpd_req_t *request,
+                                     bool visitor_nudge_poll,
+                                     bool *poll_rate_limited)
+{
+    if (poll_rate_limited != NULL) *poll_rate_limited = false;
+    if (request == NULL) return 0U;
 
     const int socket_fd = httpd_req_to_sockfd(request);
     if (socket_fd < 0) {
         ESP_LOGW(TAG, "Client monitor could not obtain the HTTP socket");
-        return;
+        return 0U;
     }
 
     struct sockaddr_storage peer = {0};
@@ -131,7 +157,7 @@ static void track_http_client(httpd_req_t *request)
     if (getpeername(socket_fd, (struct sockaddr *)&peer, &peer_length) != 0) {
         ESP_LOGW(TAG, "Client monitor getpeername(fd=%d) failed, errno=%d",
                  socket_fd, errno);
-        return;
+        return 0U;
     }
 
     char ip[WEB_SERVER_CLIENT_IP_LEN] = {0};
@@ -154,64 +180,118 @@ static void track_http_client(httpd_req_t *request)
     } else {
         ESP_LOGW(TAG, "Client monitor received unsupported address family %d",
                  (int)peer.ss_family);
-        return;
+        return 0U;
     }
 
     if (inet_ntop(address_family, address, ip, sizeof(ip)) == NULL || ip[0] == '\0') {
         ESP_LOGW(TAG, "Client monitor could not format the peer IP address (family=%d)",
                  address_family);
-        return;
+        return 0U;
     }
 
     char agent[192] = {0};
     (void)httpd_req_get_hdr_value_str(request, "User-Agent", agent, sizeof(agent));
-    const char *browser = client_browser_name(agent);
     char username[WEB_SERVER_CLIENT_USERNAME_LEN] = {0};
     const char *session_username = web_auth_peek_username(request);
     const bool authenticated = session_username != NULL && session_username[0] != '\0';
+    const char *browser = client_browser_name(agent);
+    /* Do not create a phantom "Unknown" visitor from a request with no
+     * recognizable User-Agent. Authenticated sessions can still be matched
+     * by their real session ID without overwriting a known browser label. */
+    if (!authenticated && strcmp(browser, "Unknown") == 0) return 0U;
     const bool administrator = authenticated && web_auth_peek_is_admin(request);
     const uint32_t session_id = authenticated
         ? web_auth_peek_session_id(request) : 0U;
     if (authenticated) {
         (void)strlcpy(username, session_username, sizeof(username));
     }
-    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000000LL);
+    const int64_t now_us = esp_timer_get_time();
+    const uint32_t now = (uint32_t)(now_us / 1000000LL);
+    const uint32_t now_ms = (uint32_t)(now_us / 1000LL);
 
     bool new_client = false;
+    uint32_t visitor_id = 0U;
     portENTER_CRITICAL(&s_clients_lock);
     web_server_client_t *slot = NULL;
-    web_server_client_t *free_slot = NULL;
-    web_server_client_t *oldest_slot = NULL;
     for (size_t i = 0; i < WEB_SERVER_CLIENT_LIMIT; ++i) {
         web_server_client_t *entry = &s_clients[i];
         if (entry->ip_address[0] == '\0') {
-            if (free_slot == NULL) free_slot = entry;
             continue;
         }
 
         const uint32_t age = now - entry->last_seen_seconds;
-        if (age > WEB_CLIENT_RETENTION_SECONDS) {
+        const uint32_t retention = entry->authenticated
+            ? WEB_CLIENT_AUTH_RETENTION_SECONDS
+            : WEB_CLIENT_VISITOR_RETENTION_SECONDS;
+        if (age > retention) {
             memset(entry, 0, sizeof(*entry));
-            if (free_slot == NULL) free_slot = entry;
+            continue;
+        }
+
+        /* A successful login turns this IP/browser guest observation into an
+         * authenticated session. Remove the grouped visitor row so it does not
+         * linger beside the newly authenticated identity. */
+        if (authenticated && !entry->authenticated &&
+            strcmp(entry->ip_address, ip) == 0 &&
+            strcmp(entry->browser, browser) == 0) {
+            memset(entry, 0, sizeof(*entry));
             continue;
         }
 
         if (client_identity_matches(entry, ip, browser, authenticated,
                                     session_id)) {
+            if (visitor_nudge_poll && !authenticated) {
+                if (entry->nudge_poll_ms != 0U &&
+                    (uint32_t)(now_ms - entry->nudge_poll_ms) <
+                        WEB_VISITOR_NUDGE_POLL_MIN_INTERVAL_MS) {
+                    visitor_id = entry->visitor_id;
+                    if (poll_rate_limited != NULL) {
+                        *poll_rate_limited = true;
+                    }
+                    /* A throttled heartbeat must not keep an idle visitor row
+                     * alive or inflate its request count. */
+                    portEXIT_CRITICAL(&s_clients_lock);
+                    return visitor_id;
+                }
+                entry->nudge_poll_ms = now_ms;
+            }
+            /* Keep scanning so any stale guest row later in the table is
+             * removed as well. Authenticated session IDs are unique. */
             slot = entry;
-            break;
+            continue;
         }
 
-        if (oldest_slot == NULL ||
-            entry->last_seen_seconds < oldest_slot->last_seen_seconds) {
-            oldest_slot = entry;
-        }
     }
 
-    /* Preserve all live identities while capacity remains. Only evict the
-     * least-recently-seen entry after every slot has been occupied. */
+    /* Keep authenticated observations and visitor observations in separate
+     * fixed pools. Visitors can never consume an authenticated monitor slot,
+     * and a burst of authenticated traffic cannot displace visitor rows. */
     if (slot == NULL) {
-        slot = free_slot != NULL ? free_slot : oldest_slot;
+        const size_t pool_start = authenticated
+            ? 0U : WEB_SERVER_AUTH_CLIENT_LIMIT;
+        const size_t pool_end = authenticated
+            ? WEB_SERVER_AUTH_CLIENT_LIMIT : WEB_SERVER_CLIENT_LIMIT;
+        web_server_client_t *oldest_visitor = NULL;
+        uint32_t oldest_visitor_age = 0U;
+        for (size_t index = pool_start; index < pool_end; ++index) {
+            web_server_client_t *candidate = &s_clients[index];
+            if (candidate->ip_address[0] == '\0') {
+                slot = candidate;
+                break;
+            }
+            if (!authenticated) {
+                const uint32_t age = now - candidate->last_seen_seconds;
+                if (oldest_visitor == NULL || age > oldest_visitor_age) {
+                    oldest_visitor = candidate;
+                    oldest_visitor_age = age;
+                }
+            }
+        }
+        /* Visitor overflow replaces only the least-recently-seen visitor.
+         * Authenticated observations are never evicted by visitor traffic. */
+        if (slot == NULL && !authenticated) {
+            slot = oldest_visitor;
+        }
     }
 
     if (slot != NULL) {
@@ -222,17 +302,29 @@ static void track_http_client(httpd_req_t *request)
             new_client = true;
         }
         (void)strlcpy(slot->ip_address, ip, sizeof(slot->ip_address));
-        (void)strlcpy(slot->browser, browser, sizeof(slot->browser));
+        if (strcmp(browser, "Unknown") != 0 || !same_client) {
+            (void)strlcpy(slot->browser, browser, sizeof(slot->browser));
+        }
         if (authenticated) {
             (void)strlcpy(slot->username, username, sizeof(slot->username));
             slot->authenticated = true;
             slot->administrator = administrator;
             slot->session_id = session_id;
+            slot->visitor_id = 0U;
+            slot->nudge_sequence = 0U;
         } else {
             slot->username[0] = '\0';
             slot->authenticated = false;
             slot->administrator = false;
             slot->session_id = 0U;
+            if (!same_client || slot->visitor_id == 0U) {
+                slot->visitor_id = allocate_visitor_id_locked();
+                slot->nudge_sequence = 0U;
+            }
+            visitor_id = slot->visitor_id;
+            if (visitor_nudge_poll) {
+                slot->nudge_poll_ms = now_ms;
+            }
         }
         if (slot->request_count < UINT32_MAX) slot->request_count++;
         slot->last_seen_seconds = now;
@@ -244,6 +336,12 @@ static void track_http_client(httpd_req_t *request)
         ESP_LOGI(TAG, "Client monitor observed %s (%s), account=%s",
                  ip, browser, authenticated ? username : "visitor");
     }
+    return visitor_id;
+}
+
+static uint32_t track_http_client(httpd_req_t *request)
+{
+    return track_http_client_ex(request, false, NULL);
 }
 
 esp_err_t web_server_get_clients(web_server_client_t *clients, size_t capacity,
@@ -259,7 +357,10 @@ esp_err_t web_server_get_clients(web_server_client_t *clients, size_t capacity,
         web_server_client_t *entry = &s_clients[i];
         if (entry->ip_address[0] == '\0') continue;
         const uint32_t age = now - entry->last_seen_seconds;
-        if (age > WEB_CLIENT_RETENTION_SECONDS) {
+        const uint32_t retention = entry->authenticated
+            ? WEB_CLIENT_AUTH_RETENTION_SECONDS
+            : WEB_CLIENT_VISITOR_RETENTION_SECONDS;
+        if (age > retention) {
             memset(entry, 0, sizeof(*entry));
             continue;
         }
@@ -275,6 +376,98 @@ esp_err_t web_server_get_clients(web_server_client_t *clients, size_t capacity,
     return ESP_OK;
 }
 
+static uint32_t get_visitor_nudge_sequence(uint32_t visitor_id)
+{
+    if (visitor_id == 0U) return 0U;
+    uint32_t sequence = 0U;
+    portENTER_CRITICAL(&s_clients_lock);
+    for (size_t index = 0U; index < WEB_SERVER_CLIENT_LIMIT; ++index) {
+        const web_server_client_t *client = &s_clients[index];
+        if (client->visitor_id == visitor_id && !client->authenticated) {
+            sequence = client->nudge_sequence;
+            break;
+        }
+    }
+    portEXIT_CRITICAL(&s_clients_lock);
+    return sequence;
+}
+
+esp_err_t web_server_nudge_visitor(uint32_t visitor_id)
+{
+    if (visitor_id == 0U) return ESP_ERR_INVALID_ARG;
+    if (s_http_server == NULL) return ESP_ERR_INVALID_STATE;
+
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000000LL);
+    esp_err_t result = ESP_ERR_NOT_FOUND;
+    portENTER_CRITICAL(&s_clients_lock);
+    for (size_t index = 0U; index < WEB_SERVER_CLIENT_LIMIT; ++index) {
+        web_server_client_t *client = &s_clients[index];
+        if (client->visitor_id != visitor_id || client->authenticated) continue;
+        if ((now - client->last_seen_seconds) > WEB_CLIENT_ACTIVE_SECONDS) {
+            result = ESP_ERR_NOT_FOUND;
+            break;
+        }
+        client->nudge_sequence++;
+        if (client->nudge_sequence == 0U) client->nudge_sequence = 1U;
+        result = ESP_OK;
+        break;
+    }
+    portEXIT_CRITICAL(&s_clients_lock);
+    return result;
+}
+
+static esp_err_t revoke_client_session_in_httpd(uint32_t session_id)
+{
+    const esp_err_t result = web_auth_revoke_session(session_id);
+    if (result != ESP_OK) return result;
+
+    portENTER_CRITICAL(&s_clients_lock);
+    for (size_t index = 0U; index < WEB_SERVER_CLIENT_LIMIT; ++index) {
+        if (s_clients[index].session_id == session_id) {
+            memset(&s_clients[index], 0, sizeof(s_clients[index]));
+        }
+    }
+    portEXIT_CRITICAL(&s_clients_lock);
+    return ESP_OK;
+}
+
+static void prune_revoked_client_sessions(void)
+{
+    uint32_t session_ids[WEB_SERVER_CLIENT_LIMIT] = {0};
+    bool session_active[WEB_SERVER_CLIENT_LIMIT] = {false};
+
+    portENTER_CRITICAL(&s_clients_lock);
+    for (size_t index = 0U; index < WEB_SERVER_CLIENT_LIMIT; ++index) {
+        if (s_clients[index].authenticated) {
+            session_ids[index] = s_clients[index].session_id;
+        }
+    }
+    portEXIT_CRITICAL(&s_clients_lock);
+
+    for (size_t index = 0U; index < WEB_SERVER_CLIENT_LIMIT; ++index) {
+        if (session_ids[index] != 0U) {
+            session_active[index] = web_auth_session_is_active(session_ids[index]);
+        }
+    }
+
+    portENTER_CRITICAL(&s_clients_lock);
+    for (size_t index = 0U; index < WEB_SERVER_CLIENT_LIMIT; ++index) {
+        web_server_client_t *client = &s_clients[index];
+        if (!client->authenticated) continue;
+        bool still_active = false;
+        for (size_t candidate = 0U; candidate < WEB_SERVER_CLIENT_LIMIT; ++candidate) {
+            if (session_ids[candidate] != 0U &&
+                session_ids[candidate] == client->session_id &&
+                session_active[candidate]) {
+                still_active = true;
+                break;
+            }
+        }
+        if (!still_active) memset(client, 0, sizeof(*client));
+    }
+    portEXIT_CRITICAL(&s_clients_lock);
+}
+
 static void web_server_admin_action_work(void *argument)
 {
     web_server_admin_action_request_t *request =
@@ -283,7 +476,7 @@ static void web_server_admin_action_work(void *argument)
 
     esp_err_t result = ESP_ERR_INVALID_ARG;
     if (request->type == WEB_SERVER_ADMIN_ACTION_REVOKE_SESSION) {
-        result = web_auth_revoke_session(request->session_id);
+        result = revoke_client_session_in_httpd(request->session_id);
     } else if (request->type == WEB_SERVER_ADMIN_ACTION_DELETE_USER) {
         result = web_auth_delete_user(request->username);
     }
@@ -292,11 +485,7 @@ static void web_server_admin_action_work(void *argument)
         portENTER_CRITICAL(&s_clients_lock);
         for (size_t index = 0U; index < WEB_SERVER_CLIENT_LIMIT; ++index) {
             web_server_client_t *client = &s_clients[index];
-            if (request->type == WEB_SERVER_ADMIN_ACTION_REVOKE_SESSION) {
-                if (client->session_id == request->session_id) {
-                    memset(client, 0, sizeof(*client));
-                }
-            } else if (request->type == WEB_SERVER_ADMIN_ACTION_DELETE_USER &&
+            if (request->type == WEB_SERVER_ADMIN_ACTION_DELETE_USER &&
                        client->authenticated && !client->administrator &&
                        strcmp(client->username, request->username) == 0) {
                 memset(client, 0, sizeof(*client));
@@ -458,11 +647,20 @@ esp_err_t web_server_get_auth_status(bool *configured)
 
 esp_err_t web_server_set_output(bool enabled)
 {
+    return web_server_set_output_with_result(enabled, NULL);
+}
+
+esp_err_t web_server_set_output_with_result(bool enabled, bool *state_changed)
+{
+    if (state_changed != NULL) {
+        *state_changed = false;
+    }
     if (!s_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
 
-    return control_manager_set_output(enabled, CONTROL_OUTPUT_SOURCE_WEB);
+    return control_manager_set_output_with_result(
+        enabled, CONTROL_OUTPUT_SOURCE_WEB, state_changed);
 }
 
 static esp_err_t send_embedded_asset(httpd_req_t *request,
@@ -576,7 +774,8 @@ static void json_escape_string(const char *input, char *output, size_t output_si
     output[written] = '\0';
 }
 
-static esp_err_t status_get_handler(httpd_req_t *request)
+static esp_err_t status_send_response(httpd_req_t *request,
+                                      bool output_changed)
 {
     if (web_auth_require_session(request) != ESP_OK) {
         return ESP_OK;
@@ -592,12 +791,13 @@ static esp_err_t status_get_handler(httpd_req_t *request)
     json_escape_string(wifi_status.ssid, escaped_ssid, sizeof(escaped_ssid));
 
     (void)snprintf(response, sizeof(response),
-                   "{\"output\":%s,\"gpio\":%d,\"server\":\"%s\","
+                   "{\"output\":%s,\"output_changed\":%s,\"gpio\":%d,\"server\":\"%s\","
                    "\"port\":%u,\"output_source\":\"%s\","
                    "\"switch\":{\"valid\":%s,\"on\":%s,\"boot_lockout\":%s},"
                    "\"wifi\":{\"state\":\"%s\","
                    "\"ssid\":\"%s\",\"ip\":\"%s\"}}",
                    server_status.output_on ? "true" : "false",
+                   output_changed ? "true" : "false",
                    server_status.gpio_num,
                    server_state_name(server_status.state),
                    (unsigned)server_status.port,
@@ -613,6 +813,11 @@ static esp_err_t status_get_handler(httpd_req_t *request)
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
     return httpd_resp_sendstr(request, response);
+}
+
+static esp_err_t status_get_handler(httpd_req_t *request)
+{
+    return status_send_response(request, false);
 }
 
 static const char *device_status_json_name(device_status_t status)
@@ -758,6 +963,7 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         "\"pzem017\":{\"status\":\"%s\",\"valid\":%s,\"voltage_v\":%s,\"current_a\":%s,"
         "\"power_w\":%s,\"energy_wh\":%s,\"high_voltage_alarm\":%s,\"low_voltage_alarm\":%s,"
         "\"last_error\":\"%s\",\"last_error_code\":%d,\"init_attempts\":%lu,\"consecutive_failures\":%lu},"
+        "\"main_battery\":{\"chemistry\":\"%s\",\"capacity_ah\":%.2f,\"capacity_mah\":%lu},"
         "\"system\":{\"uptime_seconds\":%lu,"
         "\"memory\":{"
         "\"internal_sram\":{\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu,\"minimum_free_bytes\":%llu,\"largest_free_block_bytes\":%llu},"
@@ -808,6 +1014,9 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         pzem017_error, (int)snapshot.pzem017_last_error,
         (unsigned long)snapshot.pzem017_init_attempts,
         (unsigned long)snapshot.pzem017_consecutive_failures,
+        BATTERY_MAIN_PACK_CHEMISTRY,
+        (double)BATTERY_MAIN_PACK_CAPACITY_AH,
+        (unsigned long)BATTERY_MAIN_PACK_CAPACITY_MAH,
         (unsigned long)snapshot.system.uptime_seconds,
         snapshot.system.internal_sram.valid ? "true" : "false",
         (unsigned long long)snapshot.system.internal_sram.total_bytes,
@@ -1785,7 +1994,9 @@ static esp_err_t output_post_handler(httpd_req_t *request)
                                    "Invalid output value.");
     }
 
-    const esp_err_t error = web_server_set_output(value == '1');
+    bool output_changed = false;
+    const esp_err_t error = web_server_set_output_with_result(
+        value == '1', &output_changed);
     if (error != ESP_OK) {
         ESP_LOGE(TAG, "Could not change board output: %s",
                  esp_err_to_name(error));
@@ -1793,7 +2004,7 @@ static esp_err_t output_post_handler(httpd_req_t *request)
                                    "GPIO update failed.");
     }
 
-    return status_get_handler(request);
+    return status_send_response(request, output_changed);
 }
 
 static esp_err_t status_tracked_handler(httpd_req_t *request)
@@ -1820,11 +2031,30 @@ static esp_err_t auth_login_tracked_handler(httpd_req_t *request)
     return web_auth_login_handler(request);
 }
 
+static void remove_tracked_client_session(uint32_t session_id)
+{
+    if (session_id == 0U) return;
+    portENTER_CRITICAL(&s_clients_lock);
+    for (size_t index = 0U; index < WEB_SERVER_CLIENT_LIMIT; ++index) {
+        if (s_clients[index].authenticated &&
+            s_clients[index].session_id == session_id) {
+            memset(&s_clients[index], 0, sizeof(s_clients[index]));
+        }
+    }
+    portEXIT_CRITICAL(&s_clients_lock);
+}
+
 static esp_err_t auth_logout_tracked_handler(httpd_req_t *request)
 {
     track_http_client(request);
+    const uint32_t session_id = web_auth_peek_session_id(request);
     const esp_err_t result = web_auth_logout_handler(request);
-    track_http_client(request);
+    if (result == ESP_OK) {
+        /* Logout has invalidated the cookie's session. Remove the authenticated
+         * monitor row before recording this same browser as a guest again. */
+        remove_tracked_client_session(session_id);
+        track_http_client(request);
+    }
     return result;
 }
 
@@ -1840,6 +2070,158 @@ static esp_err_t auth_user_create_tracked_handler(httpd_req_t *request)
     return web_auth_user_create_handler(request);
 }
 
+static esp_err_t auth_user_delete_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    const esp_err_t result = web_auth_user_delete_handler(request);
+    prune_revoked_client_sessions();
+    return result;
+}
+
+static esp_err_t auth_user_password_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    const esp_err_t result = web_auth_user_password_handler(request);
+    prune_revoked_client_sessions();
+    return result;
+}
+
+static esp_err_t auth_admin_credentials_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    const esp_err_t result = web_auth_admin_credentials_handler(request);
+    prune_revoked_client_sessions();
+    track_http_client(request);
+    return result;
+}
+
+static bool client_action_read_id(httpd_req_t *request, uint32_t *value)
+{
+    if (request == NULL || value == NULL || request->content_len < 1 ||
+        request->content_len > 10) {
+        return false;
+    }
+
+    char body[11] = {0};
+    size_t received_total = 0U;
+    const size_t expected = (size_t)request->content_len;
+    while (received_total < expected) {
+        const int received = httpd_req_recv(
+            request, body + received_total, (size_t)(expected - received_total));
+        if (received <= 0) return false;
+        received_total += (size_t)received;
+    }
+    body[received_total] = '\0';
+    for (size_t index = 0U; index < received_total; ++index) {
+        if (body[index] < '0' || body[index] > '9') return false;
+    }
+
+    char *end = NULL;
+    const unsigned long parsed = strtoul(body, &end, 10);
+    if (end == body || end == NULL || *end != '\0' || parsed == 0UL ||
+        parsed > UINT32_MAX) {
+        return false;
+    }
+    *value = (uint32_t)parsed;
+    return true;
+}
+
+static esp_err_t visitor_nudge_status_get_handler(httpd_req_t *request)
+{
+    bool rate_limited = false;
+    const uint32_t visitor_id = track_http_client_ex(
+        request, true, &rate_limited);
+    if (rate_limited) {
+        httpd_resp_set_status(request, "429 Too Many Requests");
+        httpd_resp_set_hdr(request, "Retry-After", "3");
+        httpd_resp_set_type(request, "application/json");
+        httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+        return httpd_resp_sendstr(
+            request, "{\"visitor\":true,\"rate_limited\":true}");
+    }
+
+    const uint32_t sequence = get_visitor_nudge_sequence(visitor_id);
+    char response[112];
+    (void)snprintf(response, sizeof(response),
+                   "{\"visitor\":%s,\"visitor_id\":%lu,\"sequence\":%lu}",
+                   visitor_id != 0U ? "true" : "false",
+                   (unsigned long)visitor_id, (unsigned long)sequence);
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+    return httpd_resp_sendstr(request, response);
+}
+
+static esp_err_t clients_nudge_post_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+    if (!web_auth_origin_is_same_site(request)) {
+        return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN,
+                                   "Same-origin HTTP request required.");
+    }
+
+    uint32_t visitor_id = 0U;
+    if (!client_action_read_id(request, &visitor_id)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "A valid visitor ID is required.");
+    }
+
+    const esp_err_t result = web_server_nudge_visitor(visitor_id);
+    if (result == ESP_ERR_NOT_FOUND) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND,
+                                   "The visitor is no longer active.");
+    }
+    if (result != ESP_OK) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "The visitor could not be notified.");
+    }
+
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(request, "{\"ok\":true}");
+}
+
+static esp_err_t clients_revoke_post_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+    if (!web_auth_origin_is_same_site(request)) {
+        return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN,
+                                   "Same-origin HTTP request required.");
+    }
+
+    uint32_t session_id = 0U;
+    if (!client_action_read_id(request, &session_id)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "A valid session ID is required.");
+    }
+
+    const uint32_t current_session_id = web_auth_peek_session_id(request);
+    if (session_id == current_session_id) {
+        httpd_resp_set_status(request, "409 Conflict");
+        httpd_resp_set_type(request, "application/json");
+        httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+        return httpd_resp_sendstr(
+            request,
+            "{\"ok\":false,\"error\":\"current_session_protected\"}");
+    }
+
+    const esp_err_t result = revoke_client_session_in_httpd(session_id);
+    if (result == ESP_ERR_NOT_FOUND) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND,
+                                   "The selected session is no longer active.");
+    }
+    if (result != ESP_OK) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "The selected session could not be revoked.");
+    }
+
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(request, "{\"ok\":true}");
+}
+
 static esp_err_t clients_get_handler(httpd_req_t *request)
 {
     track_http_client(request);
@@ -1847,7 +2229,7 @@ static esp_err_t clients_get_handler(httpd_req_t *request)
 
     typedef struct {
         web_server_client_t clients[WEB_SERVER_CLIENT_LIMIT];
-        char response[2400];
+        char response[3200];
     } web_server_clients_workspace_t;
 
     web_server_clients_workspace_t *workspace =
@@ -1877,7 +2259,8 @@ static esp_err_t clients_get_handler(httpd_req_t *request)
             response + used, response_size - used,
             "%s{%cip%c:%c%s%c,%cbrowser%c:%c%s%c,%cusername%c:%c%s%c,"
             "%cauthenticated%c:%s,%cadministrator%c:%s,"
-            "%cactive%c:%s,%crequests%c:%lu,%clast_seen_seconds%c:%lu}",
+            "%cactive%c:%s,%crequests%c:%lu,%clast_seen_seconds%c:%lu,"
+            "%csession_id%c:%lu,%cvisitor_id%c:%lu,%ccurrent_session%c:%s}",
             i == 0U ? "" : ",",
             quote, quote, quote, client->ip_address, quote,
             quote, quote, quote, client->browser, quote,
@@ -1886,7 +2269,13 @@ static esp_err_t clients_get_handler(httpd_req_t *request)
             quote, quote, client->administrator ? "true" : "false",
             quote, quote, client->active ? "true" : "false",
             quote, quote, (unsigned long)client->request_count,
-            quote, quote, (unsigned long)client->last_seen_seconds);
+            quote, quote, (unsigned long)client->last_seen_seconds,
+            quote, quote, (unsigned long)client->session_id,
+            quote, quote, (unsigned long)client->visitor_id,
+            quote, quote,
+                (client->session_id != 0U &&
+                 client->session_id == web_auth_peek_session_id(request))
+                    ? "true" : "false");
         if (written < 0 || (size_t)written >= response_size - used) break;
         used += (size_t)written;
     }
@@ -1914,7 +2303,7 @@ static esp_err_t http_server_start(void)
     config.server_port = SIBOS_CFG_WEB_SERVER_PORT;
     config.stack_size = SIBOS_CFG_WEB_SERVER_HTTPD_STACK_SIZE;
     config.task_priority = 2U;
-    config.max_uri_handlers = 19;
+    config.max_uri_handlers = 25;
     config.lru_purge_enable = true;
     /* Keep HTTP request handling on Core 0 and below LVGL's swdraw priority. */
     config.core_id = 0;
@@ -1997,6 +2386,24 @@ static esp_err_t http_server_start(void)
         .handler = auth_user_create_tracked_handler,
         .user_ctx = NULL,
     };
+    static const httpd_uri_t auth_user_delete_uri = {
+        .uri = "/api/auth/users/delete",
+        .method = HTTP_POST,
+        .handler = auth_user_delete_tracked_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t auth_user_password_uri = {
+        .uri = "/api/auth/users/password",
+        .method = HTTP_POST,
+        .handler = auth_user_password_tracked_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t auth_admin_credentials_uri = {
+        .uri = "/api/auth/admin/credentials",
+        .method = HTTP_POST,
+        .handler = auth_admin_credentials_tracked_handler,
+        .user_ctx = NULL,
+    };
     static const httpd_uri_t status_uri = {
         .uri = "/api/status",
         .method = HTTP_GET,
@@ -2051,6 +2458,24 @@ static esp_err_t http_server_start(void)
         .handler = clients_get_handler,
         .user_ctx = NULL,
     };
+    static const httpd_uri_t visitor_nudge_status_uri = {
+        .uri = "/api/visitor/nudge-status",
+        .method = HTTP_GET,
+        .handler = visitor_nudge_status_get_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t clients_nudge_uri = {
+        .uri = "/api/clients/nudge",
+        .method = HTTP_POST,
+        .handler = clients_nudge_post_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t clients_revoke_uri = {
+        .uri = "/api/clients/revoke",
+        .method = HTTP_POST,
+        .handler = clients_revoke_post_handler,
+        .user_ctx = NULL,
+    };
 
     error = httpd_register_uri_handler(server, &index_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &stylesheet_uri);
@@ -2062,6 +2487,9 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_logout_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_users_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_user_create_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_user_delete_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_user_password_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_admin_credentials_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &status_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_uri);
@@ -2071,6 +2499,9 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &nvs_value_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &output_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &clients_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &visitor_nudge_status_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &clients_nudge_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &clients_revoke_uri);
 
     if (error != ESP_OK) {
         (void)httpd_stop(server);

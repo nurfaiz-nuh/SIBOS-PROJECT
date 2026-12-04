@@ -6,9 +6,15 @@
     filesPending: false, files: null, filesPath: "/", filesSource: "sd",
     filesNamespace: "", filePreviewPending: false,
     clientsPending: false, accountsPending: false, accountCreatePending: false,
+    visitorNudgePending: false, visitorNudgeId: 0, visitorNudgeSequence: 0,
+    visitorNudgeSoundPending: false, visitorNudgeTimer: null,
+    clientAction: null, clientActionPending: false,
+    adminCredentialsPending: false, memberPasswordPending: false,
+    memberPasswordUsername: "", accountDeletePendingUsername: "",
     activePage: "home", toastTimer: null, language: "en", statusPending: false,
-    auth: { configured: false, authenticated: false, username: "", role: "user", setupMode: false, busy: false },
+    auth: { configured: false, authenticated: false, username: "", role: "user", setupMode: false, busy: false, adminExitGuardAttached: false },
     lastHistorySequence: null,
+    outputAudioContext: null,
     history: {
       "pzem017.voltage_v": [],
       "pzem004t.active_power_w": [],
@@ -31,46 +37,46 @@
   const languagePairs = Object.freeze({
     "DEVICE ACCESS":"AKSES PERANGKAT",
     "Sign in to your device":"Masuk ke perangkat",
-    "Use your administrator account to access telemetry and board controls.":"Gunakan akun administrator untuk mengakses telemetri dan kontrol papan.",
+    "Use your administrator account to access telemetry and board controls.":"Gunakan akun administrator untuk mengakses telemetri dan kontrol board.",
     "Username":"Nama pengguna","Password":"Kata sandi","Confirm password":"Konfirmasi kata sandi",
     "Sign in":"Masuk","Local account login · HTTP traffic is not encrypted":"Login lokal · lalu lintas HTTP tidak dienkripsi",
-    "BOARD CONTROLLER":"PENGENDALI PAPAN","WORKSPACE":"RUANG KERJA",
+    "BOARD CONTROLLER":"BOARD KENDALI","WORKSPACE":"RUANG KERJA",
     "Home":"Beranda","Charging":"Pengisian","Main Battery":"Baterai Utama",
-    "Discharging":"Pengosongan","MCU Battery":"Baterai MCU","File Lists":"Daftar Berkas",
+    "Discharging":"Pengosongan","MCU Battery":"Baterai MCU","File Lists":"Daftar File",
     "Users":"Pengguna","English":"Bahasa Inggris","Waiting for device":"Menunggu perangkat",
-    "Trying to reach the board":"Mencoba menghubungi papan","Settings":"Pengaturan",
+    "Trying to reach the board":"Mencoba menghubungi board","Settings":"Pengaturan",
     "LOCAL DEVICE INTERFACE":"ANTARMUKA PERANGKAT LOKAL",
-    "Device overview":"Ikhtisar perangkat","Charging input":"Masukan pengisian",
-    "Main battery":"Baterai utama","Power output":"Daya keluaran",
+    "Device overview":"Ringkasan perangkat","Charging input":"Masukan pengisian",
+    "Main battery":"Baterai utama","Power output":"Daya output",
     "Controller supply":"Catu daya pengendali","Storage browser":"Penjelajah penyimpanan",
-    "Access sessions":"Sesi akses","Device settings":"Pengaturan perangkat",
+    "Access sessions":"Akses sesi-sesi","Device settings":"Pengaturan perangkat",
     "HOME":"BERANDA","CHARGING":"PENGISIAN","MAIN BATTERY":"BATERAI UTAMA",
     "DISCHARGING":"PENGOSONGAN","MCU BATTERY":"BATERAI MCU",
     "FILE LISTS":"DAFTAR BERKAS","USERS":"PENGGUNA","SETTINGS":"PENGATURAN",
     "OFFLINE":"OFFLINE","LOCAL TIME":"WAKTU LOKAL",
     "OVERVIEW / DASHBOARD":"IKHTISAR / DASBOR","Your device at a glance":"Ringkasan perangkat Anda",
-    "Monitor your board, connectivity and output from one place.":"Pantau papan, konektivitas, dan keluarannya dari satu tempat.",
+    "Monitor your board, connectivity and output from one place.":"Pantau board Anda, konektivitas, dan keluarannya dari satu tempat.",
     "ESP32-S3 CONTROL CENTER":"PUSAT KONTROL ESP32-S3",
     "Powering your":"Menggerakkan","energy insights.":"wawasan energi Anda.",
-    "One place for device health, electrical data and board controls.":"Satu tempat untuk kesehatan perangkat, data listrik, dan kontrol papan.",
+    "One place for device health, electrical data and board controls.":"Satu tempat untuk kesehatan perangkat, data listrik, dan kontrol board.",
     "LIVE DEVICE":"PERANGKAT LANGSUNG","LOCAL CONTROLLER":"PENGENDALI LOKAL",
     "LIVE CONNECTION":"KONEKSI LANGSUNG","Device status":"Status perangkat","AUTO REFRESH":"PERBARUI OTOMATIS",
     "WI-FI STATION":"STASIUN WI-FI","Not connected":"Tidak terhubung",
     "IP address unavailable":"Alamat IP tidak tersedia","NETWORK LINK":"KONEKSI JARINGAN",
     "Waiting for connection":"Menunggu koneksi","HTTP SERVER":"SERVER HTTP",
     "WAITING":"MENUNGGU","Waiting for Wi-Fi address":"Menunggu alamat Wi-Fi",
-    "LISTENING PORT":"PORT DENGAR","BOARD OUTPUT":"KELUARAN PAPAN","UNKNOWN":"TIDAK DIKETAHUI",
-    "OUTPUT MODE":"MODE KELUARAN","ACTIVE HIGH":"AKTIF TINGGI",
-    "HARDWARE CONTROL":"KONTROL PERANGKAT KERAS","Opto + LED output":"Keluaran Opto + LED",
-    "DEVICE LINK":"KONEKSI PERANGKAT","Output unavailable":"Keluaran tidak tersedia",
-    "Connect to the ESP32-S3 web server to send an output command.":"Hubungkan ke server web ESP32-S3 untuk mengirim perintah keluaran.",
+    "LISTENING PORT":"MENDENGAR PORT","BOARD OUTPUT":"OUTPUT BOARD","UNKNOWN":"TIDAK DIKETAHUI",
+    "OUTPUT MODE":"MODE OUTPUT","ACTIVE HIGH":"AKTIF HIGH",
+    "HARDWARE CONTROL":"KONTROL PERANGKAT KERAS","Contactor + LED output":"Output Kontaktor + LED",
+    "DEVICE LINK":"KONEKSI PERANGKAT","Output unavailable":"Output tidak tersedia",
+    "Connect to the ESP32-S3 web server to send an output command.":"Hubungkan ke server web ESP32-S3 untuk mengirim perintah output.",
     "TURN ON":"NYALAKAN","TURN OFF":"MATIKAN","Waiting for device API.":"Menunggu API perangkat.",
-    "GPIO output resets to":"Keluaran GPIO akan kembali","after the board reboots.":"setelah papan dimulai ulang.",
+    "GPIO output resets to":"Output GPIO akan kembali","after the board reboots.":"setelah board dimulai ulang.",
     "SYSTEM HEALTH":"KESEHATAN SISTEM","Connected components":"Komponen terhubung",
     "Details":"Detail","Wi-Fi STA":"Wi-Fi STA","Network connectivity":"Konektivitas jaringan",
     "HTTP server":"Server HTTP","Browser interface":"Antarmuka peramban",
     "Clock ·":"Jam ·","Time unavailable":"Waktu tidak tersedia",
-    "Controller rail monitor":"Monitor jalur daya pengendali","AC output monitor":"Monitor keluaran AC",
+    "Controller rail monitor":"Monitor jalur daya pengendali","AC output monitor":"Monitor output AC",
     "DC battery monitor":"Monitor baterai DC","Internal silicon temperature":"Suhu internal chip",
     "Configuration partition":"Partisi konfigurasi","SPI3 · FAT filesystem":"SPI3 · sistem berkas FAT",
     "Reserved 8 MiB partition":"Partisi 8 MiB yang dicadangkan",
@@ -78,7 +84,7 @@
     "WAITING FOR SNAPSHOT":"MENUNGGU SNAPSHOT","MAIN BATTERY VOLTAGE":"TEGANGAN BATERAI UTAMA",
     "PZEM-017 live snapshot":"Snapshot langsung PZEM-017","CHARGING POWER":"DAYA PENGISIAN",
     "No charging-input source configured":"Sumber masukan pengisian belum dikonfigurasi",
-    "OUTPUT POWER":"DAYA KELUARAN","PZEM-004T live snapshot":"Snapshot langsung PZEM-004T",
+    "OUTPUT POWER":"DAYA OUTPUT","PZEM-004T live snapshot":"Snapshot langsung PZEM-004T",
     "MCU BATTERY":"BATERAI MCU","INA226 bus voltage":"Tegangan bus INA226",
     "RTC TEMPERATURE":"SUHU RTC","DS3231 sensor":"Sensor DS3231","MCU DIE TEMPERATURE":"SUHU CHIP MCU",
     "ESP32-S3 internal sensor":"Sensor internal ESP32-S3","DS18B20 TEMPERATURE":"SUHU DS18B20",
@@ -107,26 +113,26 @@
     "No dedicated charging-input sensor is configured in the current firmware snapshot. The PZEM-017 battery meter is shown on Main Battery and is not assumed to be a separate charger measurement.":"Sensor khusus masukan pengisian belum dikonfigurasi pada firmware saat ini. Pengukur baterai PZEM-017 ditampilkan pada halaman Baterai Utama dan tidak dianggap sebagai pengukuran pengisi daya terpisah.",
     "CHARGING INPUT":"MASUKAN PENGISIAN","ENERGY STORAGE / BATTERY 01":"PENYIMPANAN ENERGI / BATERAI 01",
     "Voltage, current, power and stored energy.":"Tegangan, arus, daya, dan energi tersimpan.",
-    "WAITING FOR SENSOR":"MENUNGGU SENSOR","CAPACITY MODEL REQUIRED":"MODEL KAPASITAS DIPERLUKAN",
-    "MAIN ENERGY STORAGE":"PENYIMPANAN ENERGI UTAMA","Waiting for PZEM-017":"Menunggu PZEM-017",
-    "Live PZEM-017 readings are shown below. State of charge still requires a configured battery-capacity model.":"Pembacaan PZEM-017 ditampilkan di bawah. Persentase kapasitas baterai masih memerlukan model kapasitas yang dikonfigurasi.",
-    "BATTERY VOLTAGE":"TEGANGAN BATERAI","CAPACITY":"KAPASITAS","NOT CONFIGURED":"BELUM DIKONFIGURASI",
+    "WAITING FOR SENSOR":"MENUNGGU SENSOR","SOC NOT INITIALIZED":"SOC BELUM DIINISIALISASI",
+    "MAIN ENERGY STORAGE":"PENYIMPANAN ENERGI UTAMA","Waiting for PZEM-017":"Menunggu PZEM-017","80 Ah CAPACITY · SOC INITIALIZATION REQUIRED":"KAPASITAS 80 Ah · PERLU INISIALISASI SOC","CHEMISTRY":"KIMIA BATERAI","24V LiFePO4":"LiFePO4 24V",
+    "Rated capacity is configured as 80 Ah (80,000 mAh). State of charge remains unavailable until a trusted initial SOC or validated pack-specific OCV/SOC curve is supplied.":"Kapasitas terukur dikonfigurasi sebesar 80 Ah (80.000 mAh). Persentase kapasitas baterai belum tersedia sampai SOC awal yang tepercaya atau kurva OCV/SOC khusus baterai yang tervalidasi disediakan.",
+    "BATTERY VOLTAGE":"TEGANGAN BATERAI","CAPACITY":"KAPASITAS",
     "ALARM":"ALARM","Battery voltage":"Tegangan baterai","Battery current":"Arus baterai",
     "Battery power":"Daya baterai","Stored energy":"Energi tersimpan","RECENT SAMPLES":"SAMPEL TERBARU",
     "Battery voltage history":"Riwayat tegangan baterai",
     "PZEM-017 voltage (V) · collected in this browser session":"Tegangan PZEM-017 (V) · dikumpulkan selama sesi peramban ini",
     "COLLECTING":"MENGUMPULKAN","Collecting battery voltage samples":"Mengumpulkan sampel tegangan baterai",
-    "Samples are kept in browser memory while this page is open. Capacity and state-of-charge calculation are not configured.":"Sampel disimpan di memori peramban selama halaman ini terbuka. Perhitungan kapasitas dan persentase baterai belum dikonfigurasi.",
+    "Samples are kept in browser memory while this page is open. Rated capacity is 80 Ah; SOC initialization is required before a percentage can be calculated.":"Sampel disimpan di memori peramban selama halaman ini terbuka. Kapasitas terukur adalah 80 Ah; inisialisasi SOC diperlukan sebelum persentase dapat dihitung.",
     "MAIN BATTERY · PZEM-017":"BATERAI UTAMA · PZEM-017",
     "ENERGY FLOW / OUTPUT":"ALIRAN ENERGI / KELUAR",
-    "Output electrical characteristics and connected load.":"Karakteristik keluaran listrik dan beban terhubung.",
-    "Output voltage":"Tegangan keluaran","Load current":"Arus beban","Active power":"Daya aktif",
+    "Output electrical characteristics and connected load.":"Karakteristik output listrik dan beban terhubung.",
+    "Output voltage":"Tegangan output","Load current":"Arus beban","Active power":"Daya aktif",
     "FREQUENCY":"FREKUENSI","Line frequency":"Frekuensi jaringan","POWER FACTOR":"FAKTOR DAYA",
     "Load power factor":"Faktor daya beban","Delivered energy":"Energi tersalurkan",
     "Meter alarm:":"Alarm meter:","Waiting for PZEM-004T":"Menunggu PZEM-004T",
-    "Power delivered (W)":"Daya yang disalurkan (W)","Collecting output power samples":"Mengumpulkan sampel daya keluaran",
+    "Power delivered (W)":"Daya yang disalurkan (W)","Collecting output power samples":"Mengumpulkan sampel daya output",
     "Recent PZEM-004T samples are kept in browser memory while this page is open.":"Sampel terbaru PZEM-004T disimpan di memori peramban selama halaman ini terbuka.",
-    "OUTPUT LOAD · PZEM-004T":"BEBAN KELUARAN · PZEM-004T",
+    "OUTPUT LOAD · PZEM-004T":"BEBAN OUTPUT · PZEM-004T",
     "CONTROLLER / AUXILIARY POWER":"DAYA PENGENDALI / TAMBAHAN",
     "Monitor the controller supply and auxiliary battery.":"Pantau catu daya pengendali dan baterai tambahan.",
     "ESP32-S3 POWER RAIL":"JALUR DAYA ESP32-S3","Live supply measurements":"Pengukuran catu daya langsung",
@@ -139,12 +145,12 @@
     "Recent valid samples are kept in browser memory while this page is open.":"Sampel valid terbaru disimpan di memori peramban selama halaman ini terbuka.",
     "MCU BATTERY · INA226":"BATERAI MCU · INA226",
     "STORAGE / BROWSER":"PENYIMPANAN / PERAMBAN",
-    "Browse files and directories available on the board.":"Jelajahi berkas dan direktori yang tersedia pada papan.",
+    "Browse files and directories available on the board.":"Jelajahi berkas dan direktori yang tersedia pada board.",
     "CHECKING STORAGE":"MEMERIKSA PENYIMPANAN","DEVICE STORAGE":"PENYIMPANAN PERANGKAT",
     "Checking storage":"Memeriksa penyimpanan",
     "Browse the SD card and inspect NVS Flash through administrator-only read access.":"Jelajahi kartu SD dan periksa NVS Flash dengan akses baca khusus administrator.",
     "SD CARD":"KARTU SD","SD Card":"Kartu SD","NVS FLASH":"NVS FLASH","ADMIN":"ADMIN",
-    "↑ Up":"↑ Naik","Refresh ↻":"Segarkan ↻","NAME":"NAMA","TYPE":"JENIS","SIZE":"UKURAN",
+    "Go to parent directory":"Buka direktori induk","Refresh ↻":"Segarkan ↻","NAME":"NAMA","TYPE":"JENIS","SIZE":"UKURAN",
     "Waiting for storage data":"Menunggu data penyimpanan",
     "Choose SD Card or NVS Flash to browse device storage.":"Pilih Kartu SD atau NVS Flash untuk menjelajahi penyimpanan perangkat.",
     "FILE PREVIEW":"PRATINJAU BERKAS","File details":"Detail berkas",
@@ -160,7 +166,37 @@
     "CONFIRM PASSWORD":"KONFIRMASI KATA SANDI",
     "3–32 characters for username · 12–128 for password":"Nama pengguna 3–32 karakter · kata sandi 12–128 karakter",
     "CREATE USER":"BUAT PENGGUNA","Loading accounts…":"Memuat akun…",
+    "ADMINISTRATOR CREDENTIALS":"KREDENSIAL ADMINISTRATOR",
+    "Rename administrator or change its password":"Ganti nama administrator atau kata sandinya",
+    "Leave both password fields blank to keep the current password.":"Kosongkan kedua kolom kata sandi untuk mempertahankan kata sandi saat ini.",
+    "ADMIN USERNAME":"NAMA PENGGUNA ADMIN","NEW PASSWORD (OPTIONAL)":"KATA SANDI BARU (OPSIONAL)",
+    "CONFIRM NEW PASSWORD":"KONFIRMASI KATA SANDI BARU",
+    "UPDATE ADMIN ACCOUNT":"PERBARUI AKUN ADMIN","CHANGE PASSWORD":"UBAH KATA SANDI",
+    "DELETE USER":"HAPUS PENGGUNA","UPDATING…":"MEMPERBARUI…",
+    "Username: 3–32 characters · Password: 12–128 characters":"Nama pengguna: 3–32 karakter · Kata sandi: 12–128 karakter",
+    "12–128 CHARACTERS · SESSIONS REVOKED":"12–128 KARAKTER · SESI DICABUT",
+    "Change member password":"Ubah kata sandi anggota",
+    "Update the password for":"Perbarui kata sandi untuk",
+    "All active sessions for this account will be revoked.":"Semua sesi aktif akun ini akan dicabut.",
+    "UPDATE PASSWORD":"PERBARUI KATA SANDI","CANCEL":"BATAL",
+    "Close password dialog":"Tutup dialog kata sandi",
     "HTTP CLIENT MONITOR":"MONITOR KLIEN HTTP","Recently observed clients":"Klien yang baru terdeteksi",
+    "Nudge visitor":"Kirim pengingat ke pengunjung","Revoke client session":"Cabut sesi klien",
+    "Send a short sound cue to the selected visitor's login page.":"Kirim isyarat suara singkat ke halaman login pengunjung yang dipilih.",
+    "Revoke access for this browser session? The client will need to sign in again.":"Cabut akses sesi peramban ini? Klien harus masuk kembali.",
+    "VISITOR LOGIN PAGE ONLY":"KHUSUS HALAMAN LOGIN PENGUNJUNG",
+    "SESSION ACCESS":"AKSES SESI","NOTIFY":"BERI NOTIFIKASI","REVOKE SESSION":"CABUT SESI",
+    "REVOKE":"CABUT","CHANGE":"UBAH","DELETE":"HAPUS",
+    "VISITOR NOTIFIED":"PENGUNJUNG DIBERI NOTIFIKASI","SESSION REVOKED":"SESI DICABUT",
+    "The visitor is no longer active. Refresh the client list.":"Pengunjung tidak lagi aktif. Segarkan daftar klien.",
+    "The selected browser session has been revoked.":"Sesi peramban yang dipilih telah dicabut.",
+    "The visitor's browser may need one user interaction before sound can play.":"Peramban pengunjung mungkin memerlukan satu interaksi pengguna sebelum suara dapat diputar.",
+    "Sending visitor notification…":"Mengirim notifikasi ke pengunjung…",
+    "Revoking browser session…":"Mencabut sesi peramban…",
+    "A sound cue was queued for the visitor's login page.":"Isyarat suara telah dimasukkan ke antrean halaman login pengunjung.",
+    "NOTIFICATION SENT":"NOTIFIKASI TERKIRIM","ACCESS REVOKED":"AKSES DICABUT",
+    "Visitor notified.":"Pengunjung telah diberi notifikasi.",
+    "Client session revoked.":"Sesi klien telah dicabut.",
     "CLIENTS":"KLIEN","Waiting for web requests…":"Menunggu permintaan web…",
     "Authenticated accounts are listed separately, even when they share an IP address and browser family. Unauthenticated visitors are grouped by IP and browser. Active means seen within 60 seconds; records expire after 10 minutes.":"Akun terautentikasi ditampilkan terpisah meskipun menggunakan alamat IP dan jenis peramban yang sama. Pengunjung tanpa autentikasi dikelompokkan berdasarkan IP dan peramban. Aktif berarti terlihat dalam 60 detik; catatan kedaluwarsa setelah 10 menit.",
     "ACCOUNT SECURITY":"KEAMANAN AKUN","Current session":"Sesi saat ini","Account":"Akun",
@@ -181,7 +217,7 @@
     "Unknown":"Tidak diketahui","Network name":"Nama jaringan","IPv4 address":"Alamat IPv4",
     "Manage Wi-Fi credentials from the device's existing display configuration panel.":"Kelola kredensial Wi-Fi dari panel konfigurasi layar perangkat.",
     "LOCAL WEB SERVICE":"LAYANAN WEB LOKAL","Server status":"Status server",
-    "Listen port":"Port dengar","Board output":"Keluaran papan","GPIO":"GPIO",
+    "Listen port":"Port dengar","Board output":"Output board","GPIO":"GPIO",
     "SECURITY":"KEAMANAN","Local network access":"Akses jaringan lokal",
     "Device APIs require an authenticated administrator session. This HTTP connection does not encrypt passwords, session cookies, sensor data or control requests.":"API perangkat memerlukan sesi administrator terautentikasi. Koneksi HTTP ini tidak mengenkripsi kata sandi, cookie sesi, data sensor, atau permintaan kontrol.",
     "Trusted LAN only":"Hanya LAN tepercaya",
@@ -190,20 +226,20 @@
     "Device unavailable":"Perangkat tidak tersedia","API not responding":"API tidak merespons",
     "Web server not reachable":"Server web tidak dapat dijangkau",
     "The ESP32-S3 API is not reachable. This browser can still preview the interface.":"API ESP32-S3 tidak dapat dijangkau. Peramban ini tetap dapat menampilkan pratinjau antarmuka.",
-    "Preview mode — connect to the board to control GPIO.":"Mode pratinjau — hubungkan ke papan untuk mengontrol GPIO.",
+    "Preview mode — connect to the board to control GPIO.":"Mode pratinjau — hubungkan ke board untuk mengontrol GPIO.",
     "DEVICE ONLINE":"PERANGKAT ONLINE","WI-FI CONNECTED":"WI-FI TERHUBUNG",
-    "BOARD / 01":"PAPAN / 01","SD Card":"Kartu SD","CHECKING":"MEMERIKSA",
+    "BOARD / 01":"BOARD / 01","SD Card":"Kartu SD","CHECKING":"MEMERIKSA",
     "DEVICE LINKED":"PERANGKAT TERHUBUNG","Device online":"Perangkat online",
     "Device connected":"Perangkat terhubung","HTTP interface active":"Antarmuka HTTP aktif",
     "Waiting for server":"Menunggu server","Station connected":"Stasiun terhubung",
     "HTTP interface listening":"Antarmuka HTTP mendengarkan",
     "DEVICE LINK ACTIVE":"KONEKSI PERANGKAT AKTIF","DEVICE LINK":"KONEKSI PERANGKAT",
-    "ON":"NYALA","OFF":"MATI","OUTPUT ON":"KELUARAN NYALA","OUTPUT OFF":"KELUARAN MATI",
-    "Output is active":"Keluaran aktif","Output is inactive":"Keluaran tidak aktif",
+    "ON":"NYALA","OFF":"MATI","OUTPUT ON":"OUTPUT NYALA","OUTPUT OFF":"OUTPUT MATI",
+    "Output is active":"Output aktif","Output is inactive":"Output tidak aktif",
     "Synced with the ESP32-S3.":"Tersinkron dengan ESP32-S3.",
-    "Output command failed. Check the connection.":"Perintah keluaran gagal. Periksa koneksi.",
+    "Output command failed. Check the connection.":"Perintah output gagal. Periksa koneksi.",
     "Sending command to GPIO…":"Mengirim perintah ke GPIO…",
-    "GPIO output switched ON.":"Keluaran GPIO dinyalakan.","GPIO output switched OFF.":"Keluaran GPIO dimatikan.",
+    "GPIO output switched ON.":"Output GPIO dinyalakan.","GPIO output switched OFF.":"Output GPIO dimatikan.",
     "LIVE SNAPSHOT":"SNAPSHOT LANGSUNG","COLLECTING":"MENGUMPULKAN",
     "No files or folders were found in this SD-card directory.":"Tidak ada berkas atau folder pada direktori kartu SD ini.",
     "This directory is empty":"Direktori ini kosong","SD card is mounted":"Kartu SD terpasang",
@@ -223,6 +259,24 @@
     "The passwords do not match.":"Kata sandi tidak cocok.",
     "CREATING…":"MEMBUAT…","User account created successfully.":"Akun pengguna berhasil dibuat.",
     "Could not create the account.":"Tidak dapat membuat akun.",
+    "That username is already in use.":"Nama pengguna tersebut sudah digunakan.",
+    "The maximum number of additional user accounts has been reached.":"Jumlah maksimum akun pengguna tambahan telah tercapai.",
+    "No changes to administrator credentials were requested.":"Tidak ada perubahan kredensial administrator yang diminta.",
+    "Administrator account updated successfully.":"Akun administrator berhasil diperbarui.",
+    "Could not update administrator credentials.":"Tidak dapat memperbarui kredensial administrator.",
+    "Delete user account":"Hapus akun pengguna",
+    "Delete user ":"Hapus pengguna ",
+    "? All active sessions for this account will be revoked.":"? Semua sesi aktif akun ini akan dicabut.",
+    "User account deleted.":"Akun pengguna dihapus.",
+    "Could not delete the user account.":"Tidak dapat menghapus akun pengguna.",
+    "User password updated. All active sessions were revoked.":"Kata sandi pengguna diperbarui. Semua sesi aktif telah dicabut.",
+    "Could not update the user password.":"Tidak dapat memperbarui kata sandi pengguna.",
+    "The account no longer exists. Refresh the account list.":"Akun tersebut sudah tidak ada. Muat ulang daftar akun.",
+    "The built-in administrator account cannot be deleted.":"Akun administrator bawaan tidak dapat dihapus.",
+    "The username is invalid.":"Nama pengguna tidak valid.",
+    "The user account was not found.":"Akun pengguna tidak ditemukan.",
+    "Use the administrator credentials form to change the administrator password.":"Gunakan formulir kredensial administrator untuk mengubah kata sandi administrator.",
+    "Sign in as administrator to change user passwords.":"Masuk sebagai administrator untuk mengubah kata sandi pengguna.",
     "Could not authenticate.":"Autentikasi gagal.",
     "Could not reach the authentication service. Check the HTTP connection and reload.":"Tidak dapat menghubungi layanan autentikasi. Periksa koneksi HTTP lalu muat ulang.",
     "Create administrator account":"Buat akun administrator","FIRST-TIME SETUP":"PENGATURAN AWAL",
@@ -235,17 +289,16 @@
     "You have signed out.":"Anda telah keluar.",
     "Your session expired. Sign in again to continue.":"Sesi Anda telah berakhir. Masuk kembali untuk melanjutkan.",
     "Username or password is incorrect.":"Nama pengguna atau kata sandi salah.",
-    "Too many failed attempts. Wait 30 seconds and try again.":"Terlalu banyak percobaan gagal. Tunggu 30 detik lalu coba lagi.",
     "An administrator account already exists. Reload and sign in.":"Akun administrator sudah ada. Muat ulang lalu masuk.",
-    "Could not update the board output.":"Tidak dapat memperbarui keluaran papan.",
+    "Could not update the board output.":"Tidak dapat memperbarui output board.",
     "Awaiting system snapshot":"Menunggu snapshot sistem",
     "Filesystem capacity is temporarily unavailable":"Kapasitas sistem berkas sementara tidak tersedia",
     "Insert and mount a card to read capacity":"Masukkan dan pasang kartu untuk membaca kapasitas",
     "SD-card support is disabled in this build":"Dukungan kartu SD dinonaktifkan pada build ini",
     "Partition not found":"Partisi tidak ditemukan","Not mounted":"Belum dipasang",
     "Mounted":"Terpasang","Disabled":"Dinonaktifkan","Unavailable":"Tidak tersedia",
-    "HIGH VOLTAGE":"TEGANGAN TINGGI","LOW VOLTAGE":"TEGANGAN RENDAH",
-    "CLEAR":"NORMAL","HIGH + LOW":"TINGGI + RENDAH",
+    "HIGH VOLTAGE":"TEGANGAN HIGH","LOW VOLTAGE":"TEGANGAN LOW",
+    "CLEAR":"NORMAL","HIGH + LOW":"HIGH + LOW",
     "Close navigation":"Tutup navigasi","Open navigation":"Buka navigasi",
     "Sign out":"Keluar","Switch to light theme":"Ganti ke tema terang",
     "Switch to dark theme":"Ganti ke tema gelap","Switch theme":"Ganti tema",
@@ -256,7 +309,7 @@
     "Increase the overall size of the dashboard. This preference is saved in this browser.":"Perbesar tampilan dasbor secara keseluruhan. Pengaturan ini disimpan di peramban ini.",
     "Standard":"Standar","Large":"Besar","Extra large":"Sangat besar",
     "DISCONNECTED":"TERPUTUS","CONNECTED":"TERHUBUNG",
-    "Output starts":"Keluaran dimulai","after reboot":"setelah mulai ulang",
+    "Output starts":"Output dimulai","after reboot":"setelah mulai ulang",
     "Hardware switch:":"Sakelar perangkat keras:","Last control:":"Kontrol terakhir:",
     "BOOT":"SAAT MULAI","HARDWARE":"SAKELAR","WEB":"WEB",
     "ON (BOOT LOCKOUT)":"NYALA (PENGUNCIAN AWAL)","NOT READY":"BELUM SIAP"
@@ -343,7 +396,7 @@
     const languageToggle = $("#topbar-language-toggle");
     if (languageToggle) {
       const nextLanguage = state.language === "id" ? "English" : "Bahasa Indonesia";
-      $("#topbar-language-label").textContent = state.language === "id" ? "EN" : "ID";
+      $("#topbar-language-label").textContent = state.language === "id" ? "ID" : "EN";
       const switchLabel = translateValue("Switch to " + nextLanguage);
       languageToggle.setAttribute("aria-label", switchLabel);
       languageToggle.setAttribute("title", switchLabel);
@@ -1026,6 +1079,20 @@
     rows.append(row);
   }
 
+  function navigateToParentDirectory() {
+    if (state.filesSource === "nvs") {
+      if (!state.filesNamespace) return;
+      state.filesNamespace = "";
+      closeStorageDialog();
+    } else {
+      const parts = state.filesPath.split("/").filter(Boolean);
+      if (!parts.length) return;
+      parts.pop();
+      state.filesPath = parts.length ? "/" + parts.join("/") : "/";
+    }
+    refreshFiles();
+  }
+
   function showStorageDialog(title, meta, content) {
     setLanguageText($("#storage-dialog-title"), title || "File preview", Boolean(title));
     $("#storage-dialog-meta").dataset.noTranslate = "true";
@@ -1088,9 +1155,15 @@
 
     state.filesPath = typeof data.path === "string" && data.path.startsWith("/") ? data.path : "/";
     $("#file-path-label").textContent = state.filesPath;
-    $("#file-up").disabled = state.filesPath === "/";
     const rows = $("#file-rows");
     rows.replaceChildren();
+    const hasParent = state.filesPath !== "/";
+    if (hasParent) {
+      createStorageRow(
+        rows, "..", "Folder", "—", "file-row-folder",
+        navigateToParentDirectory, "Go to parent directory"
+      );
+    }
     data.items.forEach((entry) => {
       const isDirectory = entry.type === "directory";
       const relativePath = state.filesPath === "/"
@@ -1111,8 +1184,8 @@
 
     const count = Number(data.count) || data.items.length;
     $("#file-count").textContent = String(count) + (data.truncated ? "+" : "") + " ITEMS";
-    $("#file-empty").hidden = data.items.length > 0;
-    rows.hidden = data.items.length === 0;
+    $("#file-empty").hidden = data.items.length > 0 || hasParent;
+    rows.hidden = rows.childElementCount === 0;
     $("#file-empty-title").textContent = "This directory is empty";
     $("#file-empty-description").textContent = "No files or folders were found in this SD-card directory.";
     $("#storage-summary-title").textContent = "SD card is mounted";
@@ -1146,9 +1219,15 @@
     }
     state.filesNamespace = nextNamespace;
     $("#file-path-label").textContent = isNamespaceList ? "/" : "/" + state.filesNamespace;
-    $("#file-up").disabled = isNamespaceList;
     const rows = $("#file-rows");
     rows.replaceChildren();
+    const hasParent = !isNamespaceList;
+    if (hasParent) {
+      createStorageRow(
+        rows, "..", "Namespace", "—", "file-row-folder",
+        navigateToParentDirectory, "Go to parent directory"
+      );
+    }
 
     data.items.forEach((entry) => {
       if (isNamespaceList) {
@@ -1174,8 +1253,8 @@
     const count = Number(data.count) || data.items.length;
     $("#file-count").textContent = String(count) + (data.truncated ? "+" : "") +
       (isNamespaceList ? " NAMESPACES" : " KEYS");
-    $("#file-empty").hidden = data.items.length > 0;
-    rows.hidden = data.items.length === 0;
+    $("#file-empty").hidden = data.items.length > 0 || hasParent;
+    rows.hidden = rows.childElementCount === 0;
     $("#file-empty-title").textContent = isNamespaceList
       ? "No NVS namespaces found" : "This namespace is empty";
     $("#file-empty-description").textContent = isNamespaceList
@@ -1303,9 +1382,164 @@
         (age < 60 ? age + "s ago" : Math.floor(age / 60) + "m ago") +
         " · " + (Number(client.requests) || 0) + " requests";
       details.append(stateTag, activity);
-      row.append(identity, details);
+
+      const visitorId = Number(client.visitor_id) || 0;
+      const sessionId = Number(client.session_id) || 0;
+      const actions = document.createElement("div");
+      actions.className = "client-actions";
+      if ((!client.authenticated && client.active === true && visitorId > 0) ||
+          (client.authenticated && sessionId > 0 && client.current_session !== true)) {
+        const action = document.createElement("button");
+        action.type = "button";
+        action.className = "client-action-button";
+        if (client.authenticated) {
+          action.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v9"/><path d="M6.3 5.8a8 8 0 1 0 11.4 0"/></svg>' +
+            '<span>' + translateValue("REVOKE") + '</span>';
+          action.setAttribute("aria-label", translateValue("Revoke client session"));
+          action.addEventListener("click", () => openClientAction("revoke", sessionId, client));
+        } else {
+          action.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/><path d="M12 3V1"/></svg>' +
+            '<span>' + translateValue("NOTIFY") + '</span>';
+          action.setAttribute("aria-label", translateValue("Nudge visitor"));
+          action.addEventListener("click", () => openClientAction("nudge", visitorId, client));
+        }
+        actions.append(action);
+      }
+      row.append(identity, actions, details);
       list.append(row);
     });
+  }
+
+  function openClientAction(type, identifier, client) {
+    if (!identifier || state.clientActionPending) return;
+    state.clientAction = { type, identifier };
+    const nudge = type === "nudge";
+    setLanguageText($("#client-action-title"), nudge ? "Nudge visitor" : "Revoke client session");
+    const targetName = client && client.authenticated
+      ? (client.username || "User")
+      : "Visitor";
+    $("#client-action-target").textContent = targetName + " · " +
+      String(client && client.ip || "Unknown IP") + " · " +
+      String(client && client.browser || "Unknown browser");
+    setLanguageText($("#client-action-message"), nudge
+      ? "Send a short sound cue to the selected visitor's login page."
+      : "Revoke access for this browser session? The client will need to sign in again.");
+    setLanguageText($("#client-action-footnote"), nudge ? "VISITOR LOGIN PAGE ONLY" : "SESSION ACCESS");
+    setLanguageText($("#client-action-submit"), nudge ? "NOTIFY" : "REVOKE SESSION");
+    $("#client-action-submit").hidden = false;
+    $("#client-action-submit").disabled = false;
+    setLanguageText($("#client-action-cancel"), "CANCEL");
+    $("#client-action-dialog").hidden = false;
+  }
+
+  function closeClientActionDialog() {
+    if (state.clientActionPending) return;
+    $("#client-action-dialog").hidden = true;
+    state.clientAction = null;
+  }
+
+  async function submitClientAction() {
+    if (!state.clientAction || state.clientActionPending) return;
+    const action = state.clientAction;
+    const nudge = action.type === "nudge";
+    state.clientActionPending = true;
+    const submit = $("#client-action-submit");
+    submit.disabled = true;
+    setLanguageText(submit, nudge ? "NOTIFY" : "REVOKE SESSION");
+    setLanguageText($("#client-action-message"), nudge ? "Sending visitor notification…" : "Revoking browser session…");
+
+    try {
+      await requestJson(nudge ? "/api/clients/nudge" : "/api/clients/revoke", {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: String(action.identifier)
+      });
+      setLanguageText($("#client-action-title"), nudge ? "VISITOR NOTIFIED" : "SESSION REVOKED");
+      setLanguageText($("#client-action-message"), nudge
+        ? "A sound cue was queued for the visitor's login page."
+        : "The selected browser session has been revoked.");
+      setLanguageText($("#client-action-footnote"), nudge ? "NOTIFICATION SENT" : "ACCESS REVOKED");
+      submit.hidden = true;
+      setLanguageText($("#client-action-cancel"), "CLOSE");
+      showToast(nudge ? "Visitor notified." : "Client session revoked.");
+      await refreshClients();
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+      } else if (error && error.status === 404 && nudge) {
+        setLanguageText($("#client-action-message"), "The visitor is no longer active. Refresh the client list.");
+      } else if (error && error.status === 404 && !nudge) {
+        setLanguageText($("#client-action-message"), "The selected session is no longer active. Refresh the client list.");
+      } else {
+        $("#client-action-message").textContent =
+          "The action could not be completed (HTTP " + (error && error.status || "network") + ").";
+      }
+      submit.disabled = false;
+    } finally {
+      state.clientActionPending = false;
+    }
+  }
+
+  async function pollVisitorNudge() {
+    if (state.visitorNudgePending || state.auth.authenticated ||
+        !state.auth.configured || state.auth.setupMode || $("#auth-gate").hidden) return;
+    state.visitorNudgePending = true;
+    try {
+      const data = await requestJson("/api/visitor/nudge-status");
+      if (data.visitor !== true) {
+        state.visitorNudgeId = 0;
+        state.visitorNudgeSequence = 0;
+        return;
+      }
+      const visitorId = Number(data.visitor_id) || 0;
+      const sequence = Number(data.sequence) || 0;
+      if (!visitorId) return;
+      if (state.visitorNudgeId !== visitorId) {
+        state.visitorNudgeId = visitorId;
+        state.visitorNudgeSequence = 0;
+      }
+      if (sequence !== state.visitorNudgeSequence) {
+        state.visitorNudgeSequence = sequence;
+        if (sequence !== 0) playVisitorNudgeSound();
+      }
+    } catch (_) {
+      /* The login form remains usable while the optional nudge API is offline. */
+    } finally {
+      state.visitorNudgePending = false;
+    }
+  }
+
+  function visitorNudgePollingAllowed() {
+    return !state.auth.authenticated && state.auth.configured &&
+      !state.auth.setupMode && !$("#auth-gate").hidden &&
+      document.visibilityState === "visible";
+  }
+
+  function scheduleVisitorNudgePoll(delayMs = 5000) {
+    if (state.visitorNudgeTimer !== null) {
+      window.clearTimeout(state.visitorNudgeTimer);
+      state.visitorNudgeTimer = null;
+    }
+    if (!visitorNudgePollingAllowed()) return;
+
+    state.visitorNudgeTimer = window.setTimeout(async () => {
+      state.visitorNudgeTimer = null;
+      await pollVisitorNudge();
+      scheduleVisitorNudgePoll(5000);
+    }, delayMs);
+  }
+
+  function syncVisitorNudgePolling() {
+    if (!visitorNudgePollingAllowed()) {
+      if (state.visitorNudgeTimer !== null) {
+        window.clearTimeout(state.visitorNudgeTimer);
+        state.visitorNudgeTimer = null;
+      }
+      return;
+    }
+    if (state.visitorNudgeTimer === null && !state.visitorNudgePending) {
+      void pollVisitorNudge().finally(() => scheduleVisitorNudgePoll(5000));
+    }
   }
 
   async function refreshClients() {
@@ -1355,11 +1589,34 @@
         role.textContent = account.role === "administrator" ? "Administrator account" : "User account";
         identity.append(username, role);
 
+        const controls = document.createElement("div");
+        controls.className = "registered-user-actions";
         const badge = document.createElement("span");
         badge.className = "registered-user-role" +
           (account.role === "administrator" ? " admin" : "");
         badge.textContent = account.role === "administrator" ? "ADMIN" : "USER";
-        row.append(identity, badge);
+
+        if (account.role !== "administrator") {
+          const changePassword = document.createElement("button");
+          changePassword.type = "button";
+          changePassword.className = "account-row-action";
+          changePassword.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-3 3 3 3m-6-1 3 3"/></svg><span>' +
+            translateValue("CHANGE") + '</span>';
+          changePassword.setAttribute("aria-label", "Change password for " + (account.username || "user"));
+          changePassword.addEventListener("click", () =>
+            openMemberPasswordDialog(account.username || ""));
+
+          const deleteButton = document.createElement("button");
+          deleteButton.type = "button";
+          deleteButton.className = "account-row-action danger";
+          deleteButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5"/></svg><span>' +
+            translateValue("DELETE") + '</span>';
+          deleteButton.setAttribute("aria-label", "Delete user " + (account.username || "user"));
+          deleteButton.addEventListener("click", () =>
+            deleteManagedUser(account.username || "", deleteButton));
+          controls.append(changePassword, deleteButton);
+        }
+        row.append(identity, controls, badge);
         list.append(row);
       });
     } catch (error) {
@@ -1377,6 +1634,207 @@
       }
     } finally {
       state.accountsPending = false;
+    }
+  }
+
+  async function postAccountForm(path, fields) {
+    const response = await fetch(path, {
+      method: "POST",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "Accept": "application/json"
+      },
+      body: new URLSearchParams(fields).toString()
+    });
+    let data = {};
+    try { data = await response.json(); } catch (_) {}
+    if (!response.ok || data.ok !== true) {
+      const error = new Error(data.error || "account_request_failed");
+      error.status = response.status;
+      error.code = data.error || "account_request_failed";
+      throw error;
+    }
+    return data;
+  }
+
+  function openMemberPasswordDialog(username) {
+    if (state.auth.role !== "admin" || !username) return;
+    state.memberPasswordUsername = username;
+    $("#member-password-username").textContent = username;
+    $("#member-password-form").reset();
+    const feedback = $("#member-password-feedback");
+    feedback.classList.remove("error");
+    feedback.textContent = "All active sessions for this account will be revoked.";
+    $("#member-password-submit").disabled = false;
+    $("#member-password-submit").textContent = translateValue("UPDATE PASSWORD");
+    $("#member-password-dialog").hidden = false;
+    $("#member-new-password").focus();
+  }
+
+  function closeMemberPasswordDialog() {
+    const dialog = $("#member-password-dialog");
+    if (dialog) dialog.hidden = true;
+    state.memberPasswordUsername = "";
+    if ($("#member-password-form")) $("#member-password-form").reset();
+  }
+
+  async function deleteManagedUser(username, button) {
+    if (state.auth.role !== "admin" || !username ||
+        state.accountDeletePendingUsername) return;
+    const confirmation = translateValue("Delete user account") + " " + username +
+      translateValue("? All active sessions for this account will be revoked.");
+    if (!window.confirm(confirmation)) return;
+
+    state.accountDeletePendingUsername = username;
+    if (button) button.disabled = true;
+    try {
+      await postAccountForm("/api/auth/users/delete", { username });
+      showToast("Deleted account: " + username);
+      await Promise.all([refreshUserAccounts(), refreshClients()]);
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
+      const messages = {
+        user_not_found: "The account no longer exists. Refresh the account list.",
+        administrator_protected: "The built-in administrator account cannot be deleted.",
+        invalid_username: "The username is invalid."
+      };
+      showToast(messages[error.code] || "Could not delete the user account.");
+    } finally {
+      state.accountDeletePendingUsername = "";
+      if (button && button.isConnected) button.disabled = false;
+    }
+  }
+
+  async function updateMemberPassword(event) {
+    event.preventDefault();
+    if (state.auth.role !== "admin" || state.memberPasswordPending ||
+        !state.memberPasswordUsername) return;
+
+    const username = state.memberPasswordUsername;
+    const password = $("#member-new-password").value;
+    const confirmation = $("#member-new-confirm").value;
+    const feedback = $("#member-password-feedback");
+    if (password.length < 12 || password.length > 128) {
+      feedback.textContent = "Use a password between 12 and 128 characters.";
+      feedback.classList.add("error");
+      return;
+    }
+    if (password !== confirmation) {
+      feedback.textContent = "The passwords do not match.";
+      feedback.classList.add("error");
+      return;
+    }
+
+    state.memberPasswordPending = true;
+    const button = $("#member-password-submit");
+    button.disabled = true;
+    button.textContent = "UPDATING…";
+    feedback.classList.remove("error");
+    feedback.textContent = "";
+    try {
+      await postAccountForm("/api/auth/users/password", {
+        username, password, confirm: confirmation
+      });
+      closeMemberPasswordDialog();
+      showToast("Password updated for " + username + ". All sessions were revoked.");
+      await Promise.all([refreshUserAccounts(), refreshClients()]);
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
+      const messages = {
+        user_not_found: "The user account was not found.",
+        administrator_protected: "Use the administrator credentials form to change the administrator password.",
+        password_mismatch: "The passwords do not match.",
+        invalid_account: "Use a password between 12 and 128 characters.",
+        authentication_required: "Sign in as administrator to change user passwords."
+      };
+      feedback.textContent = messages[error.code] || "Could not update the user password.";
+      feedback.classList.add("error");
+    } finally {
+      state.memberPasswordPending = false;
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = translateValue("UPDATE PASSWORD");
+      }
+    }
+  }
+
+  async function updateAdminCredentials(event) {
+    event.preventDefault();
+    if (state.auth.role !== "admin" || state.adminCredentialsPending) return;
+
+    const username = $("#admin-new-username").value.trim();
+    const password = $("#admin-new-password").value;
+    const confirmation = $("#admin-new-confirm").value;
+    const feedback = $("#admin-credentials-feedback");
+    if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) {
+      feedback.textContent = "Use 3–32 letters, digits, dots, underscores or hyphens for the username.";
+      feedback.classList.add("error");
+      return;
+    }
+    if (password.length > 0 && (password.length < 12 || password.length > 128)) {
+      feedback.textContent = "Use a password between 12 and 128 characters.";
+      feedback.classList.add("error");
+      return;
+    }
+    if (password !== confirmation) {
+      feedback.textContent = "The passwords do not match.";
+      feedback.classList.add("error");
+      return;
+    }
+    if (username.toLowerCase() === state.auth.username.toLowerCase() && !password) {
+      feedback.textContent = "No changes to administrator credentials were requested.";
+      feedback.classList.add("error");
+      return;
+    }
+
+    state.adminCredentialsPending = true;
+    const button = $("#admin-credentials-submit");
+    button.disabled = true;
+    button.textContent = "UPDATING…";
+    feedback.classList.remove("error");
+    feedback.textContent = "";
+    try {
+      const data = await postAccountForm("/api/auth/admin/credentials", {
+        username, password, confirm: confirmation
+      });
+      state.auth.username = data.username || username;
+      $("#auth-user-name").textContent = state.auth.username;
+      $("#users-account-name").textContent = state.auth.username;
+      $("#users-account-detail").textContent = state.auth.username;
+      $("#users-account-initial").textContent = state.auth.username.slice(0, 1).toUpperCase();
+      $("#admin-new-username").value = state.auth.username;
+      $("#admin-new-password").value = "";
+      $("#admin-new-confirm").value = "";
+      feedback.textContent = "Administrator account updated successfully.";
+      showToast("Administrator credentials updated.");
+      await Promise.all([refreshUserAccounts(), refreshClients()]);
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
+      const messages = {
+        username_exists: "That username is already in use.",
+        no_changes: "No changes to administrator credentials were requested.",
+        invalid_account: "Check the username and password requirements.",
+        administrator_required: "Administrator access is required to change these credentials."
+      };
+      feedback.textContent = messages[error.code] || "Could not update administrator credentials.";
+      feedback.classList.add("error");
+    } finally {
+      state.adminCredentialsPending = false;
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = translateValue("UPDATE ADMIN ACCOUNT");
+      }
     }
   }
 
@@ -1475,9 +1933,91 @@
     }
   }
 
+  function prepareOutputAudio() {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) return Promise.resolve(null);
+
+    try {
+      if (!state.outputAudioContext) {
+        state.outputAudioContext = new AudioContextConstructor();
+      }
+      const context = state.outputAudioContext;
+      if (context.state === "suspended") {
+        return context.resume().then(() => context).catch(() => null);
+      }
+      return Promise.resolve(context);
+    } catch (_) {
+      return Promise.resolve(null);
+    }
+  }
+
+  function playOutputConfirmationSound(context) {
+    if (!context || context.state !== "running") return;
+
+    try {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const startAt = context.currentTime;
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(880, startAt);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.045, startAt + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.15);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(startAt);
+      oscillator.stop(startAt + 0.16);
+    } catch (_) {
+      /* Audio is optional; output control must still work without it. */
+    }
+  }
+
+  function playVisitorNudgeSoundNow(context) {
+    if (!context || context.state !== "running") return;
+    try {
+      const startAt = context.currentTime;
+      [660, 880, 1046].forEach((frequency, index) => {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        const toneStart = startAt + index * 0.14;
+        oscillator.type = "sine";
+        oscillator.frequency.setValueAtTime(frequency, toneStart);
+        gain.gain.setValueAtTime(0.0001, toneStart);
+        gain.gain.exponentialRampToValueAtTime(0.035, toneStart + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, toneStart + 0.11);
+        oscillator.connect(gain);
+        gain.connect(context.destination);
+        oscillator.start(toneStart);
+        oscillator.stop(toneStart + 0.12);
+      });
+      state.visitorNudgeSoundPending = false;
+    } catch (_) {
+      /* Browser audio is optional and must never block login. */
+    }
+  }
+
+  function playVisitorNudgeSound() {
+    state.visitorNudgeSoundPending = true;
+    prepareOutputAudio().then((context) => {
+      if (context && context.state === "running") {
+        playVisitorNudgeSoundNow(context);
+      }
+    }).catch(() => {});
+  }
+
+  function unlockBrowserAudio() {
+    prepareOutputAudio().then((context) => {
+      if (state.visitorNudgeSoundPending && context && context.state === "running") {
+        playVisitorNudgeSoundNow(context);
+      }
+    }).catch(() => {});
+  }
+
   async function setOutput(value) {
     if (!state.apiAvailable || !state.status || state.pending) return;
     if (state.status.server !== "running") { showToast("The HTTP server is not currently listening."); return; }
+    /* Start/resume the audio context within the click gesture; play only after confirmation. */
+    const outputAudioReady = prepareOutputAudio();
     state.pending = true;
     $$("[data-output]").forEach((button) => { button.disabled = true; });
     $("#output-feedback").textContent = "Sending command to GPIO…";
@@ -1493,8 +2033,15 @@
       }
       const data = await response.json();
       updateConnection(data);
-      $("#output-feedback").textContent = value === "1" ? "GPIO output switched ON." : "GPIO output switched OFF.";
-      showToast(value === "1" ? "Board output enabled." : "Board output disabled.");
+      if (data.output_changed === true) {
+        playOutputConfirmationSound(await outputAudioReady);
+        $("#output-feedback").textContent = value === "1" ? "GPIO output switched ON." : "GPIO output switched OFF.";
+        showToast(value === "1" ? "Board output enabled." : "Board output disabled.");
+      } else {
+        const alreadySetMessage = value === "1" ? "Output is already ON." : "Output is already OFF.";
+        $("#output-feedback").textContent = alreadySetMessage;
+        showToast(alreadySetMessage);
+      }
     } catch (error) {
       if (error && error.status === 401) {
         handleAuthenticationExpired();
@@ -1514,10 +2061,14 @@
     state.auth.username = "";
     state.auth.role = "user";
     state.auth.setupMode = !state.auth.configured;
+    updateAdministratorExitGuard();
     state.filesSource = "sd";
     state.filesPath = "/";
     state.filesNamespace = "";
     closeStorageDialog();
+    $("#client-action-dialog").hidden = true;
+    state.clientAction = null;
+    state.clientActionPending = false;
     state.apiAvailable = false;
     state.status = null;
     $("#app-shell").hidden = true;
@@ -1534,6 +2085,7 @@
     $("#auth-feedback").textContent = message;
     $("#auth-user-chip").hidden = true;
     $("#logout-button").hidden = true;
+    syncVisitorNudgePolling();
   }
 
   function showAuthenticatedApp(username, role = "user") {
@@ -1542,6 +2094,8 @@
     state.auth.setupMode = false;
     state.auth.username = username || "admin";
     state.auth.role = role === "admin" ? "admin" : "user";
+    updateAdministratorExitGuard();
+    syncVisitorNudgePolling();
     const isAdmin = state.auth.role === "admin";
     $("#auth-gate").hidden = true;
     $("#app-shell").hidden = false;
@@ -1571,6 +2125,7 @@
       : "This account can view the device dashboard. Administrator-only storage and account controls are restricted.";
     $("#users-role-tag").textContent = isAdmin ? "ADMINISTRATOR" : "USER";
     $("#users-account-role").textContent = isAdmin ? "Administrator" : "User";
+    if (isAdmin) $("#admin-new-username").value = state.auth.username;
     $("#users-account-management").hidden = !isAdmin;
     $("#users-client-panel").hidden = !isAdmin;
     showPage(pageMeta[window.location.hash.slice(1)] ? window.location.hash.slice(1) : "home");
@@ -1630,9 +2185,22 @@
       let data = {};
       try { data = await response.json(); } catch (_) {}
       if (!response.ok || data.ok !== true) {
+        const retryAfter = Math.max(1, Number(response.headers.get("Retry-After")) || 1);
+        const lockedMessage = state.language === "id"
+          ? "Terlalu banyak percobaan gagal dari alamat jaringan ini. Coba lagi dalam " + retryAfter + " detik."
+          : "Too many failed attempts from this network address. Try again in " + retryAfter + " seconds.";
+        const pacedMessage = state.language === "id"
+          ? "Harap tunggu " + retryAfter + " detik sebelum mencoba masuk lagi."
+          : "Please wait " + retryAfter + " second(s) before trying another sign-in.";
+        const sourceMessage = state.language === "id"
+          ? "Server tidak dapat memverifikasi alamat sumber koneksi Anda. Silakan coba lagi."
+          : "The server could not verify your connection source. Please try again.";
         const messages = {
           invalid_credentials: "Username or password is incorrect.",
-          login_temporarily_locked: "Too many failed attempts. Wait 30 seconds and try again.",
+          login_temporarily_locked: lockedMessage,
+          login_rate_limited: pacedMessage,
+          rate_limit_unavailable: sourceMessage,
+          session_limit_reached: "SESSION LIMIT REACHED. Ask the administrator to revoke an inactive session and try again.",
           already_configured: "An administrator account already exists. Reload and sign in."
         };
         throw new Error(messages[data.error] || "Authentication failed (HTTP " + response.status + ").");
@@ -1647,6 +2215,57 @@
       state.auth.busy = false;
       $("#auth-submit").disabled = false;
       $("#auth-submit").textContent = state.auth.setupMode ? "CREATE ACCOUNT" : "SIGN IN";
+    }
+  }
+
+  function updateAdministratorExitGuard() {
+    const shouldAttach = state.auth.authenticated && state.auth.role === "admin";
+    if (shouldAttach && !state.auth.adminExitGuardAttached) {
+      window.addEventListener("beforeunload", confirmAdministratorExit);
+      window.addEventListener("pagehide", logoutAdministratorOnPageHide);
+      state.auth.adminExitGuardAttached = true;
+    } else if (!shouldAttach && state.auth.adminExitGuardAttached) {
+      window.removeEventListener("beforeunload", confirmAdministratorExit);
+      window.removeEventListener("pagehide", logoutAdministratorOnPageHide);
+      state.auth.adminExitGuardAttached = false;
+    }
+  }
+
+  function confirmAdministratorExit(event) {
+    if (!state.auth.authenticated || state.auth.role !== "admin") return;
+
+    /* Browsers intentionally ignore custom beforeunload text. Setting
+     * returnValue requests the browser's generic leave-page confirmation. */
+    event.preventDefault();
+    event.returnValue = "";
+    return "";
+  }
+
+  function logoutAdministratorOnPageHide() {
+    if (!state.auth.authenticated || state.auth.role !== "admin") return;
+
+    /* pagehide occurs after the browser proceeds with navigation/close;
+     * unlike beforeunload, it does not run when the user chooses to stay. */
+    let queued = false;
+    if (typeof navigator.sendBeacon === "function") {
+      try {
+        queued = navigator.sendBeacon("/api/auth/logout");
+      } catch (_) {
+        queued = false;
+      }
+    }
+    if (!queued) {
+      try {
+        void fetch("/api/auth/logout", {
+          method: "POST",
+          cache: "no-store",
+          credentials: "same-origin",
+          keepalive: true,
+          headers: { "Accept": "application/json" }
+        });
+      } catch (_) {
+        /* Closing the page must not be blocked by a best-effort logout. */
+      }
     }
   }
 
@@ -1679,6 +2298,20 @@
     $("#sidebar-backdrop").addEventListener("click",closeSidebar);
     $("#file-refresh").addEventListener("click",refreshFiles);
     $("#user-create-form").addEventListener("submit",createUserAccount);
+    document.addEventListener("visibilitychange", syncVisitorNudgePolling);
+    $("#admin-credentials-form").addEventListener("submit",updateAdminCredentials);
+    $("#member-password-form").addEventListener("submit",updateMemberPassword);
+    $("#client-action-submit").addEventListener("click",submitClientAction);
+    $("#client-action-close").addEventListener("click",closeClientActionDialog);
+    $("#client-action-cancel").addEventListener("click",closeClientActionDialog);
+    $("#client-action-dialog").addEventListener("click",(event) => {
+      if (event.target === $("#client-action-dialog")) closeClientActionDialog();
+    });
+    $("#member-password-close").addEventListener("click",closeMemberPasswordDialog);
+    $("#member-password-cancel").addEventListener("click",closeMemberPasswordDialog);
+    $("#member-password-dialog").addEventListener("click",(event) => {
+      if (event.target === $("#member-password-dialog")) closeMemberPasswordDialog();
+    });
     $("#storage-dialog-close").addEventListener("click",closeStorageDialog);
     $("#storage-dialog-done").addEventListener("click",closeStorageDialog);
     $("#storage-file-dialog").addEventListener("click",(event) => {
@@ -1694,17 +2327,6 @@
       updateStorageSourceTabs();
       refreshFiles();
     }));
-    $("#file-up").addEventListener("click",() => {
-      if (state.filesSource === "nvs") {
-        state.filesNamespace = "";
-        closeStorageDialog();
-      } else {
-        const parts = state.filesPath.split("/").filter(Boolean);
-        parts.pop();
-        state.filesPath = parts.length ? "/" + parts.join("/") : "/";
-      }
-      refreshFiles();
-    });
     $("#theme-toggle").addEventListener("click",() => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
     $("#topbar-language-toggle").addEventListener("click",() => applyLanguage(state.language === "id" ? "en" : "id"));
     $$("[data-theme-choice]").forEach((button) => button.addEventListener("click",() => applyTheme(button.dataset.themeChoice)));
@@ -1716,10 +2338,11 @@
       if (pageMeta[target]) showPage(target);
     });
     document.addEventListener("keydown",(event) => {
-      if (event.key === "Escape") {
-        if (!$("#storage-file-dialog").hidden) closeStorageDialog();
-        else closeSidebar();
-      }
+      if (event.key !== "Escape") return;
+      if (!$("#member-password-dialog").hidden) closeMemberPasswordDialog();
+      else if (!$("#storage-file-dialog").hidden) closeStorageDialog();
+      else if (!$("#client-action-dialog").hidden) closeClientActionDialog();
+      else closeSidebar();
     });
   }
 
@@ -1732,6 +2355,8 @@
     applyLanguage(savedLanguage === "id" ? "id" : "en");
     startLanguageObserver();
     bindEvents();
+    document.addEventListener("pointerdown", unlockBrowserAudio, { once: true, passive: true });
+    document.addEventListener("keydown", unlockBrowserAudio, { once: true });
     formatClock();
     window.setInterval(formatClock,30000);
     loadAuthStatus();

@@ -358,18 +358,18 @@ void lvgl_master_show_login_notification(const char *username,
 
     const char *title = "USER LOGIN";
     const char *role = administrator ? "Administrator" : "Standard user";
-    uint32_t status_color = UI_COLOR_ACCENT;
+    lv_color_t status_color = lv_color_hex(UI_COLOR_ACCENT);
     uint32_t duration_ms = LOGIN_NOTIFICATION_PENDING_MS;
 
     switch (state) {
     case LVGL_MASTER_LOGIN_SUCCEEDED:
         title = "USER LOGGED IN";
-        status_color = UI_COLOR_GREEN;
+        status_color = ui_theme_get_color(UI_THEME_COLOR_GREEN);
         duration_ms = LOGIN_NOTIFICATION_RESULT_MS;
         break;
     case LVGL_MASTER_LOGIN_FAILED:
         title = "LOGIN REJECTED";
-        status_color = UI_COLOR_RED;
+        status_color = lv_color_hex(UI_COLOR_RED);
         duration_ms = LOGIN_NOTIFICATION_RESULT_MS;
         break;
     case LVGL_MASTER_LOGIN_PENDING:
@@ -384,9 +384,9 @@ void lvgl_master_show_login_notification(const char *username,
 
     lv_label_set_text(s_login_notification_title, title);
     lv_obj_set_style_text_color(s_login_notification_title,
-                                lv_color_hex(status_color), LV_PART_MAIN);
+                                status_color, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_login_notification,
-                                  lv_color_hex(status_color), LV_PART_MAIN);
+                                  status_color, LV_PART_MAIN);
     lv_label_set_text(s_login_notification_user, user_text);
     lv_obj_set_hidden(s_login_notification, false);
     lv_obj_move_to_index(s_login_notification, -1);

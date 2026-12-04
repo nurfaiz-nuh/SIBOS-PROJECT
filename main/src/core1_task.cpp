@@ -256,6 +256,7 @@ void core1_task(void *arg)
                     visible[i].last_seen_seconds = tracked[i].last_seen_seconds;
                     visible[i].request_count = tracked[i].request_count;
                     visible[i].session_id = tracked[i].session_id;
+                    visible[i].visitor_id = tracked[i].visitor_id;
                     visible[i].administrator = tracked[i].administrator;
                     visible[i].authenticated = tracked[i].authenticated;
                     visible[i].active = tracked[i].active;

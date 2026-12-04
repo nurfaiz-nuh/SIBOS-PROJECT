@@ -384,7 +384,7 @@ void simple_ui_set_wifi_status(const char *message, simple_ui_wifi_status_t stat
         color = lv_color_hex(UI_COLOR_ACCENT);
         break;
     case SIMPLE_UI_WIFI_CONNECTED:
-        color = lv_color_hex(0x00FF00);
+        color = ui_theme_get_color(UI_THEME_COLOR_BRIGHT_GREEN);
         break;
     case SIMPLE_UI_WIFI_ERROR:
         color = lv_color_hex(0xFF0000);

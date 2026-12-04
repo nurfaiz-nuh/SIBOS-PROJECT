@@ -98,6 +98,7 @@ typedef struct {
     uint32_t last_seen_seconds;
     uint32_t request_count;
     uint32_t session_id;
+    uint32_t visitor_id;
     bool administrator;
     bool authenticated;
     bool active;

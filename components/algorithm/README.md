@@ -46,7 +46,7 @@ The active actual_last preset now enables INA226 and PZEM-017 measurement driver
 - INA226 reports the MCU-cell rail voltage/current/power. The current calibration defaults to a 100 mΩ shunt and 0.8 A full-scale setting; verify the physical shunt marking and current path before using current for SOC.
 - PZEM-017 reports the main 24 V battery measurements. Its configured direction mode is automatic and uses UART2 GPIO6/GPIO7.
 
-The main 24 V battery chemistry and rated capacity have not yet been supplied, so no main-pack SOC profile is defined.
+The main battery pack is customer-identified as **24 V LiFePO4, 80 Ah (80,000 mAh)**. The rated capacity is exposed to the web telemetry and displayed in the Main Battery page. This capacity value is available for a future coulomb-counting estimator, but it is not itself an SOC estimate: the UI continues to show SOC as unavailable until a trusted initial SOC is provided or a validated pack-specific OCV/SOC curve is configured. No voltage-only percentage is inferred.
 
 ## Configuration is intentionally not guessed
 

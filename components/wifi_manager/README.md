@@ -21,9 +21,9 @@ ESP-IDF Wi-Fi lifecycle manager for STA connectivity, persistent networks, recov
 - Initializes NVS, ESP-NETIF, the default event loop and the Wi-Fi driver.
 - Starts in AP+STA mode with a WPA2-protected recovery AP, including on first boot.
 - If a saved station network exists, it is attempted automatically while the recovery AP remains available.
-- Once STA receives a DHCP address, the recovery AP is stopped and the manager switches to STA-only mode.
-- If the station later disconnects, the recovery AP is brought back immediately and the manager attempts up to three automatic STA reconnects.
-- If no network is saved or the connection fails, the recovery AP remains available so the user can enter another network from the device UI.
+- The recovery AP remains available after STA receives a DHCP address; AP and STA share the radio channel in AP+STA mode.
+- If the station fails to connect at boot or later disconnects, the recovery AP remains available and the manager retries indefinitely with bounded exponential backoff (1, 2, 4, 8, 16, then 30 seconds).
+- If no network is saved, the recovery AP remains available so the user can enter another network from the device UI. During automatic retry backoff, the current saved network can be disconnected or replaced with another saved network.
 
 The default recovery AP SSID is `SIBOS-Setup`. By default, a random password is generated on first initialization and stored in the Wi-Fi manager NVS namespace. The password is shown on the device's Wi-Fi configuration page, but is not printed in the serial log. The AP uses `192.168.4.1`.
 
@@ -67,3 +67,7 @@ The UI can preview the synchronized local time and save it into the DS3231. The 
 - `wifi_manager_get_status()`: copy the latest thread-safe STA/AP connection snapshot.
 
 ESP-IDF event callbacks never access LVGL. The top panel polls manager state from the LVGL timer context and submits RTC updates through the existing device-monitor queue.
+
+## Saved station reconnection
+
+When AP+STA startup finds a saved station network, the manager attempts it automatically while keeping the recovery SoftAP available. Failed or interrupted connections are retried indefinitely with exponential delays of 1, 2, 4, 8, 16, then 30 seconds (30 seconds maximum). A successful DHCP lease resets the delay to one second for any later disconnect. Selecting **DISCONNECT** explicitly disables automatic reconnect until the user starts another connection; saved credentials are retained. While waiting between retries, the matching saved-network row displays **DISCONNECT**, and another saved network can be selected to replace the pending retry.

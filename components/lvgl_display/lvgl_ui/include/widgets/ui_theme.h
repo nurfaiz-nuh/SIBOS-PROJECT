@@ -24,7 +24,9 @@ typedef enum {
     UI_THEME_COLOR_BORDER,
     UI_THEME_COLOR_TEXT,
     UI_THEME_COLOR_MUTED,
-    UI_THEME_COLOR_GRID
+    UI_THEME_COLOR_GRID,
+    UI_THEME_COLOR_GREEN,
+    UI_THEME_COLOR_BRIGHT_GREEN
 } ui_theme_color_t;
 
 /** Initialize the application theme for the selected display. */

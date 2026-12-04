@@ -1,0 +1,60 @@
+{
+  "C_Cpp.intelliSenseEngine": "default",
+  "idf.extensionActivationMode": "always",
+  "idf.qemuExtraArgs": ["--graphics"],
+  "idf.openOcdConfigs": ["board/esp32s3-builtin.cfg"],
+  "idf.port": "/dev/ttyACM0",
+  "idf.flashType": "UART",
+  "idf.currentSetup": "/home/profe_yotta/.espressif/v6.1/esp-idf",
+  "idf.customExtraVars": {
+    "IDF_TARGET": "esp32s3"
+  },
+  "cmake.configureOnOpen": false,
+  "cmake.configureOnEdit": false,
+  "cmake.automaticReconfigure": false,
+  "cmake.autoSelectActiveFolder": false,
+  "cmake.options.advanced": {
+    "build": {
+      "statusBarVisibility": "inherit",
+      "inheritDefault": "hidden"
+    },
+    "launch": {
+      "statusBarVisibility": "inherit",
+      "inheritDefault": "hidden"
+    },
+    "debug": {
+      "statusBarVisibility": "inherit",
+      "inheritDefault": "hidden"
+    }
+  },
+  "clangd.path": "/path/to/.espressif/tools/esp-clangd/esp-21.1.3_20260408/esp-clangd/bin/clangd",
+  "clangd.arguments": [
+    "--background-index",
+    "--query-driver=**",
+    "--compile-commands-dir=/path/to/your_project/build/virtual_last"
+  ],
+    "statusbarCommands.commands": [
+    {
+      "statusBarText": "$(file-symlink-file)",
+      "command": "workbench.action.tasks.runTask",
+      "args": ["ESP-IDF: Run export.sh"],
+      "tooltipText": "Source export.sh to run idf.py later",
+      "color": "#888888"
+    },
+    {
+      "statusBarText": "$(save-as)",
+      "command": "workbench.action.tasks.runTask",
+      "args": ["ESP-IDF: Save & Export"],
+      "tooltipText": "Save corresponding sdkconfig presets",
+      "color": "#888888"
+    },
+    {
+      "statusBarText": "$(empty-window)",
+      "command": "workbench.action.tasks.runTask",
+      "args": ["ESP-IDF: Display QEMU"],
+      "tooltipText": "Launch ESP-IDF QEMU Graphics",
+      "color": "#888888"
+    }
+  ],
+  "statusbarCommands.alignment": "Left"
+}

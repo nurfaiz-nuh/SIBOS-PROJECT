@@ -39,7 +39,7 @@ static const char *s_page_labels[LVGL_MASTER_PAGE_COUNT] = {
     "Discharging",
     "MCU Battery",
     "File Lists",
-    "Users"
+    "Web Users"
 };
 
 static const char *s_page_symbols[LVGL_MASTER_PAGE_COUNT] = {

@@ -2,17 +2,69 @@
 #include "widgets/ui_components.h"
 #include "widgets/ui_theme.h"
 #include "widgets/ui_language.h"
+#include "control_manager.h"
+#include "web_server.h"
 
 #include <stdio.h>
 #include <string.h>
 
 static lv_obj_t *s_username_label;
-static lv_obj_t *s_network_label;
+static lv_obj_t *s_contactor_label;
 static lv_obj_t *s_battery_label;
-static lv_obj_t *s_state_label;
+static lv_obj_t *s_active_sessions_label;
+static lv_timer_t *s_overview_refresh_timer;
 static lv_obj_t *s_system_labels[9];
+static lv_obj_t *s_temperature_labels[3];
 
 static void label_set_if_changed(lv_obj_t *label, const char *value);
+
+static void dashboard_overview_refresh_cb(lv_timer_t *timer)
+{
+    (void)timer;
+
+    if (s_contactor_label != NULL) {
+        control_manager_status_t control_status = {0};
+        const char *value = "Unavailable";
+
+        if (control_manager_get_status(&control_status) == ESP_OK) {
+            value = control_status.output_on ? "ACTIVE" : "INACTIVE";
+        }
+
+        label_set_if_changed(s_contactor_label, value);
+    }
+
+    if (s_active_sessions_label != NULL) {
+        char value[32] = "Unavailable";
+        web_server_status_t server_status = {0};
+
+        if (web_server_get_status(&server_status) == ESP_OK) {
+            if (server_status.state != WEB_SERVER_STATE_RUNNING) {
+                (void)snprintf(value, sizeof(value), "0 clients");
+            } else {
+                web_server_client_t clients[WEB_SERVER_CLIENT_LIMIT] = {0};
+                size_t client_count = 0U;
+
+                if (web_server_get_clients(clients, WEB_SERVER_CLIENT_LIMIT,
+                                           &client_count) == ESP_OK) {
+                    size_t active_sessions = 0U;
+
+                    for (size_t index = 0U; index < client_count; ++index) {
+                        if (clients[index].active &&
+                            clients[index].authenticated) {
+                            active_sessions++;
+                        }
+                    }
+
+                    (void)snprintf(value, sizeof(value), "%u client%s",
+                                   (unsigned)active_sessions,
+                                   active_sessions == 1U ? "" : "s");
+                }
+            }
+        }
+
+        label_set_if_changed(s_active_sessions_label, value);
+    }
+}
 
 static lv_obj_t *create_info_card(lv_obj_t *parent, const char *heading,
                                   const char *initial_value, lv_coord_t width,
@@ -46,6 +98,61 @@ static lv_obj_t *create_info_card(lv_obj_t *parent, const char *heading,
         ui_language_mark_dynamic_label(value);
     }
     return card;
+}
+
+static void create_temperature_card(lv_obj_t *parent)
+{
+    if (parent == NULL) return;
+
+    lv_obj_t *card = lv_obj_create(parent);
+    if (card == NULL) return;
+
+    lv_obj_set_size(card, lv_pct(100), 60);
+    lv_obj_set_style_bg_color(card, lv_color_hex(UI_COLOR_CARD), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(card, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_border_width(card, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(card, 8, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(card, 6, LV_PART_MAIN);
+    lv_obj_set_scrollable(card, false);
+
+    lv_obj_t *title = lv_label_create(card);
+    lv_label_set_text(title, "TEMPERATURE");
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, ui_theme_get_color(UI_THEME_COLOR_MUTED),
+                                 LV_PART_MAIN);
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    static const char *const initial_values[3] = {
+        "RTC: --.-°C",
+        "MCU: --.-°C",
+        "DSB: --.-°C",
+    };
+    static const lv_align_t alignments[3] = {
+        LV_ALIGN_BOTTOM_LEFT,
+        LV_ALIGN_BOTTOM_MID,
+        LV_ALIGN_BOTTOM_RIGHT,
+    };
+    static const lv_text_align_t text_alignments[3] = {
+        LV_TEXT_ALIGN_LEFT,
+        LV_TEXT_ALIGN_CENTER,
+        LV_TEXT_ALIGN_RIGHT,
+    };
+
+    for (size_t index = 0U; index < 3U; ++index) {
+        s_temperature_labels[index] = lv_label_create(card);
+        lv_label_set_text(s_temperature_labels[index], initial_values[index]);
+        lv_obj_set_width(s_temperature_labels[index], lv_pct(32));
+        lv_label_set_long_mode(s_temperature_labels[index], LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_font(s_temperature_labels[index],
+                                   &lv_font_montserrat_12, LV_PART_MAIN);
+        lv_obj_set_style_text_color(s_temperature_labels[index],
+                                    ui_theme_get_color(UI_THEME_COLOR_TEXT),
+                                    LV_PART_MAIN);
+        lv_obj_set_style_text_align(s_temperature_labels[index],
+                                    text_alignments[index], LV_PART_MAIN);
+        lv_obj_align(s_temperature_labels[index], alignments[index], 0, 0);
+    }
 }
 
 lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
@@ -97,7 +204,7 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
                           LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollable(cards, false);
 
-    create_info_card(cards, "WI-FI NETWORK", "Not connected", lv_pct(48), &s_network_label);
+    create_info_card(cards, "CONTACTOR PIN", "Unavailable", lv_pct(48), &s_contactor_label);
     create_info_card(cards, "MAIN BATTERY", "Waiting for data", lv_pct(48), &s_battery_label);
 
     lv_obj_t *state_card = lv_obj_create(page);
@@ -111,18 +218,17 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
     lv_obj_set_scrollable(state_card, false);
 
     lv_obj_t *state_title = lv_label_create(state_card);
-    lv_label_set_text(state_title, "SYSTEM STATUS");
+    lv_label_set_text(state_title, "ACTIVE WEB SESSIONS");
     lv_obj_set_style_text_font(state_title, &lv_font_montserrat_10, LV_PART_MAIN);
     lv_obj_set_style_text_color(state_title, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(state_title, LV_ALIGN_LEFT_MID, 0, 0);
 
-    s_state_label = lv_label_create(state_card);
-    ui_language_mark_dynamic_label(s_state_label);
-    lv_label_set_text(s_state_label,
-                      ui_language_translate_text("Waiting for telemetry"));
-    lv_obj_set_style_text_font(s_state_label, &lv_font_montserrat_12, LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_state_label, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
-    lv_obj_align(s_state_label, LV_ALIGN_RIGHT_MID, 0, 0);
+    s_active_sessions_label = lv_label_create(state_card);
+    ui_language_mark_dynamic_label(s_active_sessions_label);
+    lv_label_set_text(s_active_sessions_label, "Checking...");
+    lv_obj_set_style_text_font(s_active_sessions_label, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_active_sessions_label, lv_color_hex(UI_COLOR_ACCENT), LV_PART_MAIN);
+    lv_obj_align(s_active_sessions_label, LV_ALIGN_RIGHT_MID, 0, 0);
 
     lv_obj_t *monitor_heading = lv_label_create(page);
     lv_label_set_text(monitor_heading, "SYSTEM MONITOR");
@@ -145,9 +251,8 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
                      lv_pct(48), &s_system_labels[0]);
     create_info_card(monitor_cards, "PSRAM", "Waiting",
                      lv_pct(48), &s_system_labels[1]);
-    /* Wide 2-column card gives all three temperature sources room to fit. */
-    create_info_card(monitor_cards, "TEMPERATURE", "Waiting",
-                     lv_pct(100), &s_system_labels[2]);
+    /* Three independent value labels keep RTC, MCU and DSB aligned. */
+    create_temperature_card(monitor_cards);
     create_info_card(monitor_cards, "NVS FLASH", "Waiting",
                      lv_pct(48), &s_system_labels[3]);
     create_info_card(monitor_cards, "SD CARD", "Waiting",
@@ -161,6 +266,12 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
                      lv_pct(48), &s_system_labels[7]);
     create_info_card(monitor_cards, "CORE 1 TASK STACK", "Waiting",
                      lv_pct(48), &s_system_labels[8]);
+
+    dashboard_overview_refresh_cb(NULL);
+    if (s_overview_refresh_timer == NULL) {
+        s_overview_refresh_timer = lv_timer_create(
+            dashboard_overview_refresh_cb, 1000U, NULL);
+    }
 
     return page;
 }
@@ -178,21 +289,6 @@ void dashboard_screen_set_status(const lvgl_master_status_t *status)
                                  : ui_language_translate_text("Guest"));
     }
 
-    if (s_network_label != NULL) {
-        if (status->wifi_connected && status->wifi_ssid != NULL &&
-            status->wifi_ssid[0] != '\0') {
-            label_set_if_changed(s_network_label, status->wifi_ssid);
-        } else {
-            label_set_if_changed(s_network_label,
-                                 ui_language_translate_text(
-                                     status->wifi_connected ? "Connected" : "Not connected"));
-        }
-    }
-
-    if (s_state_label != NULL && status->system_state != NULL) {
-        label_set_if_changed(s_state_label,
-                             ui_language_translate_text(status->system_state));
-    }
 }
 
 static void label_set_if_changed(lv_obj_t *label, const char *value)
@@ -249,26 +345,35 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
     }
     label_set_if_changed(s_system_labels[1], value);
 
-    char rtc_temperature_text[12] = "--";
-    char mcu_temperature_text[12] = "--";
-    char ds18b20_temperature_text[12] = "--";
-    if (snapshot->rtc_temperature_valid) {
-        (void)snprintf(rtc_temperature_text, sizeof(rtc_temperature_text),
-                       "%.1f", (double)snapshot->rtc_temperature_c);
+    if (s_temperature_labels[0] != NULL) {
+        if (snapshot->rtc_temperature_valid) {
+            (void)snprintf(value, sizeof(value), "RTC: %.1f°C",
+                           (double)snapshot->rtc_temperature_c);
+        } else {
+            (void)snprintf(value, sizeof(value), "RTC: --.-°C");
+        }
+        label_set_if_changed(s_temperature_labels[0], value);
     }
-    if (snapshot->mcu_temperature_valid) {
-        (void)snprintf(mcu_temperature_text, sizeof(mcu_temperature_text),
-                       "%.1f", (double)snapshot->mcu_temperature_c);
+
+    if (s_temperature_labels[1] != NULL) {
+        if (snapshot->mcu_temperature_valid) {
+            (void)snprintf(value, sizeof(value), "MCU: %.1f°C",
+                           (double)snapshot->mcu_temperature_c);
+        } else {
+            (void)snprintf(value, sizeof(value), "MCU: --.-°C");
+        }
+        label_set_if_changed(s_temperature_labels[1], value);
     }
-    if (snapshot->ds18b20_temperature_valid) {
-        (void)snprintf(ds18b20_temperature_text,
-                       sizeof(ds18b20_temperature_text), "%.1f",
-                       (double)snapshot->ds18b20_temperature_c);
+
+    if (s_temperature_labels[2] != NULL) {
+        if (snapshot->ds18b20_temperature_valid) {
+            (void)snprintf(value, sizeof(value), "DSB: %.1f°C",
+                           (double)snapshot->ds18b20_temperature_c);
+        } else {
+            (void)snprintf(value, sizeof(value), "DSB: --.-°C");
+        }
+        label_set_if_changed(s_temperature_labels[2], value);
     }
-    (void)snprintf(value, sizeof(value), "RTC %s  MCU %s  DS18B20 %s C",
-                   rtc_temperature_text, mcu_temperature_text,
-                   ds18b20_temperature_text);
-    label_set_if_changed(s_system_labels[2], value);
 
     if (snapshot->system.nvs.valid) {
         (void)snprintf(value, sizeof(value), "%lu / %lu entries",

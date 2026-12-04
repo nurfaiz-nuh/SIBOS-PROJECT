@@ -9,6 +9,8 @@
 #include "esp_intr_alloc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -54,11 +56,15 @@ static const char *TAG = "control_manager";
 #define CONTROL_BUZZER_TASK_STACK_SIZE 2048U
 #define CONTROL_SWITCH_TASK_PRIORITY   5U
 #define CONTROL_BUZZER_TASK_PRIORITY   3U
+#define CONTROL_NVS_NAMESPACE          "board_control"
+#define CONTROL_NVS_OUTPUT_KEY         "output_on"
 
 static SemaphoreHandle_t s_control_mutex;
 static TaskHandle_t s_switch_task;
 static TaskHandle_t s_buzzer_task;
 static bool s_initialized;
+static nvs_handle_t s_nvs_handle;
+static bool s_nvs_handle_open;
 
 static control_manager_status_t s_status = {
     .output_on = false,
@@ -73,6 +79,97 @@ static portMUX_TYPE s_switch_edge_lock = portMUX_INITIALIZER_UNLOCKED;
 static int64_t s_last_switch_edge_us;
 static uint32_t s_switch_edge_sequence;
 static int64_t s_last_output_command_time_us;
+
+static void close_output_state_storage(void)
+{
+    if (s_nvs_handle_open) {
+        nvs_close(s_nvs_handle);
+        s_nvs_handle_open = false;
+    }
+}
+
+static esp_err_t load_output_state(bool *enabled)
+{
+    if (enabled == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    *enabled = false;
+    esp_err_t error = nvs_flash_init();
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "Could not initialize NVS for output retention: %s",
+                 esp_err_to_name(error));
+        return error;
+    }
+
+    error = nvs_open(CONTROL_NVS_NAMESPACE, NVS_READWRITE, &s_nvs_handle);
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "Could not open output-state NVS namespace: %s",
+                 esp_err_to_name(error));
+        return error;
+    }
+    s_nvs_handle_open = true;
+
+    uint8_t stored_state = 0U;
+    error = nvs_get_u8(s_nvs_handle, CONTROL_NVS_OUTPUT_KEY, &stored_state);
+    if (error == ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGI(TAG, "No saved board output state; using first-boot default OFF");
+        return ESP_OK;
+    }
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "Could not read saved board output state: %s",
+                 esp_err_to_name(error));
+        return error;
+    }
+
+    if (stored_state > 1U) {
+        ESP_LOGW(TAG, "Saved board output state is invalid (%u); correcting it to OFF",
+                 (unsigned)stored_state);
+        error = nvs_set_u8(s_nvs_handle, CONTROL_NVS_OUTPUT_KEY, 0U);
+        if (error == ESP_OK) {
+            error = nvs_commit(s_nvs_handle);
+        }
+        if (error != ESP_OK) {
+            ESP_LOGE(TAG, "Could not correct invalid saved output state: %s",
+                     esp_err_to_name(error));
+            return error;
+        }
+        stored_state = 0U;
+    }
+
+    *enabled = (stored_state != 0U);
+    ESP_LOGI(TAG, "Restored BOARD_OPTO_AND_LED state from NVS: %s",
+             *enabled ? "HIGH / ON" : "LOW / OFF");
+    return ESP_OK;
+}
+
+static esp_err_t persist_output_state(bool enabled, bool previous_state)
+{
+    if (!s_nvs_handle_open) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    esp_err_t error = nvs_set_u8(s_nvs_handle, CONTROL_NVS_OUTPUT_KEY,
+                                 enabled ? 1U : 0U);
+    if (error != ESP_OK) {
+        return error;
+    }
+
+    error = nvs_commit(s_nvs_handle);
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "Could not commit board output state; attempting rollback: %s",
+                 esp_err_to_name(error));
+        const esp_err_t rollback_set_error = nvs_set_u8(
+            s_nvs_handle, CONTROL_NVS_OUTPUT_KEY, previous_state ? 1U : 0U);
+        const esp_err_t rollback_commit_error = rollback_set_error == ESP_OK
+            ? nvs_commit(s_nvs_handle) : rollback_set_error;
+        if (rollback_commit_error != ESP_OK) {
+            ESP_LOGE(TAG, "Output-state NVS rollback also failed: %s",
+                     esp_err_to_name(rollback_commit_error));
+        }
+    }
+    return error;
+}
 
 static void notify_buzzer_task(void)
 {
@@ -108,12 +205,36 @@ static bool switch_input_is_on(int gpio_level)
  * required.
  */
 static esp_err_t set_output_locked(bool enabled,
-                                   control_output_source_t source)
+                                   control_output_source_t source,
+                                   bool *state_changed)
 {
     const bool previous = s_status.output_on;
+    const bool changed = (previous != enabled);
+    if (state_changed != NULL) {
+        *state_changed = false;
+    }
+
+    /* Persist before driving the pin so a successful command survives reset. */
+    if (changed) {
+        const esp_err_t persist_error = persist_output_state(enabled, previous);
+        if (persist_error != ESP_OK) {
+            ESP_LOGE(TAG, "Output remains %s because its new state could not be saved: %s",
+                     previous ? "ON" : "OFF", esp_err_to_name(persist_error));
+            return persist_error;
+        }
+    }
+
     const esp_err_t error = gpio_set_level(BOARD_OPTO_AND_LED,
                                            enabled ? 1U : 0U);
     if (error != ESP_OK) {
+        if (changed) {
+            const esp_err_t rollback_error =
+                persist_output_state(previous, enabled);
+            if (rollback_error != ESP_OK) {
+                ESP_LOGE(TAG, "Could not restore previous NVS output state after GPIO failure: %s",
+                         esp_err_to_name(rollback_error));
+            }
+        }
         return error;
     }
 
@@ -122,9 +243,12 @@ static esp_err_t set_output_locked(bool enabled,
     s_status.output_source = source;
     portEXIT_CRITICAL(&s_status_lock);
 
-    if (previous != enabled) {
+    if (changed) {
+        if (state_changed != NULL) {
+            *state_changed = true;
+        }
         notify_buzzer_task();
-        ESP_LOGI(TAG, "BOARD_OPTO_AND_LED -> %s (source=%s)",
+        ESP_LOGI(TAG, "BOARD_OPTO_AND_LED -> %s (source=%s, persisted)",
                  enabled ? "ON" : "OFF",
                  control_manager_source_name(source));
     }
@@ -274,7 +398,7 @@ static void apply_debounced_switch_level(int level, int64_t edge_time_us)
                 portENTER_CRITICAL(&s_status_lock);
                 s_status.switch_boot_lockout = false;
                 portEXIT_CRITICAL(&s_status_lock);
-                ESP_LOGI(TAG, "Boot switch interlock cleared; output remains OFF until switch ON");
+                ESP_LOGI(TAG, "Boot switch interlock cleared; restored output state is unchanged until switch ON");
             }
         } else if (edge_time_us >= s_last_output_command_time_us) {
             /*
@@ -283,7 +407,8 @@ static void apply_debounced_switch_level(int level, int64_t edge_time_us)
              * physical edge cannot overwrite a newer web action.
              */
             if (set_output_locked(level != 0,
-                                  CONTROL_OUTPUT_SOURCE_HARDWARE_SWITCH) == ESP_OK) {
+                                  CONTROL_OUTPUT_SOURCE_HARDWARE_SWITCH,
+                                  NULL) == ESP_OK) {
                 s_last_output_command_time_us = edge_time_us;
             }
         } else {
@@ -323,6 +448,13 @@ esp_err_t control_manager_init(void)
         return ESP_ERR_INVALID_STATE;
     }
 
+    bool restored_output_on = false;
+    esp_err_t error = load_output_state(&restored_output_on);
+    if (error != ESP_OK) {
+        close_output_state_storage();
+        return error;
+    }
+
     const gpio_config_t output_config = {
         .pin_bit_mask = (1ULL << BOARD_OPTO_AND_LED) |
                         (1ULL << BOARD_BUZZER_SPEAK),
@@ -332,13 +464,15 @@ esp_err_t control_manager_init(void)
         .intr_type = GPIO_INTR_DISABLE,
     };
 
-    esp_err_t error = gpio_config(&output_config);
+    error = gpio_config(&output_config);
     if (error != ESP_OK) {
+        close_output_state_storage();
         return error;
     }
 
-    error = gpio_set_level(BOARD_OPTO_AND_LED, 0);
+    error = gpio_set_level(BOARD_OPTO_AND_LED, restored_output_on ? 1U : 0U);
     if (error != ESP_OK) {
+        close_output_state_storage();
         return error;
     }
     set_buzzer_active(false);
@@ -353,17 +487,19 @@ esp_err_t control_manager_init(void)
 
     error = gpio_config(&switch_config);
     if (error != ESP_OK) {
+        close_output_state_storage();
         return error;
     }
 
     const int initial_switch_level = switch_input_is_on(gpio_get_level(BOARD_SWITCH_INPUT)) ? 1 : 0;
     s_control_mutex = xSemaphoreCreateMutex();
     if (s_control_mutex == NULL) {
+        close_output_state_storage();
         return ESP_ERR_NO_MEM;
     }
 
     portENTER_CRITICAL(&s_status_lock);
-    s_status.output_on = false;
+    s_status.output_on = restored_output_on;
     s_status.switch_on = initial_switch_level != 0;
     s_status.switch_valid = true;
     s_status.switch_boot_lockout = initial_switch_level != 0;
@@ -371,7 +507,7 @@ esp_err_t control_manager_init(void)
     portEXIT_CRITICAL(&s_status_lock);
 
     if (initial_switch_level != 0) {
-        ESP_LOGW(TAG, "Hardware switch is ON at boot; output is held OFF until switch goes OFF then ON, or a web command is received");
+        ESP_LOGW(TAG, "Hardware switch is ON at boot; the restored output state is retained until switch goes OFF then ON, or a web command is received");
     }
 
     if (xTaskCreate(buzzer_task, "board_buzzer",
@@ -379,6 +515,7 @@ esp_err_t control_manager_init(void)
                     CONTROL_BUZZER_TASK_PRIORITY, &s_buzzer_task) != pdPASS) {
         vSemaphoreDelete(s_control_mutex);
         s_control_mutex = NULL;
+        close_output_state_storage();
         return ESP_ERR_NO_MEM;
     }
 
@@ -389,6 +526,7 @@ esp_err_t control_manager_init(void)
         s_buzzer_task = NULL;
         vSemaphoreDelete(s_control_mutex);
         s_control_mutex = NULL;
+        close_output_state_storage();
         return ESP_ERR_NO_MEM;
     }
 
@@ -459,14 +597,25 @@ fail_tasks:
         vSemaphoreDelete(s_control_mutex);
         s_control_mutex = NULL;
     }
-    (void)gpio_set_level(BOARD_OPTO_AND_LED, 0);
+    /* Do not force the retained output LOW if only switch-task setup failed. */
     set_buzzer_active(false);
+    close_output_state_storage();
     return error;
 }
 
 esp_err_t control_manager_set_output(bool enabled,
                                      control_output_source_t source)
 {
+    return control_manager_set_output_with_result(enabled, source, NULL);
+}
+
+esp_err_t control_manager_set_output_with_result(bool enabled,
+                                                 control_output_source_t source,
+                                                 bool *state_changed)
+{
+    if (state_changed != NULL) {
+        *state_changed = false;
+    }
     if (!s_initialized || s_control_mutex == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -480,7 +629,7 @@ esp_err_t control_manager_set_output(bool enabled,
     }
 
     const int64_t command_time_us = esp_timer_get_time();
-    const esp_err_t error = set_output_locked(enabled, source);
+    const esp_err_t error = set_output_locked(enabled, source, state_changed);
     if (error == ESP_OK) {
         s_last_output_command_time_us = command_time_us;
         if (source == CONTROL_OUTPUT_SOURCE_WEB) {
@@ -532,6 +681,16 @@ esp_err_t control_manager_set_output(bool enabled,
 {
     (void)enabled;
     (void)source;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t control_manager_set_output_with_result(bool enabled,
+                                                 control_output_source_t source,
+                                                 bool *state_changed)
+{
+    (void)enabled;
+    (void)source;
+    if (state_changed != NULL) *state_changed = false;
     return ESP_ERR_NOT_SUPPORTED;
 }
 

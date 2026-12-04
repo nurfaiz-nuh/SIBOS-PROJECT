@@ -71,8 +71,10 @@ static void file_manager_set_status(const char *text, uint32_t color)
     }
     lv_label_set_text(s_status_label,
                        ui_language_translate_text(text != NULL ? text : ""));
-    lv_obj_set_style_text_color(s_status_label, lv_color_hex(color),
-                                LV_PART_MAIN);
+    const lv_color_t status_color = color == UI_COLOR_GREEN
+        ? ui_theme_get_color(UI_THEME_COLOR_GREEN)
+        : lv_color_hex(color);
+    lv_obj_set_style_text_color(s_status_label, status_color, LV_PART_MAIN);
 }
 
 static void file_manager_clear_entries(void)

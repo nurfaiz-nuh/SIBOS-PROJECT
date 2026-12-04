@@ -6,4 +6,6 @@ idf_component_register(
         freertos
         esp_driver_gpio
         esp_timer
+    PRIV_REQUIRES
+        nvs_flash
 )

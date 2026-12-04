@@ -130,7 +130,7 @@ static void rtc_editor_refresh_network_time_button(void)
 
 static void rtc_editor_set_status(const char *message, bool error)
 {
-    const lv_color_t color = lv_color_hex(error ? UI_COLOR_RED : UI_COLOR_GREEN);
+    const lv_color_t color = error ? lv_color_hex(UI_COLOR_RED) : ui_theme_get_color(UI_THEME_COLOR_GREEN);
 
     if (s_overview_status_label != NULL) {
         lv_label_set_text(s_overview_status_label, message != NULL ? message : "");
@@ -332,7 +332,7 @@ void rtc_editor_refresh(void)
     if (s_overview_status_label != NULL) {
         lv_label_set_text(s_overview_status_label, "DS3231 DATE AND TIME");
         lv_obj_set_style_text_color(s_overview_status_label,
-                                    lv_color_hex(UI_COLOR_GREEN), LV_PART_MAIN);
+                                    ui_theme_get_color(UI_THEME_COLOR_GREEN), LV_PART_MAIN);
     }
 }
 
