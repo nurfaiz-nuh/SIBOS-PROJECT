@@ -46,6 +46,11 @@ menu "Terminal device test suite"
             depends on DEVICES_ENABLE_DS3231
             default y
 
+        config TERMINAL_TESTS_DS18B20
+            bool "Test DS18B20 external 1-Wire temperature sensor"
+            depends on DEVICES_ENABLE_DS18B20
+            default y
+
         config TERMINAL_TESTS_SD_CARD
             bool "Test SPI3 SD card"
             depends on DEVICES_ENABLE_SD_CARD

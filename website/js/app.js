@@ -8,6 +8,9 @@
     clientsPending: false, accountsPending: false, accountCreatePending: false,
     visitorNudgePending: false, visitorNudgeId: 0, visitorNudgeSequence: 0,
     visitorNudgeSoundPending: false, visitorNudgeTimer: null,
+    terminalLogPending: false, terminalLogSequence: 0, terminalLogBootId: 0, terminalLogEntries: [],
+    terminalLogFilter: "all", terminalLogPaused: false,
+    terminalCommandPending: false, terminalCommandId: 0,
     clientAction: null, clientActionPending: false,
     adminCredentialsPending: false, memberPasswordPending: false,
     memberPasswordUsername: "", accountDeletePendingUsername: "",
@@ -29,6 +32,7 @@
     "mcu-battery":{title:"Controller supply",breadcrumb:"MCU BATTERY"},
     files:{title:"Storage browser",breadcrumb:"FILE LISTS"},
     users:{title:"Access sessions",breadcrumb:"USERS"},
+    terminal:{title:"Terminal & logs",breadcrumb:"TERMINAL"},
     settings:{title:"Device settings",breadcrumb:"SETTINGS"}
   };
   const $ = (selector, root=document) => root.querySelector(selector);
@@ -49,16 +53,16 @@
     "BOARD CONTROLLER":"BOARD KENDALI","WORKSPACE":"RUANG KERJA",
     "Home":"Beranda","Charging":"Pengisian","Main Battery":"Baterai Utama",
     "Discharging":"Pengosongan","MCU Battery":"Baterai MCU","File Lists":"Daftar File",
-    "Users":"Pengguna","English":"Bahasa Inggris","Waiting for device":"Menunggu perangkat",
+    "Users":"Pengguna","Terminal":"Terminal","English":"Bahasa Inggris","Waiting for device":"Menunggu perangkat",
     "Trying to reach the board":"Mencoba menghubungi board","Settings":"Pengaturan",
     "LOCAL DEVICE INTERFACE":"ANTARMUKA PERANGKAT LOKAL",
     "Device overview":"Ringkasan perangkat","Charging input":"Masukan pengisian",
     "Main battery":"Baterai utama","Power output":"Daya output",
     "Controller supply":"Catu daya pengendali","Storage browser":"Penjelajah penyimpanan",
-    "Access sessions":"Akses sesi-sesi","Device settings":"Pengaturan perangkat",
+    "Access sessions":"Akses sesi-sesi","Terminal & logs":"Terminal & log","Device settings":"Pengaturan perangkat",
     "HOME":"BERANDA","CHARGING":"PENGISIAN","MAIN BATTERY":"BATERAI UTAMA",
     "DISCHARGING":"PENGOSONGAN","MCU BATTERY":"BATERAI MCU",
-    "FILE LISTS":"DAFTAR BERKAS","USERS":"PENGGUNA","SETTINGS":"PENGATURAN",
+    "FILE LISTS":"DAFTAR BERKAS","USERS":"PENGGUNA","TERMINAL":"TERMINAL","SETTINGS":"PENGATURAN",
     "OFFLINE":"OFFLINE","LOCAL TIME":"WAKTU LOKAL",
     "OVERVIEW / DASHBOARD":"IKHTISAR / DASBOR","Your device at a glance":"Ringkasan perangkat Anda",
     "Monitor your board, connectivity and output from one place.":"Pantau board Anda, konektivitas, dan keluarannya dari satu tempat.",
@@ -151,6 +155,29 @@
     "Recent valid samples are kept in browser memory while this page is open.":"Sampel valid terbaru disimpan di memori peramban selama halaman ini terbuka.",
     "MCU BATTERY · INA226":"BATERAI MCU · INA226",
     "STORAGE / BROWSER":"PENYIMPANAN / PERAMBAN",
+    "DIAGNOSTICS / LIVE OUTPUT":"DIAGNOSTIK / OUTPUT LANGSUNG",
+    "Inspect application logs and run the device's existing diagnostic commands.":"Periksa log aplikasi dan jalankan perintah diagnostik perangkat yang tersedia.",
+    "APPLICATION LOG STREAM":"ALIRAN LOG APLIKASI","Live ESP-IDF logs":"Log ESP-IDF langsung",
+    "ESP_LOGI/W/E only · RAM buffer · not persistent":"Hanya ESP_LOGI/W/E · buffer RAM · tidak persisten",
+    "Pause":"Jeda","Resume":"Lanjutkan","Clear view":"Bersihkan tampilan",
+    "Log severity filter":"Filter tingkat log","Waiting for log entries…":"Menunggu entri log…",
+    "Application logs will appear here once the board is running.":"Log aplikasi akan muncul di sini setelah board berjalan.",
+    "DEVICE COMMAND CONSOLE":"KONSOL PERINTAH PERANGKAT",
+    "Run a diagnostic command":"Jalankan perintah diagnostik",
+    "Uses the existing Core 0 / Core 1 device command handlers. USB Serial/JTAG remains available.":"Menggunakan handler perintah perangkat Core 0 / Core 1 yang sudah ada. USB Serial/JTAG tetap tersedia.",
+    "Only the existing device commands are accepted. No general-purpose shell is exposed.":"Hanya perintah perangkat yang sudah tersedia yang diterima. Tidak ada shell umum yang dibuka.",
+    "CONNECTING TO LOG STREAM":"MENGHUBUNGKAN ALIRAN LOG",
+    "LIVE LOG CAPTURE":"PENANGKAPAN LOG LANGSUNG",
+    "LOG BUFFER OVERRUN · OLDER ENTRIES LOST":"BUFFER LOG PENUH · ENTRI LAMA HILANG",
+    "DEVICE RESTART DETECTED · SYNCING LOGS":"PERANGKAT DIMULAI ULANG · MENYINKRONKAN LOG",
+    "Device restarted · loading new log stream…":"Perangkat dimulai ulang · memuat aliran log baru…",
+    "LOG STREAM UNAVAILABLE":"ALIRAN LOG TIDAK TERSEDIA",
+    "No entries match this severity filter.":"Tidak ada entri sesuai filter tingkat ini.",
+    "Log stream unavailable":"Aliran log tidak tersedia",
+    "Browser command worker is not enabled.":"Worker perintah browser belum diaktifkan.",
+    "Command is already running.":"Perintah lain masih berjalan.",
+    "Command result is no longer available.":"Hasil perintah tidak lagi tersedia.",
+    "Command output was truncated.":"Output perintah dipotong.",
     "Browse files and directories available on the board.":"Jelajahi berkas dan direktori yang tersedia pada board.",
     "CHECKING STORAGE":"MEMERIKSA PENYIMPANAN","DEVICE STORAGE":"PENYIMPANAN PERANGKAT",
     "Checking storage":"Memeriksa penyimpanan",
@@ -493,7 +520,8 @@
 
   function showPage(name) {
     if (!pageMeta[name]) name = "home";
-    if (name === "users" && state.auth.role !== "admin") name = "home";
+    if ((name === "users" || name === "terminal") &&
+        state.auth.role !== "admin") name = "home";
     state.activePage = name;
     $$(".page").forEach((page) => {
       const active = page.dataset.page === name;
@@ -511,6 +539,9 @@
     document.title = translateValue(pageMeta[name].title) + " · SIBOS Solar Energy Monitor";
     closeSidebar();
     if (name === "files") refreshFiles();
+    if (name === "terminal" && state.auth.role === "admin") {
+      refreshTerminalLogs();
+    }
     if (name === "users" && state.auth.role === "admin") {
       refreshClients();
       refreshUserAccounts();
@@ -2144,6 +2175,8 @@
     $("#logout-button").hidden = false;
     const usersNav = $('[data-page-target="users"]');
     if (usersNav) usersNav.hidden = !isAdmin;
+    const terminalNav = $('[data-page-target="terminal"]');
+    if (terminalNav) terminalNav.hidden = !isAdmin;
     $("#storage-source-nvs").hidden = !isAdmin;
     if (!isAdmin && state.filesSource === "nvs") {
       state.filesSource = "sd";
@@ -2381,6 +2414,206 @@
     showAuthGate(true, "Your session expired. Sign in again to continue.");
   }
 
+
+  function renderTerminalLogs() {
+    const windowElement = $("#terminal-log-window");
+    if (!windowElement) return;
+
+    const visibleEntries = state.terminalLogEntries.filter((entry) =>
+      state.terminalLogFilter === "all" || entry.level === state.terminalLogFilter
+    );
+    const fragment = document.createDocumentFragment();
+
+    if (visibleEntries.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "terminal-log-empty";
+      empty.textContent = state.terminalLogEntries.length === 0
+        ? "Application logs will appear here once the board is running."
+        : "No entries match this severity filter.";
+      empty.dataset.noTranslate = "true";
+      fragment.appendChild(empty);
+    } else {
+      visibleEntries.forEach((entry) => {
+        const row = document.createElement("div");
+        row.className = "terminal-log-entry";
+        row.dataset.level = entry.level;
+        const time = document.createElement("span");
+        time.className = "terminal-log-time";
+        time.textContent = "+" + (Number(entry.time_ms || 0) / 1000).toFixed(3) + "s";
+        const level = document.createElement("span");
+        level.className = "terminal-log-level";
+        level.textContent = entry.level;
+        const message = document.createElement("span");
+        message.className = "terminal-log-text";
+        message.textContent = entry.text || "";
+        message.dataset.noTranslate = "true";
+        row.append(time, level, message);
+        fragment.appendChild(row);
+      });
+    }
+
+    windowElement.replaceChildren(fragment);
+    windowElement.scrollTop = windowElement.scrollHeight;
+    $("#terminal-log-count").textContent =
+      visibleEntries.length + (visibleEntries.length === 1 ? " ENTRY" : " ENTRIES");
+  }
+
+  async function refreshTerminalLogs() {
+    if (state.terminalLogPending || state.terminalLogPaused ||
+        !state.auth.authenticated || state.auth.role !== "admin" ||
+        state.activePage !== "terminal") return;
+
+    state.terminalLogPending = true;
+    try {
+      const query = "?after=" + encodeURIComponent(state.terminalLogSequence) + "&limit=24";
+      const data = await requestJson("/api/terminal/logs" + query);
+      const bootId = Number(data.boot_id) >>> 0;
+      if (bootId !== 0 && state.terminalLogBootId !== 0 &&
+          bootId !== state.terminalLogBootId) {
+        state.terminalLogBootId = bootId;
+        state.terminalLogSequence = 0;
+        state.terminalLogEntries = [];
+        renderTerminalLogs();
+        setTag($("#terminal-capture-status"),
+               "DEVICE RESTART DETECTED · SYNCING LOGS", "online");
+        $("#terminal-log-status").textContent =
+          "Device restarted · loading new log stream…";
+        return;
+      }
+      if (bootId !== 0) state.terminalLogBootId = bootId;
+      if (Array.isArray(data.entries)) {
+        data.entries.forEach((entry) => {
+          const sequence = Number(entry.sequence);
+          if (!Number.isFinite(sequence) || sequence <= state.terminalLogSequence) return;
+          state.terminalLogEntries.push({
+            sequence,
+            time_ms: Number(entry.time_ms) || 0,
+            level: entry.level === "W" || entry.level === "E" ? entry.level : "I",
+            text: String(entry.text || "")
+          });
+          state.terminalLogSequence = sequence;
+        });
+      }
+      if (state.terminalLogEntries.length > 120) {
+        state.terminalLogEntries.splice(0, state.terminalLogEntries.length - 120);
+      }
+      const status = $("#terminal-capture-status");
+      if (data.dropped === true) {
+        setTag(status, "LOG BUFFER OVERRUN · OLDER ENTRIES LOST", "error");
+      } else {
+        setTag(status, "LIVE LOG CAPTURE", "online");
+      }
+      $("#terminal-log-status").textContent = "Latest sequence · #" + (state.terminalLogSequence || 0);
+      renderTerminalLogs();
+    } catch (error) {
+      if (error.status === 401) {
+        handleAuthenticationExpired();
+      } else if (error.status === 403) {
+        showPage("home");
+      } else {
+        setTag($("#terminal-capture-status"), "LOG STREAM UNAVAILABLE", "error");
+        $("#terminal-log-status").textContent = error.message || "Log stream unavailable";
+      }
+    } finally {
+      state.terminalLogPending = false;
+    }
+  }
+
+  function appendTerminalCommandOutput(text) {
+    const output = $("#terminal-command-output");
+    const next = String(text || "");
+    output.textContent += next;
+    if (output.textContent.length > 12000) {
+      output.textContent = output.textContent.slice(-12000);
+    }
+    $("#terminal-command-history").scrollTop =
+      $("#terminal-command-history").scrollHeight;
+  }
+
+  async function submitTerminalCommand(event) {
+    event.preventDefault();
+    if (state.terminalCommandPending || state.auth.role !== "admin") return;
+
+    const input = $("#terminal-command-input");
+    const button = $("#terminal-command-submit");
+    const command = input.value.trim();
+    if (!command) return;
+
+    state.terminalCommandPending = true;
+    input.disabled = true;
+    button.disabled = true;
+    button.textContent = "RUNNING…";
+    appendTerminalCommandOutput("\ndevice> " + command + "\n");
+
+    try {
+      const response = await fetch("/api/terminal/command", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: {
+          "Accept": "application/json",
+          "Content-Type": "text/plain"
+        },
+        body: command
+      });
+      let submitted = {};
+      try { submitted = await response.json(); } catch (_) {}
+      if (!response.ok || submitted.ok !== true || !submitted.id) {
+        const error = new Error(
+          response.status === 409 ? "Command is already running." :
+          response.status === 503 ? "Browser command worker is not enabled." :
+          "The command could not be submitted (HTTP " + response.status + ")."
+        );
+        error.status = response.status;
+        throw error;
+      }
+
+      state.terminalCommandId = Number(submitted.id);
+      let result = null;
+      for (let attempt = 0; attempt < 80; ++attempt) {
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
+        result = await requestJson(
+          "/api/terminal/command/result?id=" +
+          encodeURIComponent(state.terminalCommandId)
+        );
+        if (result.done === true) break;
+      }
+      if (!result || result.done !== true) {
+        appendTerminalCommandOutput("Command is still running. Submit no further command until its result is retrieved.\n");
+      } else {
+        appendTerminalCommandOutput(result.output || "");
+        if (result.output && !result.output.endsWith("\n")) {
+          appendTerminalCommandOutput("\n");
+        }
+        if (result.truncated === true) {
+          appendTerminalCommandOutput("[Command output was truncated.]\n");
+        }
+      }
+      input.value = "";
+    } catch (error) {
+      appendTerminalCommandOutput(
+        (error.message || "Command failed.") + "\n"
+      );
+      if (error.status === 401) handleAuthenticationExpired();
+    } finally {
+      state.terminalCommandPending = false;
+      input.disabled = false;
+      button.disabled = false;
+      button.textContent = "RUN";
+      input.focus();
+    }
+  }
+
+  function setTerminalLogFilter(filter) {
+    state.terminalLogFilter = filter;
+    $$(".terminal-filter").forEach((button) => {
+      const active = button.dataset.terminalFilter === filter;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    renderTerminalLogs();
+  }
+
   function bindEvents() {
     $("#auth-form").addEventListener("submit", submitAuthentication);
     $("#logout-button").addEventListener("click", logout);
@@ -2390,6 +2623,20 @@
     $("#sidebar-close").addEventListener("click",closeSidebar);
     $("#sidebar-backdrop").addEventListener("click",closeSidebar);
     $("#file-refresh").addEventListener("click",refreshFiles);
+    $("#terminal-command-form").addEventListener("submit", submitTerminalCommand);
+    $("#terminal-log-pause").addEventListener("click", () => {
+      state.terminalLogPaused = !state.terminalLogPaused;
+      setLanguageText($("#terminal-log-pause"),
+                      state.terminalLogPaused ? "Resume" : "Pause");
+      if (!state.terminalLogPaused) refreshTerminalLogs();
+    });
+    $("#terminal-log-clear").addEventListener("click", () => {
+      state.terminalLogEntries = [];
+      renderTerminalLogs();
+    });
+    $$(".terminal-filter").forEach((button) => {
+      button.addEventListener("click", () => setTerminalLogFilter(button.dataset.terminalFilter));
+    });
     $("#user-create-form").addEventListener("submit",createUserAccount);
     document.addEventListener("visibilitychange", syncVisitorNudgePolling);
     $("#admin-credentials-form").addEventListener("submit",updateAdminCredentials);
@@ -2457,6 +2704,9 @@
     window.setInterval(refreshTelemetry,1000);
     window.setInterval(() => { if (state.activePage === "files") refreshFiles(); },15000);
     window.setInterval(() => { if (state.activePage === "users") refreshClients(); },1000);
+    window.setInterval(() => {
+      if (state.activePage === "terminal" && !state.terminalLogPaused) refreshTerminalLogs();
+    },1000);
     window.setInterval(pollAuthenticationRestore, 5000);
   }
 

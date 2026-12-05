@@ -4,6 +4,7 @@
 #include "esp_log.h"
 #include "project_config.h"
 #include "sys_mon.h"
+#include "terminal_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -11,6 +12,9 @@ static const char *TAG = "main";
 
 extern "C" void app_main(void)
 {
+    /* Start the normal ESP_LOG capture before application startup messages.
+     * ROM and bootloader output remains outside the browser log stream. */
+    (void)terminal_log_capture_init();
     ESP_LOGI(TAG, "Starting lvgl_wifi");
 
 #if defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY

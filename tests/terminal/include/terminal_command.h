@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -9,8 +10,22 @@
 extern "C" {
 #endif
 
-/* Starts the USB Serial/JTAG command task on Core 0. */
+#define TERMINAL_COMMAND_WEB_MAX_LENGTH 128U
+#define TERMINAL_COMMAND_WEB_OUTPUT_MAX 2048U
+
+/* Starts the USB Serial/JTAG console and the isolated browser command worker. */
 esp_err_t terminal_command_start(void);
+
+/* Queue one allow-listed device command for execution outside HTTPD context. */
+esp_err_t terminal_command_submit_web(const char *command,
+                                      uint32_t *request_id);
+
+/* Read a completed browser command. A completed result is consumed by this call. */
+esp_err_t terminal_command_get_web_result(uint32_t request_id,
+                                          char *output,
+                                          size_t output_size,
+                                          bool *done,
+                                          bool *truncated);
 
 /*
  * Called by the Core 1 owner task. It services at most one pending request

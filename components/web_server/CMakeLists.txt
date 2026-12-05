@@ -32,6 +32,7 @@ idf_component_register(
         esp_common
         wifi_manager
         control
+        terminal
         esp_event
         esp_netif
         esp_wifi

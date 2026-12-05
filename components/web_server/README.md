@@ -80,6 +80,26 @@ Every handled dashboard/API request records the client's IPv4 address and a coar
 
 This is request-based observation, not a Wi-Fi association list. In STA mode the ESP32 sees only clients that actually contact its HTTP server. The IP/browser pair is a practical grouping key, not a guaranteed physical-device identity: NAT, shared devices, browser privacy settings and identical User-Agent strings can cause multiple people/devices to appear as one entry. Records are RAM-only and reset when the ESP32 restarts.
 
+## Administrator Terminal and application logs
+
+The browser includes a Terminal page in the sidebar for authenticated administrators only. The navigation item is hidden for member accounts, and every Terminal HTTP endpoint independently requires an administrator session. Command submission also requires a same-origin request.
+
+Normal ESP-IDF log capture is installed from `app_main` using ESP-IDF's `esp_log_set_vprintf()` output callback. It observes normal `ESP_LOG*` output from both application code and ESP-IDF components after the hook is installed. The callback copies and forwards the log output to the previously configured serial handler, so the USB Serial/JTAG console continues to receive the normal ESP-IDF output. The browser log stream keeps only `ESP_LOGI`, `ESP_LOGW`, and `ESP_LOGE` entries and renders them with separate severity colors. It does not capture direct `printf()` or the terminal command module's `console_printf()` output. ROM/bootloader messages emitted before `app_main` are not included.
+
+The log history is a fixed RAM-only ring buffer of 80 entries (up to 192 characters per entry); it is not persisted to NVS or the SD card and is cleared on reboot. The browser requests entries by sequence cursor in small batches. Each response includes a per-boot identifier so a tab left open across an ESP32 restart can discard its stale cursor and resume from the new buffer. When entries are overwritten before a browser reads them, the response marks the overrun and the page reports that older entries were lost. The callback uses a short critical section for ring-buffer updates and forwards each log using the previous `vprintf` handler.
+
+The browser command form reuses the existing `terminal_command.c` parser and its device command handlers. It accepts the same diagnostic commands as the USB Serial/JTAG console (for example `help`, `ina check`, `ina data`, `rtc check`, `dsb check`, `dsb data`, `pzdc data`, `pzac check`, `card check`, `disp check`, and `buzzer test`). The request is queued to a dedicated Core 0 worker rather than running inside an HTTPD handler; commands requesting Core 1 data continue to use the existing Core 1 request/response queue. Browser command text output is captured separately and displayed as plain text, without being injected into the ESP-IDF log stream. The physical USB Serial/JTAG terminal remains available and is serialized against browser command execution.
+
+The browser API is intentionally **not** a general-purpose shell. It does not execute arbitrary system commands, scripts, or shell metacharacters; only the commands already recognized by the existing device command parser are available.
+
+- `GET /api/terminal/logs?after=<sequence>&limit=<count>` — retrieves buffered normal `ESP_LOGI/W/E` entries after the supplied cursor, with a per-boot identifier; administrator-only.
+- `POST /api/terminal/command` — submits one allow-listed command as a plain-text body; administrator-only and same-origin. Only one browser command may be in flight.
+- `GET /api/terminal/command/result?id=<request-id>` — polls for the completed plain-text output of a submitted command; administrator-only.
+
+The Terminal page polls the log stream while it is selected. Pause stops browser polling without stopping device logging or ring-buffer capture; Clear view only clears the current browser display and does not erase the device's ring buffer. The command transcript is browser-side and is not retained across page reloads.
+
+**Security note:** these endpoints use the same HTTP session cookie as the rest of the dashboard. The administrator-only check limits access by account role, but the current HTTP-only transport does not encrypt the session cookie or command contents in transit. Keep the service on a trusted local network until HTTPS is implemented.
+
 ## Future HTTPS / domain work
 
 The certificate-generation helper is retained for a later HTTPS implementation:

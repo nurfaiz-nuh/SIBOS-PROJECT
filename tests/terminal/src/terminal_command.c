@@ -20,6 +20,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
@@ -32,14 +33,18 @@
 #error "Interactive terminal commands require USB Serial/JTAG as the primary console"
 #endif
 
-#define TERMINAL_COMMAND_LINE_SIZE       128
+#define TERMINAL_COMMAND_LINE_SIZE       TERMINAL_COMMAND_WEB_MAX_LENGTH
 #define TERMINAL_CORE1_QUEUE_DEPTH       2
 #define TERMINAL_CORE1_RESPONSE_TIMEOUT  pdMS_TO_TICKS(3000)
 #define TERMINAL_COMMAND_POLL_MS         10
+#define TERMINAL_WEB_COMMAND_TASK_STACK  4096U
+#define TERMINAL_WEB_COMMAND_QUEUE_DEPTH 1U
+#define TERMINAL_USB_COMMAND_TASK_STACK  4096U
 
 typedef enum {
     COMMAND_DEVICE_INA226 = 0,
     COMMAND_DEVICE_DS3231,
+    COMMAND_DEVICE_DS18B20,
     COMMAND_DEVICE_PZEM017,
     COMMAND_DEVICE_PZEM004T,
     COMMAND_DEVICE_SD_CARD,
@@ -66,25 +71,65 @@ typedef struct {
     uint16_t display_height;
 } core1_command_response_t;
 
+typedef struct {
+    uint32_t request_id;
+    char command[TERMINAL_COMMAND_LINE_SIZE];
+} terminal_web_command_request_t;
+
 static const char *TAG = "terminal_command";
 
 static QueueHandle_t s_core1_request_queue;
 static QueueHandle_t s_core1_response_queue;
+static QueueHandle_t s_web_command_queue;
+static SemaphoreHandle_t s_console_output_mutex;
+static SemaphoreHandle_t s_web_command_state_mutex;
 static uint32_t s_next_request_id;
+static uint32_t s_web_command_id;
+static bool s_web_command_active;
+static bool s_web_command_done;
+static bool s_web_output_capture;
+static bool s_web_output_truncated;
+static size_t s_web_output_length;
+static char s_web_command_output[TERMINAL_COMMAND_WEB_OUTPUT_MAX];
 static int s_usb_console_fd = -1;
 static FILE *s_usb_console_output;
 
 static void console_printf(const char *format, ...)
 {
-    if (s_usb_console_output == NULL) {
-        return;
+    if (s_console_output_mutex != NULL) {
+        (void)xSemaphoreTakeRecursive(s_console_output_mutex, portMAX_DELAY);
     }
 
     va_list args;
     va_start(args, format);
-    (void)vfprintf(s_usb_console_output, format, args);
+    if (s_web_output_capture) {
+        const size_t available =
+            (s_web_output_length < sizeof(s_web_command_output))
+                ? sizeof(s_web_command_output) - s_web_output_length
+                : 0U;
+        if (available > 1U) {
+            const int written = vsnprintf(s_web_command_output + s_web_output_length,
+                                          available, format, args);
+            if (written < 0) {
+                s_web_output_truncated = true;
+            } else if ((size_t)written >= available) {
+                s_web_output_length = sizeof(s_web_command_output) - 1U;
+                s_web_output_truncated = true;
+            } else {
+                s_web_output_length += (size_t)written;
+            }
+        } else {
+            s_web_output_truncated = true;
+        }
+    } else if (s_usb_console_output != NULL) {
+        (void)vfprintf(s_usb_console_output, format, args);
+        (void)fflush(s_usb_console_output);
+    }
     va_end(args);
-    (void)fflush(s_usb_console_output);
+
+    if (s_console_output_mutex != NULL) {
+        (void)xSemaphoreGiveRecursive(s_console_output_mutex);
+    }
 }
 
 static const char *command_device_name(command_device_t device)
@@ -92,6 +137,7 @@ static const char *command_device_name(command_device_t device)
     switch (device) {
     case COMMAND_DEVICE_INA226: return "INA226";
     case COMMAND_DEVICE_DS3231: return "DS3231";
+    case COMMAND_DEVICE_DS18B20: return "DS18B20";
     case COMMAND_DEVICE_PZEM017: return "PZEM-017";
     case COMMAND_DEVICE_PZEM004T: return "PZEM-004T";
     case COMMAND_DEVICE_SD_CARD: return "SD Card";
@@ -106,15 +152,17 @@ static void print_help(void)
     console_printf("  buzzer test               Trigger one diagnostic buzzer pulse\n");
     console_printf("  ina check                 INA226 connectivity/status\n");
     console_printf("  rtc check                 DS3231 connectivity/status\n");
+    console_printf("  dsb check                 DS18B20 1-Wire connectivity/status\n");
     console_printf("  pzdc check                PZEM-017 connectivity/status\n");
-    console_printf("  pz ac check               PZEM-004T connectivity/status\n");
+    console_printf("  pzac check                PZEM-004T connectivity/status\n");
     console_printf("  card check                SD-card mount status\n");
     console_printf("  disp check                Display/LVGL status (Core 1)\n");
     console_printf("\n");
     console_printf("  ina data [core0|core1]    INA226 measurements\n");
     console_printf("  rtc data [core0|core1]    RTC date/time and temperature\n");
+    console_printf("  dsb data [core0|core1]    DS18B20 temperature measurement\n");
     console_printf("  pzdc data [core0|core1]   PZEM-017 DC measurements\n");
-    console_printf("  pz ac data [core0|core1]  PZEM-004T AC measurements\n");
+    console_printf("  pzac data [core0|core1]   PZEM-004T AC measurements\n");
     console_printf("  help                      Show this help\n");
     console_printf("\n");
     console_printf("Checks always run on the device-owning core; do not add a core name.\n");
@@ -128,10 +176,11 @@ static bool parse_device(const char *token, command_device_t *device)
         *device = COMMAND_DEVICE_INA226;
     } else if (strcasecmp(token, "rtc") == 0) {
         *device = COMMAND_DEVICE_DS3231;
+    } else if (strcasecmp(token, "dsb") == 0) {
+        *device = COMMAND_DEVICE_DS18B20;
     } else if (strcasecmp(token, "pzdc") == 0) {
         *device = COMMAND_DEVICE_PZEM017;
-    } else if (strcasecmp(token, "pz ac") == 0 ||
-               strcasecmp(token, "pzac") == 0) {
+    } else if (strcasecmp(token, "pzac") == 0) {
         *device = COMMAND_DEVICE_PZEM004T;
     } else if (strcasecmp(token, "card") == 0) {
         *device = COMMAND_DEVICE_SD_CARD;
@@ -246,6 +295,17 @@ static void execute_check_core0(command_device_t device)
                             snapshot.ina226_next_retry_us);
         break;
 
+    case COMMAND_DEVICE_DS18B20:
+        console_printf("DS18B20: %s\n",
+                       snapshot.ds18b20_temperature_valid ? "READY" : "NOT READY");
+        console_printf("  Last error: %s\n",
+                       esp_err_to_name(snapshot.ds18b20_temperature_last_error));
+        if (snapshot.ds18b20_temperature_valid) {
+            console_printf("  Temperature: %.2f C\n",
+                           snapshot.ds18b20_temperature_c);
+        }
+        break;
+
     case COMMAND_DEVICE_DS3231:
         print_device_status("DS3231", snapshot.rtc_status,
                             snapshot.rtc_last_error,
@@ -327,6 +387,18 @@ static void print_measurements(command_device_t device,
         }
         break;
 
+    case COMMAND_DEVICE_DS18B20:
+        if (!snapshot->ds18b20_temperature_valid) {
+            console_printf("DS18B20 has no valid measurement in the latest snapshot.\n");
+            console_printf("Last error: %s\n",
+                           esp_err_to_name(snapshot->ds18b20_temperature_last_error));
+            return;
+        }
+        console_printf("DS18B20 measurements\n");
+        console_printf("  Temperature: %.2f C\n",
+                       snapshot->ds18b20_temperature_c);
+        break;
+
     case COMMAND_DEVICE_PZEM004T:
         if (!snapshot->pzem004t_valid) {
             console_printf("PZEM-004T has no valid measurement in the latest snapshot.\n");
@@ -374,7 +446,11 @@ static void print_measurements(command_device_t device,
     }
 
     console_printf("  Device status: %s\n",
-                   device_status_name(device == COMMAND_DEVICE_INA226
+                   device_status_name(device == COMMAND_DEVICE_DS18B20
+                                          ? (snapshot->ds18b20_temperature_valid
+                                                 ? DEVICE_STATUS_READY
+                                                 : DEVICE_STATUS_UNAVAILABLE)
+                                      : device == COMMAND_DEVICE_INA226
                                           ? snapshot->ina226_status
                                       : device == COMMAND_DEVICE_DS3231
                                           ? snapshot->rtc_status
@@ -516,14 +592,9 @@ static void process_command(char *line)
     }
 
     command_device_t device;
-    size_t operation_index = 1;
+    const size_t operation_index = 1;
 
-    /* The selected AC alias is deliberately two words: "pz ac". */
-    if (strcasecmp(tokens[0], "pz") == 0 && token_count >= 2 &&
-        strcasecmp(tokens[1], "ac") == 0) {
-        device = COMMAND_DEVICE_PZEM004T;
-        operation_index = 2;
-    } else if (!parse_device(tokens[0], &device)) {
+    if (!parse_device(tokens[0], &device)) {
         console_printf("Unknown device '%s'. Type 'help' for commands.\n", tokens[0]);
         return;
     }
@@ -574,6 +645,140 @@ static void process_command(char *line)
     console_printf("Unknown operation '%s'. Use 'check' or 'data'.\n", operation);
 }
 
+static void terminal_web_command_task(void *arg)
+{
+    (void)arg;
+    terminal_web_command_request_t request;
+
+    while (true) {
+        if (xQueueReceive(s_web_command_queue, &request, portMAX_DELAY) != pdPASS) {
+            continue;
+        }
+
+        (void)xSemaphoreTakeRecursive(s_console_output_mutex, portMAX_DELAY);
+        s_web_output_length = 0U;
+        s_web_output_truncated = false;
+        s_web_command_output[0] = '\0';
+        s_web_output_capture = true;
+        process_command(request.command);
+        s_web_output_capture = false;
+
+        if (s_web_output_length == 0U) {
+            (void)strlcpy(s_web_command_output,
+                          "Command completed without text output.\n",
+                          sizeof(s_web_command_output));
+            s_web_output_length = strlen(s_web_command_output);
+        }
+        (void)xSemaphoreGiveRecursive(s_console_output_mutex);
+
+        (void)xSemaphoreTake(s_web_command_state_mutex, portMAX_DELAY);
+        if (request.request_id == s_web_command_id) {
+            s_web_command_done = true;
+        }
+        (void)xSemaphoreGive(s_web_command_state_mutex);
+    }
+}
+
+esp_err_t terminal_command_submit_web(const char *command,
+                                      uint32_t *request_id)
+{
+    if (command == NULL || request_id == NULL ||
+        s_web_command_queue == NULL ||
+        s_web_command_state_mutex == NULL ||
+        s_console_output_mutex == NULL) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+
+    const size_t length = strnlen(command, TERMINAL_COMMAND_LINE_SIZE);
+    if (length == 0U || length >= TERMINAL_COMMAND_LINE_SIZE) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (size_t index = 0U; index < length; ++index) {
+        const unsigned char value = (unsigned char)command[index];
+        if (value < 0x20U || value > 0x7EU) {
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
+
+    (void)xSemaphoreTake(s_web_command_state_mutex, portMAX_DELAY);
+    if (s_web_command_active) {
+        (void)xSemaphoreGive(s_web_command_state_mutex);
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    ++s_web_command_id;
+    if (s_web_command_id == 0U) {
+        ++s_web_command_id;
+    }
+    s_web_command_active = true;
+    s_web_command_done = false;
+    const uint32_t new_request_id = s_web_command_id;
+    (void)xSemaphoreGive(s_web_command_state_mutex);
+
+    (void)xSemaphoreTakeRecursive(s_console_output_mutex, portMAX_DELAY);
+    s_web_output_length = 0U;
+    s_web_output_truncated = false;
+    s_web_output_capture = false;
+    s_web_command_output[0] = '\0';
+    (void)xSemaphoreGiveRecursive(s_console_output_mutex);
+
+    terminal_web_command_request_t request = {0};
+    request.request_id = new_request_id;
+    (void)strlcpy(request.command, command, sizeof(request.command));
+    if (xQueueSend(s_web_command_queue, &request, 0) != pdPASS) {
+        (void)xSemaphoreTake(s_web_command_state_mutex, portMAX_DELAY);
+        if (s_web_command_id == new_request_id) {
+            s_web_command_active = false;
+            s_web_command_done = false;
+        }
+        (void)xSemaphoreGive(s_web_command_state_mutex);
+        return ESP_ERR_TIMEOUT;
+    }
+
+    *request_id = new_request_id;
+    return ESP_OK;
+}
+
+esp_err_t terminal_command_get_web_result(uint32_t request_id,
+                                          char *output,
+                                          size_t output_size,
+                                          bool *done,
+                                          bool *truncated)
+{
+    if (request_id == 0U || output == NULL || output_size == 0U ||
+        done == NULL || truncated == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s_web_command_state_mutex == NULL ||
+        s_console_output_mutex == NULL) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+
+    output[0] = '\0';
+    *done = false;
+    *truncated = false;
+
+    (void)xSemaphoreTake(s_web_command_state_mutex, portMAX_DELAY);
+    if (!s_web_command_active || request_id != s_web_command_id) {
+        (void)xSemaphoreGive(s_web_command_state_mutex);
+        return ESP_ERR_NOT_FOUND;
+    }
+    *done = s_web_command_done;
+
+    if (*done) {
+        (void)xSemaphoreTakeRecursive(s_console_output_mutex, portMAX_DELAY);
+        const size_t output_length = strlcpy(output, s_web_command_output,
+                                             output_size);
+        *truncated = s_web_output_truncated ||
+                     output_length >= output_size;
+        (void)xSemaphoreGiveRecursive(s_console_output_mutex);
+        s_web_command_active = false;
+        s_web_command_done = false;
+    }
+    (void)xSemaphoreGive(s_web_command_state_mutex);
+    return ESP_OK;
+}
+
 static void terminal_command_task(void *arg)
 {
     (void)arg;
@@ -603,7 +808,13 @@ static void terminal_command_task(void *arg)
                                    (unsigned)(TERMINAL_COMMAND_LINE_SIZE - 1));
                 } else if (line_length > 0) {
                     line[line_length] = '\0';
+                    if (s_console_output_mutex != NULL) {
+                        (void)xSemaphoreTakeRecursive(s_console_output_mutex, portMAX_DELAY);
+                    }
                     process_command(line);
+                    if (s_console_output_mutex != NULL) {
+                        (void)xSemaphoreGiveRecursive(s_console_output_mutex);
+                    }
                 }
                 line_length = 0;
                 line_overflow = false;
@@ -642,7 +853,21 @@ esp_err_t terminal_command_start(void)
                                          sizeof(core1_command_request_t));
     s_core1_response_queue = xQueueCreate(TERMINAL_CORE1_QUEUE_DEPTH,
                                           sizeof(core1_command_response_t));
-    if (s_core1_request_queue == NULL || s_core1_response_queue == NULL) {
+    s_web_command_queue = xQueueCreate(TERMINAL_WEB_COMMAND_QUEUE_DEPTH,
+                                       sizeof(terminal_web_command_request_t));
+    s_console_output_mutex = xSemaphoreCreateRecursiveMutex();
+    s_web_command_state_mutex = xSemaphoreCreateMutex();
+    if (s_core1_request_queue == NULL || s_core1_response_queue == NULL ||
+        s_web_command_queue == NULL || s_console_output_mutex == NULL ||
+        s_web_command_state_mutex == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    const BaseType_t web_worker_result = xTaskCreatePinnedToCore(
+        terminal_web_command_task, "terminal_web_command",
+        TERMINAL_WEB_COMMAND_TASK_STACK, NULL, 3, NULL, 0);
+    if (web_worker_result != pdPASS) {
+        ESP_LOGE(TAG, "Could not create browser command worker");
         return ESP_ERR_NO_MEM;
     }
 
@@ -668,7 +893,8 @@ esp_err_t terminal_command_start(void)
     (void)setvbuf(s_usb_console_output, NULL, _IONBF, 0);
 
     const BaseType_t task_result = xTaskCreatePinnedToCore(
-        terminal_command_task, "terminal_command", 4096, NULL, 4, NULL, 0);
+        terminal_command_task, "terminal_command",
+        TERMINAL_USB_COMMAND_TASK_STACK, NULL, 4, NULL, 0);
     if (task_result != pdPASS) {
         ESP_LOGE(TAG, "Could not create USB Serial/JTAG command task");
         return ESP_ERR_NO_MEM;
@@ -710,6 +936,27 @@ void terminal_command_core1_poll(bool display_ready,
 
 esp_err_t terminal_command_start(void)
 {
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t terminal_command_submit_web(const char *command,
+                                      uint32_t *request_id)
+{
+    (void)command;
+    (void)request_id;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t terminal_command_get_web_result(uint32_t request_id,
+                                          char *output,
+                                          size_t output_size,
+                                          bool *done,
+                                          bool *truncated)
+{
+    (void)request_id;
+    if (output != NULL && output_size > 0U) output[0] = '\0';
+    if (done != NULL) *done = false;
+    if (truncated != NULL) *truncated = false;
     return ESP_ERR_NOT_SUPPORTED;
 }
 

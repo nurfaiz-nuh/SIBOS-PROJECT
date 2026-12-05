@@ -7,8 +7,8 @@
   <meta name="description" content="ESP32-S3 energy monitoring and board control dashboard.">
   <title>Solar Energy Monitor · SIBOS</title>
   <link rel="icon" type="image/png" href="/favicon.png?v=20261203-brand2">
-  <link rel="stylesheet" href="/css/style.css?v=20261205-sidebar-battery1">
-  <script src="/js/app.js?v=20261205-main-battery-width1" defer></script>
+  <link rel="stylesheet" href="/css/style.css?v=20261205-terminal1">
+  <script src="/js/app.js?v=20261205-terminal1" defer></script>
 </head>
 <body>
   <section class="auth-gate" id="auth-gate" aria-labelledby="auth-title">
@@ -65,6 +65,7 @@
         <button class="nav-link" type="button" data-page-target="mcu-battery"><svg class="nav-battery-icon" viewBox="5 0 28 26" aria-hidden="true"><rect x="8" y="9" width="15" height="10" rx="1.7"/><rect class="battery-icon-fill" data-battery-fill="mcu" x="10" y="11" width="0" height="6" rx=".7"/><path d="M24 12v4"/><g class="battery-badge battery-badge-chip"><rect x="2.4" y="2.6" width="5.4" height="5.4" rx=".8"/><path d="M3.9 1v1.6m2.4-1.6v1.6M3.9 8v1.6m2.4-1.6v1.6M.8 4.1h1.6m-1.6 2.4h1.6M7.8 4.1h1.6M7.8 6.5h1.6"/></g></svg><span>MCU Battery</span><kbd>05</kbd></button>
         <button class="nav-link" type="button" data-page-target="files"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></svg><span>File Lists</span><kbd>06</kbd></button>
         <button class="nav-link" type="button" data-page-target="users"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1zM16 5.5a3 3 0 0 1 0 5.8M18 14a4 4 0 0 1 3 4v2"/></svg><span>Users</span><kbd>07</kbd></button>
+        <button class="nav-link" type="button" data-page-target="terminal" id="terminal-nav" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg><span>Terminal</span><kbd>08</kbd></button>
       </nav>
       <div class="sidebar-bottom">
         <div class="sidebar-status"><span class="status-pulse" id="sidebar-status-dot"></span><span><strong id="sidebar-status-title">Waiting for device</strong><small id="sidebar-status-caption">Trying to reach the board</small></span></div>
@@ -278,6 +279,50 @@
           <section class="panel users-table account-security"><div class="panel-heading"><div><span class="eyebrow">ACCOUNT SECURITY</span><h3>Current session</h3></div><span class="muted-label">HTTP</span></div><div class="account-security-content"><div class="auth-account-details"><div><span>Account</span><strong id="users-account-detail">—</strong></div><div><span>Role</span><strong id="users-account-role">User</strong></div><div><span>Session</span><strong>HttpOnly session cookie · 8-hour sliding expiry</strong></div><div><span>Credential storage</span><strong>Salted PBKDF2-SHA256 verifier in NVS</strong></div></div><div class="account-actions"><button class="action-button action-off" id="users-logout-button" type="button">SIGN OUT</button></div></div></section>
           <div class="info-note"><span class="note-icon">i</span><span>Client records identify an IP address and browser family, not a guaranteed physical device. Multiple devices behind the same router may share one IP address. Authenticated entries display their account name and role.</span></div>
           <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>ACCESS CONTROL</span></footer>
+        </section>
+
+        <section class="page" data-page="terminal" aria-labelledby="terminal-heading" hidden>
+          <div class="page-intro">
+            <div><div class="eyebrow">DIAGNOSTICS / LIVE OUTPUT</div><h2 id="terminal-heading">Terminal & logs</h2><p>Inspect application logs and run the device's existing diagnostic commands.</p></div>
+            <span class="source-status status-na" id="terminal-capture-status"><i></i> CONNECTING TO LOG STREAM</span>
+          </div>
+          <section class="panel terminal-log-panel">
+            <div class="panel-heading terminal-panel-heading">
+              <div><span class="eyebrow">APPLICATION LOG STREAM</span><h3>Live ESP-IDF logs</h3><p>ESP_LOGI/W/E only · RAM buffer · not persistent</p></div>
+              <div class="terminal-log-actions">
+                <button class="text-button" id="terminal-log-pause" type="button">Pause</button>
+                <button class="text-button" id="terminal-log-clear" type="button">Clear view</button>
+              </div>
+            </div>
+            <div class="terminal-log-filters" role="group" aria-label="Log severity filter">
+              <button class="terminal-filter active" type="button" data-terminal-filter="all" aria-pressed="true">ALL</button>
+              <button class="terminal-filter" type="button" data-terminal-filter="I" aria-pressed="false">INFO</button>
+              <button class="terminal-filter" type="button" data-terminal-filter="W" aria-pressed="false">WARNING</button>
+              <button class="terminal-filter" type="button" data-terminal-filter="E" aria-pressed="false">ERROR</button>
+              <span class="terminal-log-status" id="terminal-log-status">Waiting for log entries…</span>
+            </div>
+            <div class="terminal-log-window" id="terminal-log-window" aria-label="Application log entries" aria-live="off">
+              <div class="terminal-log-empty">Application logs will appear here once the board is running.</div>
+            </div>
+            <div class="terminal-log-footer"><span id="terminal-log-count">0 ENTRIES</span><span>ESP_LOGI · ESP_LOGW · ESP_LOGE</span></div>
+          </section>
+          <section class="panel terminal-command-panel">
+            <div class="panel-heading terminal-panel-heading">
+              <div><span class="eyebrow">DEVICE COMMAND CONSOLE</span><h3>Run a diagnostic command</h3><p>Uses the existing Core 0 / Core 1 device command handlers. USB Serial/JTAG remains available.</p></div>
+              <span class="state-tag online">ADMIN ONLY</span>
+            </div>
+            <div class="terminal-command-history" id="terminal-command-history" aria-live="polite">
+              <pre id="terminal-command-output" data-no-translate="true">SIBOS browser terminal ready.
+Type "help" to list the available device commands.</pre>
+            </div>
+            <form class="terminal-command-form" id="terminal-command-form">
+              <label for="terminal-command-input">device&gt;</label>
+              <input id="terminal-command-input" name="command" type="text" maxlength="127" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. ina check" required>
+              <button class="action-button action-on" id="terminal-command-submit" type="submit">RUN</button>
+            </form>
+            <p class="terminal-command-note" id="terminal-command-note">Only the existing device commands are accepted. No general-purpose shell is exposed.</p>
+          </section>
+          <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>ADMINISTRATOR DIAGNOSTICS</span></footer>
         </section>
 
         <section class="page" data-page="settings" aria-labelledby="settings-heading" hidden>

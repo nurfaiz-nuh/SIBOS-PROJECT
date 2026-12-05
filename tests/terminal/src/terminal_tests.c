@@ -9,6 +9,9 @@
 #if SIBOS_CFG_TERMINAL_TESTS_DS3231
 #include "ds3231_test.h"
 #endif
+#if SIBOS_CFG_TERMINAL_TESTS_DS18B20
+#include "ds18b20_test.h"
+#endif
 #if SIBOS_CFG_TERMINAL_TESTS_SD_CARD
 #include "sd_card_test.h"
 #endif
@@ -23,8 +26,8 @@
 static const char *TAG = "terminal_tests";
 
 #if SIBOS_CFG_TERMINAL_TESTS_INA226 || SIBOS_CFG_TERMINAL_TESTS_DS3231 || \
-    SIBOS_CFG_TERMINAL_TESTS_SD_CARD || SIBOS_CFG_TERMINAL_TESTS_PZEM004T || \
-    SIBOS_CFG_TERMINAL_TESTS_PZEM017
+    SIBOS_CFG_TERMINAL_TESTS_DS18B20 || SIBOS_CFG_TERMINAL_TESTS_SD_CARD || \
+    SIBOS_CFG_TERMINAL_TESTS_PZEM004T || SIBOS_CFG_TERMINAL_TESTS_PZEM017
 static esp_err_t remember_first_error(esp_err_t first, esp_err_t current)
 {
     return (first == ESP_OK && current != ESP_OK) ? current : first;
@@ -48,6 +51,12 @@ esp_err_t terminal_tests_start_enabled(void)
     esp_err_t rtc_err = ds3231_test_start();
     first_error = remember_first_error(first_error, rtc_err);
     if (rtc_err == ESP_OK) started++;
+#endif
+#if SIBOS_CFG_TERMINAL_TESTS_DS18B20
+    selected++;
+    esp_err_t ds18b20_err = ds18b20_test_start();
+    first_error = remember_first_error(first_error, ds18b20_err);
+    if (ds18b20_err == ESP_OK) started++;
 #endif
 #if SIBOS_CFG_TERMINAL_TESTS_SD_CARD
     selected++;
@@ -95,6 +104,12 @@ esp_err_t terminal_tests_poll_enabled(void)
         first_error,
         ds3231_test_is_started() ? ds3231_test_poll() : ds3231_test_start());
 #endif
+#if SIBOS_CFG_TERMINAL_TESTS_DS18B20
+    polled++;
+    first_error = remember_first_error(
+        first_error,
+        ds18b20_test_is_started() ? ds18b20_test_poll() : ds18b20_test_start());
+#endif
 #if SIBOS_CFG_TERMINAL_TESTS_SD_CARD
     polled++;
     first_error = remember_first_error(
@@ -126,6 +141,9 @@ esp_err_t terminal_tests_stop_enabled(void)
 #endif
 #if SIBOS_CFG_TERMINAL_TESTS_DS3231
     first_error = remember_first_error(first_error, ds3231_test_stop());
+#endif
+#if SIBOS_CFG_TERMINAL_TESTS_DS18B20
+    first_error = remember_first_error(first_error, ds18b20_test_stop());
 #endif
 #if SIBOS_CFG_TERMINAL_TESTS_SD_CARD
     first_error = remember_first_error(first_error, sd_card_test_stop());

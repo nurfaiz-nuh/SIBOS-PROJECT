@@ -19,11 +19,12 @@ This optional ESP-IDF component provides per-device connectivity and measurement
 |---|---|---|
 | INA226 | `ina226_test.h` | `ina226_test.c` |
 | DS3231 | `ds3231_test.h` | `ds3231_test.c` |
+| DS18B20 | `ds18b20_test.h` | `ds18b20_test.c` |
 | SPI3 SD card | `sd_card_test.h` | `sd_card_test.c` |
 | PZEM-004T | `pzem004t_test.h` | `pzem004t_test.c` |
 | PZEM-017 | `pzem017_test.h` | `pzem017_test.c` |
 
-Each device exposes a start/poll/stop/state interface. The aggregate API can start, poll, or stop all selected devices.
+Each device exposes a start/poll/stop/state interface. The DS18B20 test owns the 1-Wire RMT bus on BOARD_DALLAS_SENSE while terminal-test mode is active, applies the same 10-bit resolution as the normal device monitor, and publishes readings through the shared device snapshot. The aggregate API can start, poll, or stop all selected devices.
 
 ## Enable the suite
 

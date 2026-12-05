@@ -165,11 +165,12 @@ Commands are case-insensitive:
 |---|---|
 | `ina check` | Show INA226 connectivity and recovery status |
 | `rtc check` | Show DS3231 connectivity and recovery status |
+| `dsb check` | Show DS18B20 1-Wire connectivity and latest temperature |
 | `pzdc check` | Show PZEM-017 connectivity and recovery status |
-| `pz ac check` | Show PZEM-004T connectivity and recovery status |
+| `pzac check` | Show PZEM-004T connectivity and recovery status |
 | `card check` | Check the SD card by mounting at `/sdcard` without formatting |
 | `disp check` | Query Display/LVGL state on Core 1 |
-| `ina data`, `rtc data`, `pzdc data`, `pz ac data` | Print the latest published measurements |
+| `ina data`, `rtc data`, `dsb data`, `pzdc data`, `pzac data` | Print the latest published measurements |
 | `ina data core1` | Request the same latest snapshot through Core 1 |
 | `help` | Show the command list |
 
