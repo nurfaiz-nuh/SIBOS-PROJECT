@@ -288,6 +288,10 @@ void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot)
     };
     battery_screen_set_data(LVGL_BATTERY_MAIN, &main_battery);
     dashboard_screen_set_battery(&main_battery);
+    navigation_sidebar_set_battery(&s_sidebar, LVGL_BATTERY_MAIN,
+                                   main_battery.valid &&
+                                       main_battery.state_of_charge_percent >= 0.0f,
+                                   main_battery.state_of_charge_percent);
 
     lvgl_master_battery_data_t mcu_battery = {
         .voltage_v = snapshot->ina226.bus_voltage_v,
@@ -298,7 +302,10 @@ void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot)
         .valid = snapshot->ina226_valid,
     };
     battery_screen_set_data(LVGL_BATTERY_MCU, &mcu_battery);
-    navigation_sidebar_set_mcu_battery(&s_sidebar, false, 0.0f);
+    navigation_sidebar_set_battery(&s_sidebar, LVGL_BATTERY_MCU,
+                                   mcu_battery.valid &&
+                                       mcu_battery.state_of_charge_percent >= 0.0f,
+                                   mcu_battery.state_of_charge_percent);
 }
 
 void lvgl_master_set_battery_data(lvgl_battery_id_t battery,
@@ -309,10 +316,15 @@ void lvgl_master_set_battery_data(lvgl_battery_id_t battery,
     battery_screen_set_data(battery, data);
     if (battery == LVGL_BATTERY_MAIN) {
         dashboard_screen_set_battery(data);
+        bool valid = data != NULL && data->valid &&
+                     data->state_of_charge_percent >= 0.0f;
+        navigation_sidebar_set_battery(&s_sidebar, LVGL_BATTERY_MAIN, valid,
+                                       data != NULL ? data->state_of_charge_percent : -1.0f);
     } else {
-        bool valid = data != NULL && data->valid;
-        navigation_sidebar_set_mcu_battery(&s_sidebar, valid,
-                                           data != NULL ? data->state_of_charge_percent : 0.0f);
+        bool valid = data != NULL && data->valid &&
+                     data->state_of_charge_percent >= 0.0f;
+        navigation_sidebar_set_battery(&s_sidebar, LVGL_BATTERY_MCU, valid,
+                                       data != NULL ? data->state_of_charge_percent : -1.0f);
     }
 }
 

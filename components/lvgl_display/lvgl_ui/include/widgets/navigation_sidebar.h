@@ -41,6 +41,10 @@ void navigation_sidebar_create(navigation_sidebar_t *sidebar,
                                navigation_sidebar_select_cb_t select_cb,
                                void *user_data);
 void navigation_sidebar_set_active(navigation_sidebar_t *sidebar, lvgl_master_page_t page);
+void navigation_sidebar_set_battery(navigation_sidebar_t *sidebar,
+                                     lvgl_battery_id_t battery,
+                                     bool valid,
+                                     float state_of_charge_percent);
 void navigation_sidebar_set_mcu_battery(navigation_sidebar_t *sidebar,
                                          bool valid,
                                          float state_of_charge_percent);

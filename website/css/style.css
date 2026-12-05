@@ -612,3 +612,8 @@ html[data-theme="light"] .capacity-model-notice {
     flex: 1;
   }
 }
+
+/* Battery fill rectangles are driven only by a valid SOC percentage. */
+.battery-icon-fill{fill:currentColor;stroke:none}
+.nav-link svg.nav-battery-icon{width:26px;height:25px;flex:0 0 auto;overflow:visible}
+.nav-link svg.nav-battery-icon .battery-badge path,.nav-link svg.nav-battery-icon .battery-badge rect{fill:none;stroke:currentColor;stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round}

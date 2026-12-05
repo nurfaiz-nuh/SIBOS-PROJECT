@@ -874,6 +874,7 @@
   function setTelemetryUnavailable(label) {
     state.telemetry = null;
     renderTelemetryValues({});
+    updateBatteryIcons(null);
     updateSystemMonitor(null);
     updateDeviceIndicators({
       rtc: { status: "uninitialized", valid: false },
@@ -889,6 +890,23 @@
     if (indicator) indicator.textContent = label;
   }
 
+  function updateBatteryIcons(data) {
+    const batteries = [
+      { key: "main", source: data && data.main_battery, maxWidth: 13 },
+      { key: "mcu", source: data && data.mcu_battery, maxWidth: 9 },
+      { key: "mcu-hero", source: data && data.mcu_battery, maxWidth: 72 }
+    ];
+    batteries.forEach(({ key, source, maxWidth }) => {
+      const valid = source && source.soc_valid === true;
+      const percent = valid ? Number(source.soc_percent) : NaN;
+      const usable = Number.isFinite(percent) && percent >= 0 && percent <= 100;
+      const width = usable ? maxWidth * percent / 100 : 0;
+      document.querySelectorAll('[data-battery-fill="' + key + '"]').forEach(fill => {
+        fill.setAttribute("width", String(width));
+      });
+    });
+  }
+
   function updateTelemetry(data) {
     if (!data || data.available !== true) {
       setTelemetryUnavailable(data && data.reason === "no_snapshot" ? "WAITING FOR SNAPSHOT" : "NO SENSOR DATA");
@@ -896,6 +914,7 @@
     }
     state.telemetry = data;
     renderTelemetryValues(data);
+    updateBatteryIcons(data);
     updateSystemMonitor(data);
     updateDeviceIndicators(data);
     const indicator = $("[data-telemetry-state]");
@@ -2078,7 +2097,10 @@
     $("#auth-description").textContent = state.auth.setupMode
       ? "Create the local administrator account. It can manage users and inspect device storage."
       : "Sign in with the administrator account or a user account created by the administrator.";
+    $("#auth-form").method = "post";
+    $("#auth-form").action = state.auth.setupMode ? "/api/auth/setup" : "/api/auth/login";
     $("#auth-confirm-wrap").hidden = !state.auth.setupMode;
+    $("#auth-confirm").disabled = !state.auth.setupMode;
     $("#auth-confirm").required = state.auth.setupMode;
     $("#auth-password").setAttribute("autocomplete", state.auth.setupMode ? "new-password" : "current-password");
     $("#auth-submit").textContent = state.auth.setupMode ? "CREATE ACCOUNT" : "SIGN IN";

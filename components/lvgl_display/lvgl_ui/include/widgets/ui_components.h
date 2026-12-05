@@ -101,6 +101,9 @@ typedef enum {
 lv_obj_t *ui_custom_battery_icon_create(lv_obj_t *parent);
 void ui_custom_battery_icon_set_level(lv_obj_t *icon,
                                       ui_battery_icon_level_t level);
+void ui_custom_battery_icon_set_percent(lv_obj_t *icon,
+                                        bool valid,
+                                        float state_of_charge_percent);
 
 #ifdef __cplusplus
 }

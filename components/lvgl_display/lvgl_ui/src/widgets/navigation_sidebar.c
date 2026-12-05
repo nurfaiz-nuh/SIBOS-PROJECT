@@ -268,19 +268,30 @@ void navigation_sidebar_set_active(navigation_sidebar_t *sidebar, lvgl_master_pa
     sidebar->active_page_valid = true;
 }
 
-void navigation_sidebar_set_mcu_battery(navigation_sidebar_t *sidebar, bool valid, float state_of_charge_percent)
+void navigation_sidebar_set_battery(navigation_sidebar_t *sidebar,
+                                     lvgl_battery_id_t battery,
+                                     bool valid,
+                                     float state_of_charge_percent)
 {
-    if (sidebar == NULL) {
+    if (sidebar == NULL ||
+        (battery != LVGL_BATTERY_MAIN && battery != LVGL_BATTERY_MCU)) return;
+
+    navigation_sidebar_item_t *item =
+        &sidebar->items[battery == LVGL_BATTERY_MAIN
+                            ? LVGL_MASTER_PAGE_MAIN_BATTERY
+                            : LVGL_MASTER_PAGE_MCU_BATTERY];
+    if (battery == LVGL_BATTERY_MAIN) {
+        ui_custom_battery_icon_set_percent(item->custom_icon, valid,
+                                           state_of_charge_percent);
         return;
     }
 
-    lv_obj_t *icon = sidebar->items[LVGL_MASTER_PAGE_MCU_BATTERY].icon_label;
-    if (icon == NULL) {
-        return;
-    }
+    lv_obj_t *icon = item->icon_label;
+    if (icon == NULL) return;
 
     const char *symbol = LV_SYMBOL_BATTERY_EMPTY;
-    if (valid) {
+    if (valid && state_of_charge_percent >= 0.0f &&
+        state_of_charge_percent <= 100.0f) {
         if (state_of_charge_percent >= 80.0f) symbol = LV_SYMBOL_BATTERY_FULL;
         else if (state_of_charge_percent >= 55.0f) symbol = LV_SYMBOL_BATTERY_3;
         else if (state_of_charge_percent >= 30.0f) symbol = LV_SYMBOL_BATTERY_2;
@@ -290,4 +301,12 @@ void navigation_sidebar_set_mcu_battery(navigation_sidebar_t *sidebar, bool vali
     if (current == NULL || strcmp(current, symbol) != 0) {
         lv_label_set_text(icon, symbol);
     }
+}
+
+void navigation_sidebar_set_mcu_battery(navigation_sidebar_t *sidebar,
+                                         bool valid,
+                                         float state_of_charge_percent)
+{
+    navigation_sidebar_set_battery(sidebar, LVGL_BATTERY_MCU, valid,
+                                   state_of_charge_percent);
 }

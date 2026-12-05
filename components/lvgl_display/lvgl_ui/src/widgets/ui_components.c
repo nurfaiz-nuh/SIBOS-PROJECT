@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include <math.h>
 
 #define UI_STATUS_RED   0xFF0000
 #define UI_STATUS_BLUE  0x0000FF
@@ -450,7 +451,7 @@ lv_obj_t *ui_custom_battery_icon_create(lv_obj_t *parent)
     lv_obj_set_style_border_width(terminal, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(terminal, 1, LV_PART_MAIN);
 
-    ui_custom_battery_icon_set_level(icon, UI_BATTERY_ICON_1);
+    ui_custom_battery_icon_set_level(icon, UI_BATTERY_ICON_EMPTY);
     return icon;
 }
 
@@ -464,4 +465,17 @@ void ui_custom_battery_icon_set_level(lv_obj_t *icon, ui_battery_icon_level_t le
     if (body == NULL) return;
     lv_obj_t *fill = lv_obj_get_child(body, 0);
     if (fill != NULL) lv_obj_set_width(fill, widths[level]);
+}
+
+void ui_custom_battery_icon_set_percent(lv_obj_t *icon, bool valid,
+                                        float state_of_charge_percent)
+{
+    if (!valid || !isfinite(state_of_charge_percent) ||
+        state_of_charge_percent < 0.0f || state_of_charge_percent > 100.0f) {
+        ui_custom_battery_icon_set_level(icon, UI_BATTERY_ICON_EMPTY);
+        return;
+    }
+
+    const unsigned level = (unsigned)((state_of_charge_percent * 6.0f / 100.0f) + 0.5f);
+    ui_custom_battery_icon_set_level(icon, (ui_battery_icon_level_t)level);
 }
