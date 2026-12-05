@@ -48,8 +48,10 @@ static bool crc_valid(const uint8_t *frame, size_t length)
 
 esp_err_t pzem_modbus_read_input(uart_port_t port, uint8_t address,
                                  uint16_t first_register, uint16_t count,
-                                 uint16_t *registers, uint32_t timeout_ms)
+                                 uint16_t *registers, bool *device_responded,
+                                 uint32_t timeout_ms)
 {
+    if (device_responded != NULL) *device_responded = false;
     if (!registers || count == 0 || count > MODBUS_MAX_REGISTERS || address == 0)
         return ESP_ERR_INVALID_ARG;
 
@@ -70,6 +72,14 @@ esp_err_t pzem_modbus_read_input(uart_port_t port, uint8_t address,
     if (err != ESP_OK) return err;
     if (response[0] != address) return ESP_ERR_INVALID_RESPONSE;
     if (!crc_valid(response, expected)) return ESP_ERR_INVALID_CRC;
+
+    /*
+     * A matching slave address and valid Modbus CRC prove that the expected
+     * meter replied, even when it returned an exception or unusable payload.
+     * Keep this independent from the measurement-read result.
+     */
+    if (device_responded != NULL) *device_responded = true;
+
     if (response[1] & 0x80) return ESP_FAIL;
     if (response[1] != 0x04 || response[2] != 2 * count)
         return ESP_ERR_INVALID_RESPONSE;

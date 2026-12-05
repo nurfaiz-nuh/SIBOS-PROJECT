@@ -44,22 +44,27 @@ esp_err_t pzem017_test_poll(void)
     }
 
     pzem017_measurements_t m = {0};
-    err = pzem017_read(&m);
+    bool device_responded = false;
+    err = pzem017_read_ex(&m, &device_responded);
     if (err == ESP_OK) {
         ESP_LOGI(TAG,
                  "DC %.2f V | %.2f A | %.1f W | Energy %lu Wh | HV alarm %s | LV alarm %s",
                  m.voltage_v, m.current_a, m.power_w, (unsigned long)m.energy_wh,
                  m.high_voltage_alarm ? "ON" : "off",
                  m.low_voltage_alarm ? "ON" : "off");
+    } else if (device_responded) {
+        ESP_LOGW(TAG, "PZEM-017 responded, but measurement data is unavailable: %s",
+                 esp_err_to_name(err));
     } else {
-        ESP_LOGW(TAG, "PZEM-017 read failed: %s", esp_err_to_name(err));
+        ESP_LOGW(TAG, "PZEM-017 did not respond: %s", esp_err_to_name(err));
     }
 
     device_data_snapshot_t snapshot;
     if (terminal_test_snapshot_load(&snapshot) == ESP_OK) {
+        snapshot.pzem017_responding = device_responded;
         snapshot.pzem017_valid = (err == ESP_OK);
         snapshot.pzem017_last_error = err;
-        snapshot.pzem017_status = (err == ESP_OK)
+        snapshot.pzem017_status = (err == ESP_OK || device_responded)
                                       ? DEVICE_STATUS_READY
                                       : DEVICE_STATUS_RECOVERING;
         if (err == ESP_OK) {

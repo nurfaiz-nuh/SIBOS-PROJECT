@@ -220,6 +220,13 @@ void lvgl_master_set_status(const lvgl_master_status_t *status)
     dashboard_screen_set_status(status);
 }
 
+static ui_device_status_t map_pzem_device_status(bool device_responded,
+                                                  bool data_valid)
+{
+    if (data_valid) return UI_DEVICE_STATUS_GREEN;
+    return device_responded ? UI_DEVICE_STATUS_BLUE : UI_DEVICE_STATUS_RED;
+}
+
 static ui_device_status_t map_device_status(device_status_t status,
                                              bool data_valid,
                                              uint32_t init_attempts)
@@ -246,12 +253,12 @@ void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot)
                           snapshot->rtc_init_attempts));
     ui_page_set_device_status(
         UI_DEVICE_SOURCE_PZEM017,
-        map_device_status(snapshot->pzem017_status, snapshot->pzem017_valid,
-                          snapshot->pzem017_init_attempts));
+        map_pzem_device_status(snapshot->pzem017_responding,
+                               snapshot->pzem017_valid));
     ui_page_set_device_status(
         UI_DEVICE_SOURCE_PZEM004T,
-        map_device_status(snapshot->pzem004t_status, snapshot->pzem004t_valid,
-                          snapshot->pzem004t_init_attempts));
+        map_pzem_device_status(snapshot->pzem004t_responding,
+                               snapshot->pzem004t_valid));
     ui_page_set_device_status(
         UI_DEVICE_SOURCE_INA226,
         map_device_status(snapshot->ina226_status, snapshot->ina226_valid,

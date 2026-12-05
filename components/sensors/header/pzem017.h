@@ -35,6 +35,8 @@ pzem017_config_t pzem017_default_config(void);
 esp_err_t pzem017_init(const pzem017_config_t *config);
 esp_err_t pzem017_deinit(void);
 esp_err_t pzem017_read(pzem017_measurements_t *out);
+/** Read measurements and optionally report a CRC-valid response from the configured slave. */
+esp_err_t pzem017_read_ex(pzem017_measurements_t *out, bool *device_responded);
 
 #ifdef __cplusplus
 }

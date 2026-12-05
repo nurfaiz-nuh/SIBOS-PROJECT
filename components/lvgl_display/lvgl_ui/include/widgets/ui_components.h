@@ -56,9 +56,9 @@ typedef enum {
 } ui_device_source_t;
 
 typedef enum {
-    UI_DEVICE_STATUS_RED = 0,   /* No communication / unavailable */
-    UI_DEVICE_STATUS_BLUE,      /* Communication initialized; no valid data */
-    UI_DEVICE_STATUS_GREEN      /* Valid data is being retrieved */
+    UI_DEVICE_STATUS_RED = 0,   /* No response / unavailable */
+    UI_DEVICE_STATUS_BLUE,      /* Communication available; measurement data unavailable */
+    UI_DEVICE_STATUS_GREEN      /* Valid measurement data available */
 } ui_device_status_t;
 
 lv_obj_t *ui_page_create(lv_obj_t *parent);

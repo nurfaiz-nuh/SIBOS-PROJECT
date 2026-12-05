@@ -76,12 +76,14 @@ esp_err_t pzem017_deinit(void)
     return err;
 }
 
-esp_err_t pzem017_read(pzem017_measurements_t *out)
+esp_err_t pzem017_read_ex(pzem017_measurements_t *out, bool *device_responded)
 {
+    if (device_responded != NULL) *device_responded = false;
     if (!s_ready || !out) return ESP_ERR_INVALID_STATE;
     uint16_t r[8];
     esp_err_t err = pzem_modbus_read_input(s_cfg.uart_port, s_cfg.address, 0, 8,
-                                           r, s_cfg.response_timeout_ms);
+                                           r, device_responded,
+                                           s_cfg.response_timeout_ms);
     if (err != ESP_OK) return err;
     out->voltage_v = r[0] * 0.01f;
     out->current_a = r[1] * 0.01f;
@@ -90,4 +92,9 @@ esp_err_t pzem017_read(pzem017_measurements_t *out)
     out->high_voltage_alarm = r[6] == 0xFFFF;
     out->low_voltage_alarm = r[7] == 0xFFFF;
     return ESP_OK;
+}
+
+esp_err_t pzem017_read(pzem017_measurements_t *out)
+{
+    return pzem017_read_ex(out, NULL);
 }

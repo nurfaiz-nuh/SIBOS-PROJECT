@@ -88,7 +88,8 @@ typedef struct {
     int64_t ina226_next_retry_us;
 
     device_pzem004t_measurements_t pzem004t;
-    bool pzem004t_valid;
+    bool pzem004t_responding; /* Last poll received a matching address + valid Modbus CRC. */
+    bool pzem004t_valid;      /* Last poll returned a valid measurement register block. */
     esp_err_t pzem004t_last_error;
     device_status_t pzem004t_status;
     uint32_t pzem004t_init_attempts;
@@ -97,7 +98,8 @@ typedef struct {
     int64_t pzem004t_next_retry_us;
 
     device_pzem017_measurements_t pzem017;
-    bool pzem017_valid;
+    bool pzem017_responding; /* Last poll received a matching address + valid Modbus CRC. */
+    bool pzem017_valid;      /* Last poll returned a valid measurement register block. */
     esp_err_t pzem017_last_error;
     device_status_t pzem017_status;
     uint32_t pzem017_init_attempts;

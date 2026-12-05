@@ -241,7 +241,9 @@ static esp_err_t read_device(monitor_device_id_t id)
 #if SIBOS_CFG_DEVICES_ENABLE_PZEM004T
     {
         pzem004t_measurements_t measurements;
-        esp_err_t err = pzem004t_read(&measurements);
+        bool device_responded = false;
+        esp_err_t err = pzem004t_read_ex(&measurements, &device_responded);
+        s_latest.pzem004t_responding = device_responded;
         if (err == ESP_OK) {
             s_latest.pzem004t = (device_pzem004t_measurements_t) {
                 .voltage_v = measurements.voltage_v,
@@ -263,7 +265,9 @@ static esp_err_t read_device(monitor_device_id_t id)
 #if SIBOS_CFG_DEVICES_ENABLE_PZEM017
     {
         pzem017_measurements_t measurements;
-        esp_err_t err = pzem017_read(&measurements);
+        bool device_responded = false;
+        esp_err_t err = pzem017_read_ex(&measurements, &device_responded);
+        s_latest.pzem017_responding = device_responded;
         if (err == ESP_OK) {
             s_latest.pzem017 = (device_pzem017_measurements_t) {
                 .voltage_v = measurements.voltage_v,
@@ -355,6 +359,22 @@ static void poll_device(monitor_device_id_t id, int64_t now_us)
     if (err == ESP_OK) {
         runtime->consecutive_failures = 0;
         runtime->last_success_us = now_us;
+        runtime->next_retry_us = 0;
+        set_status(id, DEVICE_STATUS_READY);
+        return;
+    }
+
+    /*
+     * A CRC-valid reply from the expected PZEM slave is a successful
+     * communication probe even if its Modbus exception or payload prevents
+     * a measurement update. Keep the UART interface initialized and keep
+     * polling; do not run communication recovery for a data-only failure.
+     */
+    const bool pzem_responded =
+        (id == MONITOR_PZEM004T && s_latest.pzem004t_responding) ||
+        (id == MONITOR_PZEM017 && s_latest.pzem017_responding);
+    if (pzem_responded) {
+        runtime->consecutive_failures = 0;
         runtime->next_retry_us = 0;
         set_status(id, DEVICE_STATUS_READY);
         return;
