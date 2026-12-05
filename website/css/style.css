@@ -99,6 +99,13 @@ body,.sidebar,.topbar,.panel,.info-card,.metric-card,.nav-link,.icon-button,.sta
 #auth-form input{width:100%;min-height:43px;padding:0 12px;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:8px;font:inherit;font-size:12px;outline:none}
 #auth-form input:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 13%,transparent)}
 .auth-confirm-wrap{display:flex;flex-direction:column;gap:9px}
+.auth-remember-wrap{margin-top:4px;padding:11px 12px;background:color-mix(in srgb,var(--card) 70%,transparent);border:1px solid var(--border);border-radius:9px}
+#auth-form label.auth-remember-label{display:flex;align-items:flex-start;gap:10px;margin:0;color:var(--text);font-size:10px;font-weight:600;letter-spacing:0;cursor:pointer}
+#auth-form .auth-remember-label input[type="checkbox"]{width:16px;height:16px;min-height:16px;flex:0 0 auto;margin:1px 0 0;padding:0;accent-color:var(--green);background:transparent;border:0;border-radius:3px;box-shadow:none}
+.auth-remember-label>span{display:flex;min-width:0;flex-direction:column;gap:4px}
+.auth-remember-label strong{font-size:10px;font-weight:750}
+.auth-remember-label small{color:var(--muted);font-size:8px;font-weight:500;line-height:1.45}
+#auth-form .auth-remember-label input[type="checkbox"]:focus{outline:2px solid var(--accent);outline-offset:2px;box-shadow:none}
 .auth-submit{min-height:43px;margin-top:8px;color:#062d21;background:#53d89a;border:1px solid #53d89a;border-radius:8px;font-size:10px;font-weight:900;letter-spacing:.1em;cursor:pointer}
 .auth-submit:disabled{opacity:.55;cursor:wait}
 .auth-feedback{min-height:16px;margin:5px 0 0;color:var(--red);font-size:10px}
@@ -121,7 +128,7 @@ body,.sidebar,.topbar,.panel,.info-card,.metric-card,.nav-link,.icon-button,.sta
 .account-security .auth-account-details span{flex:0 0 30%}
 .account-security .auth-account-details strong{max-width:70%;line-height:1.45}
 .account-security .account-actions{margin:16px 0 0}
-.auth-gate[hidden],.app-shell[hidden],.auth-user-chip[hidden],.logout-button[hidden],.auth-confirm-wrap[hidden]{display:none!important}
+.auth-gate[hidden],.app-shell[hidden],.auth-user-chip[hidden],.logout-button[hidden],.auth-confirm-wrap[hidden],.auth-remember-wrap[hidden]{display:none!important}
 @media(max-width:590px){.auth-card{padding:25px 21px}.auth-user-chip{display:none!important}}
 
 /* Live HTTP client monitor. */
@@ -615,5 +622,5 @@ html[data-theme="light"] .capacity-model-notice {
 
 /* Battery fill rectangles are driven only by a valid SOC percentage. */
 .battery-icon-fill{fill:currentColor;stroke:none}
-.nav-link svg.nav-battery-icon{width:26px;height:25px;flex:0 0 auto;overflow:visible}
+.nav-link svg.nav-battery-icon{width:26px;height:25px;flex:0 0 auto;margin-right:-8px;overflow:visible}
 .nav-link svg.nav-battery-icon .battery-badge path,.nav-link svg.nav-battery-icon .battery-badge rect{fill:none;stroke:currentColor;stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round}

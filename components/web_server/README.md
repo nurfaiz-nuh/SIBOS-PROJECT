@@ -53,15 +53,21 @@ The firmware supports one built-in administrator account and up to eight additio
 
 ## Sessions and protected routes
 
-After successful setup/login, the server issues a random session cookie. Sessions are held in RAM, allow up to two concurrent administrator sessions plus up to seven member sessions, and use an eight-hour sliding idle expiry. Restarting the ESP32 invalidates all existing sessions but preserves account verifiers in NVS.
+After successful setup/login, the server issues a random session cookie. Normal sessions are held in RAM, allow up to two concurrent administrator sessions plus up to seven member sessions, and use an eight-hour sliding idle expiry. Restarting the ESP32 invalidates normal RAM sessions.
 
-- `GET /api/auth/status` — reports whether setup is required and whether this browser has a valid session.
+Administrator login includes an optional **Keep me signed in for up to 7 days** choice. When selected, the browser receives the same `HttpOnly` session cookie with a seven-day maximum age, while NVS stores only a SHA-256 verifier of its random 32-byte token, the administrator username, and an absolute UTC expiry. The raw bearer token is not stored in NVS. After a reboot, the first request carrying that cookie can recreate the normal eight-hour RAM session if the verifier is still valid and the device has a trustworthy clock. Trusted time comes from synchronized SNTP first, then a valid DS3231 snapshot (the RTC driver rejects the oscillator-stop flag). Until a trusted clock is available, the login page remains in a waiting state and retries restoration; it does not extend the saved expiry using the resettable monotonic timer.
+
+Remembered sessions are administrator-only and limited to the two reserved administrator slots. Explicit logout, selective revocation from Web Clients, or an administrator username/password change deletes the associated persistent verifier(s). The normal eight-hour behavior is unchanged when the option is not selected. First-time administrator setup does not automatically enable persistent sign-in.
+
+**HTTP security warning:** the current web server is HTTP-only. `HttpOnly` prevents JavaScript from reading the cookie, but HTTP does not encrypt it in transit; someone able to observe the local network can steal and replay a session cookie. Use this option only on a trusted, isolated network until HTTPS is implemented. NVS encryption is not automatically enabled by this component, so the token verifier and expiry metadata are not protected against physical extraction of an unencrypted NVS partition.
+
+- `GET /api/auth/status` — reports setup/authentication state; `restore_pending` is true when a valid remembered administrator cookie is waiting for trusted time.
 - `POST /api/auth/setup` — creates the first administrator; only works before an account exists.
-- `POST /api/auth/login` — validates administrator credentials and creates a session.
-- `POST /api/auth/logout` — invalidates this session and clears its cookie.
+- `POST /api/auth/login` — validates administrator or member credentials and creates a session. An optional `remember=1` form field enables seven-day persistent restoration for administrator accounts only.
+- `POST /api/auth/logout` — invalidates this session, revokes its persistent verifier when present, and clears its cookie.
 - `GET /api/status`, `GET /api/telemetry`, `GET /api/files` — require an authenticated session.
-- `GET /api/clients` — returns the bounded list of recently observed HTTP clients; requires an authenticated administrator. Authenticated entries include opaque RAM-only session IDs for selective revocation; grouped visitor entries include temporary IDs for notification.
-- `POST /api/clients/revoke` — revokes one selected authenticated browser session; administrator-only and same-origin. The administrator session issuing the request cannot revoke itself.
+- `GET /api/clients` — returns the bounded list of recently observed HTTP clients; requires an authenticated administrator. Authenticated entries include opaque session IDs for selective revocation; remembered administrator entries also have their NVS verifier removed when revoked; grouped visitor entries include temporary IDs for notification.
+- `POST /api/clients/revoke` — revokes one selected authenticated browser session; administrator-only and same-origin. If the selected session was remembered, its NVS verifier is deleted too. The administrator session issuing the request cannot revoke itself.
 - `POST /api/clients/nudge` — queues a sound notification for one active visitor row; administrator-only and same-origin. Authenticated clients cannot be nudged.
 - `GET /api/visitor/nudge-status` — lightweight unauthenticated polling endpoint for the login page. It returns only the caller’s temporary visitor ID and notification sequence.
 - `POST /api/output` — requires an authenticated session and a same-origin HTTP request.
@@ -105,4 +111,4 @@ Sensor data comes from the shared Core 0 `device_data_snapshot_t`; HTTP handlers
 - Client monitoring uses separate fixed pools: up to 9 authenticated sessions and 4 grouped visitor observations. Visitor overflow replaces the least-recently-seen visitor rather than displacing authenticated clients.
 - Authentication reserves two session slots for the administrator and allows up to 7 member sessions. A full role-specific pool rejects a new login with `session_limit_reached`; active sessions are never silently replaced.
 
-- Administrator browser sessions request the browser's generic leave-page confirmation. If the page actually unloads, the browser sends a best-effort logout request; choosing to stay keeps the session active. Member sessions do not prompt and remain logged in when their tab is closed. Browser crashes, mobile app-manager closure, power loss and failed network delivery can prevent unload logout, so normal session expiry/revocation remains the fallback.
+- Non-remembered administrator browser sessions request the browser's generic leave-page confirmation. If the page actually unloads, the browser sends a best-effort logout request; choosing to stay keeps the session active. Remembered administrator sessions do not attach this unload-logout guard, so closing/reloading the browser does not revoke their persistent verifier. Member sessions do not prompt and remain logged in when their tab is closed. Browser crashes, mobile app-manager closure, power loss and failed network delivery can prevent unload logout, so normal session expiry/revocation remains the fallback.

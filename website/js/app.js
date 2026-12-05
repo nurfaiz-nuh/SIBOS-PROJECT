@@ -12,7 +12,7 @@
     adminCredentialsPending: false, memberPasswordPending: false,
     memberPasswordUsername: "", accountDeletePendingUsername: "",
     activePage: "home", toastTimer: null, language: "en", statusPending: false,
-    auth: { configured: false, authenticated: false, username: "", role: "user", setupMode: false, busy: false, adminExitGuardAttached: false },
+    auth: { configured: false, authenticated: false, username: "", role: "user", setupMode: false, busy: false, remembered: false, restorePending: false, restorePendingMessage: false, adminExitGuardAttached: false },
     lastHistorySequence: null,
     outputAudioContext: null,
     history: {
@@ -40,6 +40,12 @@
     "Use your administrator account to access telemetry and board controls.":"Gunakan akun administrator untuk mengakses telemetri dan kontrol board.",
     "Username":"Nama pengguna","Password":"Kata sandi","Confirm password":"Konfirmasi kata sandi",
     "Sign in":"Masuk","Local account login · HTTP traffic is not encrypted":"Login lokal · lalu lintas HTTP tidak dienkripsi",
+    "Keep me signed in for up to 7 days":"Tetap masuk hingga 7 hari",
+    "Administrator only. HTTP is not encrypted; use only on a trusted local network.":"Khusus administrator. HTTP tidak terenkripsi; gunakan hanya di jaringan lokal tepercaya.",
+    "A saved administrator session was found. Waiting for trusted SNTP or DS3231 time and an available administrator session slot before restoring access.":"Sesi administrator tersimpan ditemukan. Menunggu waktu SNTP atau DS3231 yang tepercaya dan slot sesi administrator yang tersedia sebelum memulihkan akses.",
+    "The device needs trusted time from SNTP or a valid DS3231 clock before it can remember this session. Sign in without the option or synchronize device time first.":"Perangkat memerlukan waktu tepercaya dari SNTP atau DS3231 yang valid untuk mengingat sesi ini. Masuk tanpa opsi tersebut atau sinkronkan waktu perangkat terlebih dahulu.",
+    "Persistent sign-in is available for administrator accounts only.":"Login persisten hanya tersedia untuk akun administrator.",
+    "Administrator session will be remembered for up to 7 days.":"Sesi administrator akan diingat hingga 7 hari.",
     "BOARD CONTROLLER":"BOARD KENDALI","WORKSPACE":"RUANG KERJA",
     "Home":"Beranda","Charging":"Pengisian","Main Battery":"Baterai Utama",
     "Discharging":"Pengosongan","MCU Battery":"Baterai MCU","File Lists":"Daftar File",
@@ -892,7 +898,7 @@
 
   function updateBatteryIcons(data) {
     const batteries = [
-      { key: "main", source: data && data.main_battery, maxWidth: 13 },
+      { key: "main", source: data && data.main_battery, maxWidth: 15 },
       { key: "mcu", source: data && data.mcu_battery, maxWidth: 9 },
       { key: "mcu-hero", source: data && data.mcu_battery, maxWidth: 72 }
     ];
@@ -1825,6 +1831,8 @@
         username, password, confirm: confirmation
       });
       state.auth.username = data.username || username;
+      state.auth.remembered = false;
+      updateAdministratorExitGuard();
       $("#auth-user-name").textContent = state.auth.username;
       $("#users-account-name").textContent = state.auth.username;
       $("#users-account-detail").textContent = state.auth.username;
@@ -2079,6 +2087,9 @@
     state.auth.authenticated = false;
     state.auth.username = "";
     state.auth.role = "user";
+    state.auth.remembered = false;
+    state.auth.restorePending = false;
+    state.auth.restorePendingMessage = false;
     state.auth.setupMode = !state.auth.configured;
     updateAdministratorExitGuard();
     state.filesSource = "sd";
@@ -2102,6 +2113,8 @@
     $("#auth-confirm-wrap").hidden = !state.auth.setupMode;
     $("#auth-confirm").disabled = !state.auth.setupMode;
     $("#auth-confirm").required = state.auth.setupMode;
+    $("#auth-remember-wrap").hidden = state.auth.setupMode;
+    $("#auth-remember").checked = false;
     $("#auth-password").setAttribute("autocomplete", state.auth.setupMode ? "new-password" : "current-password");
     $("#auth-submit").textContent = state.auth.setupMode ? "CREATE ACCOUNT" : "SIGN IN";
     $("#auth-feedback").textContent = message;
@@ -2110,10 +2123,13 @@
     syncVisitorNudgePolling();
   }
 
-  function showAuthenticatedApp(username, role = "user") {
+  function showAuthenticatedApp(username, role = "user", remembered = false) {
     state.auth.configured = true;
     state.auth.authenticated = true;
     state.auth.setupMode = false;
+    state.auth.remembered = remembered === true && role === "admin";
+    state.auth.restorePending = false;
+    state.auth.restorePendingMessage = false;
     state.auth.username = username || "admin";
     state.auth.role = role === "admin" ? "admin" : "user";
     updateAdministratorExitGuard();
@@ -2161,13 +2177,46 @@
       const auth = await requestJson("/api/auth/status");
       state.auth.configured = auth.configured === true;
       if (auth.authenticated === true) {
-        showAuthenticatedApp(auth.username, auth.role);
+        showAuthenticatedApp(auth.username, auth.role, auth.remembered === true);
       } else {
         showAuthGate(state.auth.configured);
+        if (auth.restore_pending === true) {
+          state.auth.restorePending = true;
+          state.auth.restorePendingMessage = true;
+          $("#auth-feedback").textContent = translateValue(
+            "A saved administrator session was found. Waiting for trusted SNTP or DS3231 time and an available administrator session slot before restoring access.");
+        }
       }
     } catch (_) {
       showAuthGate(true, "Could not reach the authentication service. Check the HTTP connection and reload.");
     }
+  }
+
+  async function pollAuthenticationRestore() {
+    if (state.auth.authenticated || state.auth.busy || document.visibilityState === "hidden") return;
+    try {
+      const auth = await requestJson("/api/auth/status");
+      state.auth.configured = auth.configured === true;
+      if (auth.authenticated === true) {
+        showAuthenticatedApp(auth.username, auth.role, auth.remembered === true);
+        showToast("Administrator session restored.");
+        return;
+      }
+      if (auth.restore_pending === true) {
+        state.auth.restorePending = true;
+        if (!state.auth.restorePendingMessage) {
+          $("#auth-feedback").textContent = translateValue(
+            "A saved administrator session was found. Waiting for trusted SNTP or DS3231 time and an available administrator session slot before restoring access.");
+          state.auth.restorePendingMessage = true;
+        }
+      } else {
+        state.auth.restorePending = false;
+        if (state.auth.restorePendingMessage) {
+          $("#auth-feedback").textContent = "";
+          state.auth.restorePendingMessage = false;
+        }
+      }
+    } catch (_) {}
   }
 
   async function submitAuthentication(event) {
@@ -2177,6 +2226,7 @@
     const username = $("#auth-username").value.trim();
     const password = $("#auth-password").value;
     const confirmation = $("#auth-confirm").value;
+    const rememberRequested = !state.auth.setupMode && $("#auth-remember").checked;
     if (state.auth.setupMode && password !== confirmation) {
       $("#auth-feedback").textContent = "The passwords do not match.";
       return;
@@ -2194,6 +2244,7 @@
     try {
       const endpoint = state.auth.setupMode ? "/api/auth/setup" : "/api/auth/login";
       const body = new URLSearchParams({ username, password });
+      if (rememberRequested) body.set("remember", "1");
       const response = await fetch(endpoint, {
         method: "POST",
         cache: "no-store",
@@ -2218,11 +2269,17 @@
           ? "Server tidak dapat memverifikasi alamat sumber koneksi Anda. Silakan coba lagi."
           : "The server could not verify your connection source. Please try again.";
         const messages = {
-          invalid_credentials: "Username or password is incorrect.",
+          invalid_credentials: state.language === "id" ? "Nama pengguna atau kata sandi salah." : "Username or password is incorrect.",
           login_temporarily_locked: lockedMessage,
           login_rate_limited: pacedMessage,
           rate_limit_unavailable: sourceMessage,
           session_limit_reached: "SESSION LIMIT REACHED. Ask the administrator to revoke an inactive session and try again.",
+          trusted_time_unavailable: state.language === "id"
+            ? "Perangkat memerlukan waktu tepercaya dari SNTP atau DS3231 yang valid untuk mengingat sesi ini. Masuk tanpa opsi tersebut atau sinkronkan waktu perangkat terlebih dahulu."
+            : "The device needs trusted time from SNTP or a valid DS3231 clock before it can remember this session. Sign in without the option or synchronize device time first.",
+          session_storage_failed: state.language === "id"
+            ? "Sesi yang diingat tidak dapat disimpan dengan aman. Coba lagi tanpa opsi tersebut."
+            : "Could not safely store the remembered session. Please try again without the option.",
           already_configured: "An administrator account already exists. Reload and sign in."
         };
         throw new Error(messages[data.error] || "Authentication failed (HTTP " + response.status + ").");
@@ -2230,7 +2287,13 @@
 
       $("#auth-password").value = "";
       $("#auth-confirm").value = "";
-      showAuthenticatedApp(username, data.role || (state.auth.setupMode ? "admin" : "user"));
+      const remembered = data.remembered === true;
+      showAuthenticatedApp(username, data.role || (state.auth.setupMode ? "admin" : "user"), remembered);
+      if (rememberRequested && remembered) {
+        showToast(translateValue("Administrator session will be remembered for up to 7 days."));
+      } else if (rememberRequested && data.role !== "admin") {
+        showToast(translateValue("Persistent sign-in is available for administrator accounts only."));
+      }
     } catch (error) {
       $("#auth-feedback").textContent = error.message || "Could not authenticate.";
     } finally {
@@ -2241,7 +2304,7 @@
   }
 
   function updateAdministratorExitGuard() {
-    const shouldAttach = state.auth.authenticated && state.auth.role === "admin";
+    const shouldAttach = state.auth.authenticated && state.auth.role === "admin" && !state.auth.remembered;
     if (shouldAttach && !state.auth.adminExitGuardAttached) {
       window.addEventListener("beforeunload", confirmAdministratorExit);
       window.addEventListener("pagehide", logoutAdministratorOnPageHide);
@@ -2254,7 +2317,7 @@
   }
 
   function confirmAdministratorExit(event) {
-    if (!state.auth.authenticated || state.auth.role !== "admin") return;
+    if (!state.auth.authenticated || state.auth.role !== "admin" || state.auth.remembered) return;
 
     /* Browsers intentionally ignore custom beforeunload text. Setting
      * returnValue requests the browser's generic leave-page confirmation. */
@@ -2264,7 +2327,7 @@
   }
 
   function logoutAdministratorOnPageHide() {
-    if (!state.auth.authenticated || state.auth.role !== "admin") return;
+    if (!state.auth.authenticated || state.auth.role !== "admin" || state.auth.remembered) return;
 
     /* pagehide occurs after the browser proceeds with navigation/close;
      * unlike beforeunload, it does not run when the user chooses to stay. */
@@ -2293,13 +2356,21 @@
 
   async function logout() {
     try {
-      await fetch("/api/auth/logout", {
+      const response = await fetch("/api/auth/logout", {
         method: "POST",
         cache: "no-store",
         credentials: "same-origin",
         headers: { "Accept": "application/json" }
       });
-    } catch (_) {}
+      let data = {};
+      try { data = await response.json(); } catch (_) {}
+      if (!response.ok || data.ok !== true) {
+        throw new Error("The server could not revoke this browser session.");
+      }
+    } catch (error) {
+      showToast(error.message || "Could not sign out. Check the connection and try again.");
+      return;
+    }
     $("#auth-password").value = "";
     $("#auth-confirm").value = "";
     showAuthGate(true, "You have signed out.");
@@ -2386,7 +2457,7 @@
     window.setInterval(refreshTelemetry,1000);
     window.setInterval(() => { if (state.activePage === "files") refreshFiles(); },15000);
     window.setInterval(() => { if (state.activePage === "users") refreshClients(); },1000);
-    window.setInterval(() => { if (!state.auth.authenticated) requestJson("/api/auth/status").catch(() => {}); },15000);
+    window.setInterval(pollAuthenticationRestore, 5000);
   }
 
   document.addEventListener("DOMContentLoaded",init,{once:true});
