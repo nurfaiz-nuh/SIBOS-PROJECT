@@ -250,7 +250,7 @@ void core1_task(void *arg)
                     visible[i].username = tracked[i].authenticated
                         ? tracked[i].username : "Visitor";
                     visible[i].role = tracked[i].authenticated
-                        ? "Authenticated" : "Unauthenticated";
+                        ? tracked[i].role : "visitor";
                     visible[i].ip_address = tracked[i].ip_address;
                     visible[i].browser = tracked[i].browser;
                     visible[i].last_seen_seconds = tracked[i].last_seen_seconds;

@@ -202,6 +202,8 @@ static uint32_t track_http_client_ex(httpd_req_t *request,
      * by their real session ID without overwriting a known browser label. */
     if (!authenticated && strcmp(browser, "Unknown") == 0) return 0U;
     const bool administrator = authenticated && web_auth_peek_is_admin(request);
+    const char *account_role = authenticated
+        ? web_auth_peek_role_name(request) : "visitor";
     const uint32_t session_id = authenticated
         ? web_auth_peek_session_id(request) : 0U;
     if (authenticated) {
@@ -307,6 +309,7 @@ static uint32_t track_http_client_ex(httpd_req_t *request,
         if (strcmp(browser, "Unknown") != 0 || !same_client) {
             (void)strlcpy(slot->browser, browser, sizeof(slot->browser));
         }
+        (void)strlcpy(slot->role, account_role, sizeof(slot->role));
         if (authenticated) {
             (void)strlcpy(slot->username, username, sizeof(slot->username));
             slot->authenticated = true;
@@ -2089,6 +2092,14 @@ static esp_err_t auth_user_password_tracked_handler(httpd_req_t *request)
     return result;
 }
 
+static esp_err_t auth_user_role_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    const esp_err_t result = web_auth_user_role_handler(request);
+    prune_revoked_client_sessions();
+    return result;
+}
+
 static esp_err_t auth_admin_credentials_tracked_handler(httpd_req_t *request)
 {
     track_http_client(request);
@@ -2201,13 +2212,29 @@ static esp_err_t clients_revoke_post_handler(httpd_req_t *request)
     }
 
     const uint32_t current_session_id = web_auth_peek_session_id(request);
-    if (session_id == current_session_id) {
+    if (session_id == current_session_id &&
+        !web_auth_peek_is_owner(request)) {
         httpd_resp_set_status(request, "409 Conflict");
         httpd_resp_set_type(request, "application/json");
         httpd_resp_set_hdr(request, "Cache-Control", "no-store");
         return httpd_resp_sendstr(
             request,
             "{\"ok\":false,\"error\":\"current_session_protected\"}");
+    }
+
+    const esp_err_t permission =
+        web_auth_can_revoke_session(request, session_id);
+    if (permission == ESP_ERR_NOT_FOUND) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND,
+                                   "The selected session is no longer active.");
+    }
+    if (permission != ESP_OK) {
+        httpd_resp_set_status(request, "403 Forbidden");
+        httpd_resp_set_type(request, "application/json");
+        httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+        return httpd_resp_sendstr(
+            request,
+            "{\"ok\":false,\"error\":\"session_revoke_forbidden\"}");
     }
 
     const esp_err_t result = revoke_client_session_in_httpd(session_id);
@@ -2504,13 +2531,14 @@ static esp_err_t clients_get_handler(httpd_req_t *request)
         const int written = snprintf(
             response + used, response_size - used,
             "%s{%cip%c:%c%s%c,%cbrowser%c:%c%s%c,%cusername%c:%c%s%c,"
-            "%cauthenticated%c:%s,%cadministrator%c:%s,"
+            "%crole%c:%c%s%c,%cauthenticated%c:%s,%cadministrator%c:%s,"
             "%cactive%c:%s,%crequests%c:%lu,%clast_seen_seconds%c:%lu,"
             "%csession_id%c:%lu,%cvisitor_id%c:%lu,%ccurrent_session%c:%s}",
             i == 0U ? "" : ",",
             quote, quote, quote, client->ip_address, quote,
             quote, quote, quote, client->browser, quote,
             quote, quote, quote, client->username, quote,
+            quote, quote, quote, client->role, quote,
             quote, quote, client->authenticated ? "true" : "false",
             quote, quote, client->administrator ? "true" : "false",
             quote, quote, client->active ? "true" : "false",
@@ -2549,7 +2577,9 @@ static esp_err_t http_server_start(void)
     config.server_port = SIBOS_CFG_WEB_SERVER_PORT;
     config.stack_size = SIBOS_CFG_WEB_SERVER_HTTPD_STACK_SIZE;
     config.task_priority = 2U;
-    config.max_uri_handlers = 28;
+    /* There are currently 29 registered routes. Keep spare slots so a new
+     * endpoint does not make startup fail with HTTPD_HANDLERS_FULL. */
+    config.max_uri_handlers = 32;
     config.lru_purge_enable = true;
     /* Keep HTTP request handling on Core 0 and below LVGL's swdraw priority. */
     config.core_id = 0;
@@ -2642,6 +2672,12 @@ static esp_err_t http_server_start(void)
         .uri = "/api/auth/users/password",
         .method = HTTP_POST,
         .handler = auth_user_password_tracked_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t auth_user_role_uri = {
+        .uri = "/api/auth/users/role",
+        .method = HTTP_POST,
+        .handler = auth_user_role_tracked_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t auth_admin_credentials_uri = {
@@ -2753,6 +2789,7 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_user_create_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_user_delete_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_user_password_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_user_role_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_admin_credentials_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &status_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_uri);

@@ -40,7 +40,7 @@ void lvgl_master_set_discharging_data(const lvgl_master_power_data_t *data);
 /** Replace the visible file-manager entries. */
 void lvgl_master_set_file_entries(const lvgl_master_file_entry_t *entries, size_t count);
 
-/** Update the persistent administrator account status shown on Web Clients. */
+/** Update the protected Owner account status shown on Web Clients. */
 void lvgl_master_set_web_auth_status(bool available, bool configured);
 
 /** Replace the visible logged-in user list. */

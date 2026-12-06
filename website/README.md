@@ -32,9 +32,9 @@ The dashboard APIs use relative URLs, so they automatically target the HTTP orig
 
 ## Authentication and transport security
 
-On an unprovisioned device, the page asks to create one local administrator account. Later visits require sign-in. Device telemetry, file-list and GPIO APIs require a session cookie; static web assets and authentication bootstrap/login routes are public.
+On an unprovisioned device, the page asks to create one protected local Owner account. Later visits accept Owner, Co-owner, Admin or Member sign-in. Owner has one exclusive session slot; Co-owner and Admin share the second privileged slot. Device telemetry, file-list and GPIO APIs require a session cookie; static web assets and authentication bootstrap/login routes are public.
 
-The UI stores only the browser's theme preference in local storage. Passwords are not stored in browser storage. The server persists a salted PBKDF2-SHA256 verifier in NVS and issues an `HttpOnly`, `SameSite=Strict` session cookie.
+The UI stores only the browser's theme preference in local storage. Passwords are not stored in browser storage. The Owner controls account roles; Admins can manage Member accounts, and Members have normal dashboard access. Newly created accounts always start as Members. The server persists a salted PBKDF2-SHA256 verifier in NVS and issues an `HttpOnly`, `SameSite=Strict` session cookie.
 
 **The current HTTP transport is not encrypted.** Passwords, session cookies and API data can be observed or modified by someone able to monitor the network. Use this prototype only on a trusted local network; do not use it on public Wi-Fi or expose it to the internet. HTTPS and domain-based access are reserved for a future version.
 

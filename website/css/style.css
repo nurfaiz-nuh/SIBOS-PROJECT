@@ -213,9 +213,15 @@ html[data-theme="light"] .welcome-chip-label .device-live-dot{background:#16876e
 .registered-user-identity{display:flex;min-width:0;flex-direction:column;gap:3px}
 .registered-user-identity strong{font-size:10px;font-weight:750;overflow-wrap:anywhere}
 .registered-user-identity small{color:var(--muted);font-size:8px}
+.registered-user-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0}
+.registered-user-role.owner{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,var(--border))}
+.registered-user-role.member{color:var(--muted)}
 .registered-user-role{justify-self:end;white-space:nowrap;padding:3px 7px;color:var(--muted);border:1px solid var(--border);border-radius:20px;font-size:7px;font-weight:850;letter-spacing:.08em}
 .registered-user-role.admin{color:var(--green);border-color:color-mix(in srgb,var(--green) 34%,var(--border))}
+.registered-user-role.co-owner{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,var(--border));background:color-mix(in srgb,var(--accent) 8%,transparent)}
 .client-state.is-admin{color:var(--green);border-color:color-mix(in srgb,var(--green) 35%,var(--border))}
+.client-state.is-owner{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,var(--border))}
+.client-state.is-co-owner{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 55%,var(--border));background:color-mix(in srgb,var(--accent) 7%,transparent)}
 @media(max-width:590px){
  .storage-dialog-backdrop{padding:12px}
  .storage-dialog{max-height:88vh;padding:15px}
@@ -548,6 +554,15 @@ html[data-theme="light"] .capacity-model-notice {
   border-color: var(--accent);
   transform: translateY(-1px);
 }
+.account-row-action.role {
+  color: var(--green);
+  background: color-mix(in srgb,var(--green) 10%,var(--card));
+  border-color: color-mix(in srgb,var(--green) 42%,var(--border));
+}
+.account-row-action.role:hover:not(:disabled) {
+  background: color-mix(in srgb,var(--green) 17%,var(--card));
+  border-color: var(--green);
+}
 .account-row-action.danger {
   color: var(--red);
   border-color: color-mix(in srgb,var(--red) 35%,var(--border));
@@ -559,6 +574,17 @@ html[data-theme="light"] .capacity-model-notice {
 .account-row-action:disabled {
   opacity: .5;
   cursor: wait;
+}
+.account-confirm-dialog{width:min(100%,460px)}
+.account-confirm-message{margin:16px 0;color:var(--text);font-size:11px;line-height:1.65;overflow-wrap:anywhere}
+.account-role-choice{display:flex;flex-direction:column;gap:7px;margin:14px 0 8px;color:var(--muted);font-size:8px;font-weight:850;letter-spacing:.1em}
+.account-role-choice select{width:100%;min-height:39px;padding:0 11px;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:8px;font:inherit;font-size:11px;letter-spacing:normal}
+.account-role-choice select:focus{outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:1px}
+
+.account-confirm-message.error{color:var(--red)}
+.account-confirm-dialog .storage-dialog-footer{margin-top:4px}
+.account-confirm-dialog .account-dialog-actions .action-danger{
+  color:#fff;background:var(--red);border-color:var(--red)
 }
 .account-password-dialog > form {
   display: flex;
@@ -583,32 +609,39 @@ html[data-theme="light"] .capacity-model-notice {
 }
 @media (max-width: 800px) {
   .registered-user-row {
-    grid-template-columns: minmax(0,1fr) minmax(136px,1fr) auto;
+    grid-template-columns: minmax(0,1fr) auto;
+    grid-template-rows: auto auto;
     gap: 8px;
     padding: 10px 12px;
   }
+  .registered-user-identity { grid-column: 1; grid-row: 1; }
+  .registered-user-role { grid-column: 2; grid-row: 1; }
   .registered-user-actions {
+    grid-column: 1 / -1;
+    grid-row: 2;
     min-width: 0;
-    width: 100%;
-    justify-self: stretch;
-    justify-content: center;
+    width: auto;
+    justify-self: start;
+    justify-content: flex-start;
+    flex-wrap: wrap;
   }
   .account-row-action { min-height: 28px; padding: 0 7px; gap: 4px; }
 }
 @media (max-width: 590px) {
   .registered-user-row {
-    grid-template-columns: minmax(0,1fr) minmax(112px,1fr) auto;
+    grid-template-columns: minmax(0,1fr) auto;
     gap: 6px;
     padding: 10px;
   }
-  .registered-user-actions { min-width: 0; width: 100%; justify-self: stretch; gap: 4px; }
+  .registered-user-actions { gap: 4px; }
   .registered-user-role { font-size: 6px; padding: 3px 5px; }
-  .account-row-action { min-height: 27px; padding: 0 5px; gap: 3px; font-size: 6px; }
-  .account-row-action svg { width: 10px; height: 10px; }
+  .account-row-action { min-height: 27px; padding: 0 7px; gap: 4px; font-size: 7px; }
+  .account-row-action svg { width: 11px; height: 11px; }
   .admin-credential-fields,.member-password-fields {
     grid-template-columns: minmax(0,1fr);
   }
-  .account-password-dialog .storage-dialog-footer {
+  .account-password-dialog .storage-dialog-footer,
+  .account-confirm-dialog .storage-dialog-footer {
     align-items: flex-start;
     flex-direction: column;
   }

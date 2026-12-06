@@ -6,6 +6,7 @@
 #include <stddef.h>
 
 #include "esp_err.h"
+#include "web_session_limits.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -21,18 +22,20 @@ typedef enum {
     WEB_SERVER_STATE_ERROR,
 } web_server_state_t;
 
-#define WEB_SERVER_AUTH_CLIENT_LIMIT 9U
+#define WEB_SERVER_AUTH_CLIENT_LIMIT WEB_AUTH_SESSION_LIMIT
 #define WEB_SERVER_VISITOR_CLIENT_LIMIT 4U
 #define WEB_SERVER_CLIENT_LIMIT (WEB_SERVER_AUTH_CLIENT_LIMIT + WEB_SERVER_VISITOR_CLIENT_LIMIT)
 /* Maximum textual IPv6 address length (45 chars) plus the NUL terminator. */
 #define WEB_SERVER_CLIENT_IP_LEN 46U
 #define WEB_SERVER_CLIENT_BROWSER_LEN 32U
 #define WEB_SERVER_CLIENT_USERNAME_LEN 33U
+#define WEB_SERVER_CLIENT_ROLE_LEN 9U
 
 typedef struct {
     char ip_address[WEB_SERVER_CLIENT_IP_LEN];
     char browser[WEB_SERVER_CLIENT_BROWSER_LEN];
     char username[WEB_SERVER_CLIENT_USERNAME_LEN];
+    char role[WEB_SERVER_CLIENT_ROLE_LEN];
     /* Opaque RAM-only identifier; never serialize the session cookie/token. */
     uint32_t session_id;
     /* Temporary ID for one grouped unauthenticated visitor row. */

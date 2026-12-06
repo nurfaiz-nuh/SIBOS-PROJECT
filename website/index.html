@@ -19,7 +19,7 @@
       </div>
       <div class="eyebrow" id="auth-eyebrow">DEVICE ACCESS</div>
       <h1 id="auth-title">Sign in to your device</h1>
-      <p class="auth-intro" id="auth-description">Use your administrator account to access telemetry and board controls.</p>
+      <p class="auth-intro" id="auth-description">Sign in with your Owner, Co-owner, Admin or Member account to access the device dashboard.</p>
       <form id="auth-form" method="post" action="/api/auth/login" autocomplete="on">
         <label for="auth-username">Username</label>
         <input id="auth-username" name="username" type="text" minlength="3" maxlength="32"
@@ -35,7 +35,7 @@
         <div class="auth-remember-wrap" id="auth-remember-wrap">
           <label class="auth-remember-label" for="auth-remember">
             <input id="auth-remember" name="remember" type="checkbox" value="1">
-            <span><strong>Keep me signed in for up to 7 days</strong><small>Administrator only. HTTP is not encrypted; use only on a trusted local network.</small></span>
+            <span><strong>Keep me signed in for up to 7 days</strong><small>Owner, Co-owner and Admin accounts only. HTTP is not encrypted; use only on a trusted local network.</small></span>
           </label>
         </div>
         <p class="auth-feedback" id="auth-feedback" role="status" aria-live="polite"></p>
@@ -83,7 +83,7 @@
         <div class="topbar-actions">
           <div class="topbar-connect" id="topbar-connect" data-state="offline"><span class="status-pulse"></span><span id="topbar-connect-text">OFFLINE</span></div>
           <div class="topbar-time"><strong id="clock">--:--</strong><span id="date-label">LOCAL TIME</span></div>
-          <span class="auth-user-chip" id="auth-user-chip" hidden><span id="auth-user-role">USER</span><strong id="auth-user-name">admin</strong></span>
+          <span class="auth-user-chip" id="auth-user-chip" hidden><span id="auth-user-role">MEMBER</span><strong id="auth-user-name">owner</strong></span>
           <button class="icon-button logout-button" id="logout-button" type="button" aria-label="Sign out" title="Sign out" hidden><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3m9-9h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-6"/></svg></button>
           <button class="icon-button language-toggle" id="topbar-language-toggle" type="button" aria-label="Switch to Bahasa Indonesia" title="Switch language"><span id="topbar-language-label">EN</span></button>
           <button class="icon-button theme-button" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch theme">
@@ -190,11 +190,11 @@
 
         <section class="page" data-page="files" aria-labelledby="files-heading" hidden>
           <div class="page-intro"><div><div class="eyebrow">STORAGE / BROWSER</div><h2 id="files-heading">File Lists</h2><p>Browse files and directories available on the board.</p></div><span class="source-status status-na" id="files-state"><i></i> CHECKING STORAGE</span></div>
-          <section class="panel storage-summary"><div class="storage-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><div><span class="eyebrow">DEVICE STORAGE</span><h3 id="storage-summary-title">Checking storage</h3><p id="storage-summary-description">Browse the SD card and inspect NVS Flash through administrator-only read access.</p></div><div class="storage-indicator" id="storage-indicator"><i></i> CHECKING</div></section>
+          <section class="panel storage-summary"><div class="storage-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><div><span class="eyebrow">DEVICE STORAGE</span><h3 id="storage-summary-title">Checking storage</h3><p id="storage-summary-description">Browse the SD card and inspect NVS Flash with privileged account access.</p></div><div class="storage-indicator" id="storage-indicator"><i></i> CHECKING</div></section>
           <section class="panel file-browser">
             <div class="file-source-tabs" role="group" aria-label="Storage source">
               <button class="storage-source active" id="storage-source-sd" data-storage-source="sd" type="button" aria-pressed="true">SD CARD</button>
-              <button class="storage-source" id="storage-source-nvs" data-storage-source="nvs" type="button" aria-pressed="false">NVS FLASH <small>ADMIN</small></button>
+              <button class="storage-source" id="storage-source-nvs" data-storage-source="nvs" type="button" aria-pressed="false">NVS FLASH <small>PRIVILEGED</small></button>
             </div>
             <div class="file-toolbar"><div class="file-path"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span id="file-source-label">SD CARD</span><b id="file-path-label" data-no-translate="true">/</b></div><div class="file-toolbar-actions"><span class="muted-label" id="file-count">0 ITEMS</span><button class="text-button" id="file-refresh" type="button">Refresh ↻</button></div></div>
             <div class="file-table-head"><span>NAME</span><span>TYPE</span><span>SIZE</span></div>
@@ -216,9 +216,9 @@
 
         <section class="page" data-page="users" aria-labelledby="users-heading" hidden>
           <div class="page-intro"><div><div class="eyebrow">ACCESS / SESSIONS</div><h2 id="users-heading">Web Clients</h2><p>See visitors who contacted the HTTP server and identify authenticated sessions.</p></div><span class="source-status status-na"><i></i> LOCAL AUTHENTICATION</span></div>
-          <section class="panel users-summary"><div class="users-avatar-stack"><span id="users-account-initial">U</span></div><div><span class="eyebrow" id="users-account-kicker">SIGNED-IN ACCOUNT</span><h3 id="users-account-name">Signed in</h3><p id="users-account-description">Your account provides access to the device dashboard.</p></div><span class="state-tag online" id="users-role-tag">USER</span></section>
+          <section class="panel users-summary"><div class="users-avatar-stack"><span id="users-account-initial">U</span></div><div><span class="eyebrow" id="users-account-kicker">SIGNED-IN ACCOUNT</span><h3 id="users-account-name">Signed in</h3><p id="users-account-description">Your account provides access to the device dashboard.</p></div><span class="state-tag online" id="users-role-tag">MEMBER</span></section>
           <section class="panel users-table account-management" id="users-account-management" hidden>
-            <div class="panel-heading"><div><span class="eyebrow">ACCOUNT MANAGEMENT</span><h3>Registered user accounts</h3><p>Create accounts for additional dashboard users.</p></div><span class="muted-label" id="users-account-count">1 ACCOUNT</span></div>
+            <div class="panel-heading"><div><span class="eyebrow">ACCOUNT MANAGEMENT</span><h3>Registered accounts</h3><p>New accounts start as Members. The Owner can assign Co-owner; Co-owners can manage Member/Admin roles.</p></div><span class="muted-label" id="users-account-count">1 ACCOUNT</span></div>
             <form class="account-create-form" id="user-create-form">
               <div class="account-create-fields">
                 <label>USERNAME<input id="new-user-username" name="username" type="text" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]+" autocomplete="off" required></label>
@@ -230,16 +230,16 @@
             </form>
             <form class="account-create-form admin-credentials-form" id="admin-credentials-form">
               <div class="admin-credentials-heading">
-                <span class="eyebrow">ADMINISTRATOR CREDENTIALS</span>
-                <strong>Rename administrator or change its password</strong>
+                <span class="eyebrow">OWNER CREDENTIALS</span>
+                <strong>Rename the Owner or change its password</strong>
                 <small>Leave both password fields blank to keep the current password.</small>
               </div>
               <div class="account-create-fields admin-credential-fields">
-                <label>ADMIN USERNAME<input id="admin-new-username" name="username" type="text" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]+" autocomplete="username" required></label>
+                <label>OWNER USERNAME<input id="admin-new-username" name="username" type="text" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]+" autocomplete="username" required></label>
                 <label>NEW PASSWORD (OPTIONAL)<input id="admin-new-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>
                 <label>CONFIRM NEW PASSWORD<input id="admin-new-confirm" name="confirm" type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>
               </div>
-              <div class="account-create-actions"><small>Username: 3–32 characters · Password: 12–128 characters</small><button class="action-button action-on" id="admin-credentials-submit" type="submit">UPDATE ADMIN ACCOUNT</button></div>
+              <div class="account-create-actions"><small>Username: 3–32 characters · Password: 12–128 characters</small><button class="action-button action-on" id="admin-credentials-submit" type="submit">UPDATE OWNER ACCOUNT</button></div>
               <p class="account-create-feedback" id="admin-credentials-feedback" role="status"></p>
             </form>
             <div class="registered-user-list" id="registered-user-list"><div class="client-empty">Loading accounts…</div></div>
@@ -247,7 +247,7 @@
           <section class="panel users-table" id="users-client-panel">
             <div class="panel-heading"><div><span class="eyebrow">HTTP CLIENT MONITOR</span><h3>Recently observed clients</h3></div><span class="muted-label" id="users-client-count">0 CLIENTS</span></div>
             <div class="client-list" id="users-client-list"><div class="client-empty">Waiting for web requests…</div></div>
-            <p class="client-footnote">Authenticated accounts are listed separately, even when they share an IP address and browser family. Unauthenticated visitors are grouped by IP and browser. Active means seen within 60 seconds; records expire after 10 minutes.</p>
+            <p class="client-footnote">Owner, Co-owner, Admin and Member sessions are listed separately. Unauthenticated visitors are grouped by IP and browser. Active means seen within 60 seconds; records expire after 10 minutes.</p>
           </section>
           <div class="storage-dialog-backdrop" id="member-password-dialog" hidden>
             <section class="storage-dialog account-password-dialog" role="dialog" aria-modal="true" aria-labelledby="member-password-title">
@@ -265,6 +265,33 @@
               </form>
             </section>
           </div>
+          <div class="storage-dialog-backdrop" id="account-role-dialog" hidden>
+            <section class="storage-dialog account-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="account-role-title">
+              <div class="storage-dialog-heading">
+                <div><span class="eyebrow">ACCOUNT MANAGEMENT</span><h3 id="account-role-title">Change account role</h3><p id="account-role-target" data-no-translate="true">member</p></div>
+                <button class="icon-button" id="account-role-close" type="button" aria-label="Close role confirmation">×</button>
+              </div>
+              <label class="account-role-choice" for="account-role-select">NEW ROLE
+                <select id="account-role-select" name="role">
+                  <option value="member">Member</option>
+                  <option value="admin">Admin</option>
+                  <option value="co-owner">Co-owner</option>
+                </select>
+              </label>
+              <p class="account-confirm-message" id="account-role-message">Change this account's role?</p>
+              <div class="storage-dialog-footer"><span>SESSIONS REVOKED · SIGN-IN REQUIRED</span><div class="account-dialog-actions"><button class="action-button action-off" id="account-role-cancel" type="button">CANCEL</button><button class="action-button action-on" id="account-role-submit" type="button">CONFIRM</button></div></div>
+            </section>
+          </div>
+          <div class="storage-dialog-backdrop" id="account-delete-dialog" hidden>
+            <section class="storage-dialog account-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="account-delete-title">
+              <div class="storage-dialog-heading">
+                <div><span class="eyebrow">ACCOUNT MANAGEMENT</span><h3 id="account-delete-title">Delete account?</h3><p id="account-delete-target" data-no-translate="true">member</p></div>
+                <button class="icon-button" id="account-delete-close" type="button" aria-label="Close delete confirmation">×</button>
+              </div>
+              <p class="account-confirm-message" id="account-delete-message">This account will be permanently removed. All active sessions will be revoked. This action cannot be undone.</p>
+              <div class="storage-dialog-footer"><span>PERMANENT ACCOUNT DELETION</span><div class="account-dialog-actions"><button class="action-button action-off" id="account-delete-cancel" type="button">CANCEL</button><button class="action-button action-danger" id="account-delete-submit" type="button">DELETE ACCOUNT</button></div></div>
+            </section>
+          </div>
           <div class="storage-dialog-backdrop" id="client-action-dialog" hidden>
             <section class="storage-dialog client-action-dialog" role="dialog" aria-modal="true" aria-labelledby="client-action-title">
               <div class="storage-dialog-heading">
@@ -276,7 +303,7 @@
               <div class="storage-dialog-footer"><span id="client-action-footnote">VISITOR LOGIN PAGE ONLY</span><div class="account-dialog-actions"><button class="action-button action-off" id="client-action-cancel" type="button">CANCEL</button></div></div>
             </section>
           </div>
-          <section class="panel users-table account-security"><div class="panel-heading"><div><span class="eyebrow">ACCOUNT SECURITY</span><h3>Current session</h3></div><span class="muted-label">HTTP</span></div><div class="account-security-content"><div class="auth-account-details"><div><span>Account</span><strong id="users-account-detail">—</strong></div><div><span>Role</span><strong id="users-account-role">User</strong></div><div><span>Session</span><strong>HttpOnly session cookie · 8-hour sliding expiry</strong></div><div><span>Credential storage</span><strong>Salted PBKDF2-SHA256 verifier in NVS</strong></div></div><div class="account-actions"><button class="action-button action-off" id="users-logout-button" type="button">SIGN OUT</button></div></div></section>
+          <section class="panel users-table account-security"><div class="panel-heading"><div><span class="eyebrow">ACCOUNT SECURITY</span><h3>Current session</h3></div><span class="muted-label">HTTP</span></div><div class="account-security-content"><div class="auth-account-details"><div><span>Account</span><strong id="users-account-detail">—</strong></div><div><span>Role</span><strong id="users-account-role">Member</strong></div><div><span>Session</span><strong>HttpOnly cookie · 8-hour idle expiry · optional 7-day remembered sign-in</strong></div><div><span>Credential storage</span><strong>Salted PBKDF2-SHA256 verifier in NVS</strong></div></div><div class="account-actions"><button class="action-button action-off" id="users-logout-button" type="button">SIGN OUT</button></div></div></section>
           <div class="info-note"><span class="note-icon">i</span><span>Client records identify an IP address and browser family, not a guaranteed physical device. Multiple devices behind the same router may share one IP address. Authenticated entries display their account name and role.</span></div>
           <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>ACCESS CONTROL</span></footer>
         </section>
@@ -322,7 +349,7 @@ Type "help" to list the available device commands.</pre>
             </form>
             <p class="terminal-command-note" id="terminal-command-note">Only the existing device commands are accepted. No general-purpose shell is exposed.</p>
           </section>
-          <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>ADMINISTRATOR DIAGNOSTICS</span></footer>
+          <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>OWNER / ADMIN DIAGNOSTICS</span></footer>
         </section>
 
         <section class="page" data-page="settings" aria-labelledby="settings-heading" hidden>

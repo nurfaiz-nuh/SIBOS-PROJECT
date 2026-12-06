@@ -413,7 +413,7 @@ static void file_manager_entry_event_cb(lv_event_t *event)
     }
 
     if (!s_nvs_access_unlocked || !storage_manager_nvs_is_unlocked()) {
-        file_manager_set_status("NVS is locked. Unlock as administrator.",
+        file_manager_set_status("NVS is locked. Unlock with the Owner account.",
                                 UI_COLOR_ORANGE);
         return;
     }
@@ -666,7 +666,7 @@ static void file_manager_unlock_result_timer_cb(lv_timer_t *timer)
             lv_obj_remove_state(s_unlock_button, LV_STATE_DISABLED);
         }
         if (s_unlock_status_label != NULL) {
-            lv_label_set_text(s_unlock_status_label, "Enter administrator password.");
+            lv_label_set_text(s_unlock_status_label, "Enter Owner password.");
         }
     }
 
@@ -734,7 +734,7 @@ static void file_manager_unlock_submit_event_cb(lv_event_t *event)
     const char *password = lv_textarea_get_text(s_unlock_textarea);
     if (password == NULL || password[0] == '\0') {
         if (s_unlock_status_label != NULL) {
-            lv_label_set_text(s_unlock_status_label, "Enter administrator password.");
+            lv_label_set_text(s_unlock_status_label, "Enter Owner password.");
         }
         return;
     }
@@ -751,7 +751,7 @@ static void file_manager_unlock_submit_event_cb(lv_event_t *event)
         lv_obj_add_state(s_unlock_button, LV_STATE_DISABLED);
     }
     if (s_unlock_status_label != NULL) {
-        lv_label_set_text(s_unlock_status_label, "VERIFYING ADMIN ACCOUNT...");
+        lv_label_set_text(s_unlock_status_label, "VERIFYING OWNER ACCOUNT...");
     }
 
     BaseType_t created = xTaskCreate(file_manager_unlock_worker,
@@ -788,10 +788,10 @@ static void file_manager_open_unlock_popup(void)
     file_manager_close_unlock_popup();
 
     if (!web_auth_is_configured()) {
-        file_manager_set_status("ADMIN ACCOUNT NOT SET UP", UI_COLOR_ORANGE);
+        file_manager_set_status("OWNER ACCOUNT NOT SET UP", UI_COLOR_ORANGE);
         file_manager_show_preview(
-            "Administrator required",
-            "Set up the administrator account through the device web dashboard before unlocking NVS Flash.");
+            "Owner required",
+            "Set up the Owner account through the device web dashboard before unlocking NVS Flash.");
         s_source = FILE_MANAGER_SOURCE_SD;
         file_manager_update_tabs();
         return;
@@ -837,7 +837,7 @@ static void file_manager_open_unlock_popup(void)
     lv_obj_set_scrollable(dialog, false);
 
     lv_obj_t *title = lv_label_create(dialog);
-    lv_label_set_text(title, LV_SYMBOL_EYE_CLOSE " ADMINISTRATOR UNLOCK");
+    lv_label_set_text(title, LV_SYMBOL_EYE_CLOSE " OWNER UNLOCK");
     lv_obj_set_style_text_font(title, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(title, ui_theme_get_color(UI_THEME_COLOR_TEXT),
                                  LV_PART_MAIN);
@@ -849,12 +849,12 @@ static void file_manager_open_unlock_popup(void)
     lv_textarea_set_one_line(s_unlock_textarea, true);
     lv_textarea_set_password_mode(s_unlock_textarea, true);
     lv_textarea_set_max_length(s_unlock_textarea, 128U);
-    lv_textarea_set_placeholder_text(s_unlock_textarea, "Administrator password");
+    lv_textarea_set_placeholder_text(s_unlock_textarea, "Owner password");
     lv_obj_add_event_cb(s_unlock_textarea, file_manager_textarea_event_cb,
                         LV_EVENT_ALL, NULL);
 
     s_unlock_status_label = lv_label_create(dialog);
-    lv_label_set_text(s_unlock_status_label, "Enter administrator password.");
+    lv_label_set_text(s_unlock_status_label, "Enter Owner password.");
     lv_obj_set_width(s_unlock_status_label, 280);
     lv_label_set_long_mode(s_unlock_status_label, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(s_unlock_status_label, &lv_font_montserrat_8,
@@ -944,7 +944,7 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
     ui_page_add_header(s_page, "File Manager",
                        "Browse SD Card and protected NVS Flash",
                        UI_DEVICE_SOURCE_SD_CARD);
-    /* NVS is always available; the administrator lock protects its contents. */
+    /* NVS is always available; the Owner lock protects its contents. */
     ui_page_set_device_status(UI_DEVICE_SOURCE_NVS_FLASH,
                               UI_DEVICE_STATUS_GREEN);
     ui_page_set_device_status(

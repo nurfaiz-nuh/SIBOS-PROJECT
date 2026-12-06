@@ -267,7 +267,7 @@ static void action_result_timer_cb(lv_timer_t *timer)
                 result.result == ESP_ERR_NOT_FOUND
                     ? "Session or account was not found. Refresh the list."
                     : result.result == ESP_ERR_INVALID_STATE
-                        ? "The built-in administrator cannot be deleted."
+                        ? "Privileged accounts cannot be deleted from this screen."
                         : "Action failed. Check NVS and server status.");
         }
         if (s_cancel_label != NULL) lv_label_set_text(s_cancel_label, "CLOSE");
@@ -354,7 +354,7 @@ static void open_action_dialog(const logged_user_action_context_t *context)
                                 ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_label_set_text(s_action_status,
         context->administrator
-            ? "The built-in administrator account is protected from deletion."
+            ? "Owner/Admin accounts cannot be deleted from this screen."
             : "Delete account also revokes every active session.");
     lv_obj_align(s_action_status, LV_ALIGN_BOTTOM_LEFT, 0, -25);
 
@@ -489,11 +489,19 @@ static void add_user_row(const lvgl_master_user_entry_t *user)
     const lv_coord_t text_width = lv_pct(has_action ? 78 : 92);
 
     char title[64];
-    (void)snprintf(title, sizeof(title), "%s  %s",
+    const char *role_label = "MEMBER";
+    if (user->role != NULL && strcmp(user->role, "owner") == 0) {
+        role_label = "OWNER";
+    } else if (user->role != NULL && strcmp(user->role, "co-owner") == 0) {
+        role_label = "CO-OWNER";
+    } else if (user->role != NULL && strcmp(user->role, "admin") == 0) {
+        role_label = "ADMIN";
+    }
+    (void)snprintf(title, sizeof(title), "%s  [%s]",
         user->authenticated
             ? (user->username != NULL ? user->username : "User")
             : "Visitor",
-        user->authenticated ? "[LOGIN]" : "[GUEST]");
+        user->authenticated ? role_label : "GUEST");
     lv_obj_t *name = lv_label_create(row);
     ui_language_mark_dynamic_label(name);
     lv_label_set_text(name, title);
@@ -575,7 +583,7 @@ lv_obj_t *logged_users_screen_create(lv_obj_t *parent)
     s_account_label = lv_label_create(page);
     lv_label_set_text(s_account_label,
                       ui_language_translate_label_text(s_account_label,
-                                                       "ADMIN ACCOUNT: CHECKING"));
+                                                       "OWNER ACCOUNT: CHECKING"));
     lv_obj_set_style_text_font(s_account_label, &lv_font_montserrat_10, LV_PART_MAIN);
     lv_obj_set_style_text_color(s_account_label,
                                 lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
@@ -615,19 +623,19 @@ void logged_users_screen_set_account_status(bool available, bool configured)
     if (!available) {
         lv_label_set_text(s_account_label,
                           ui_language_translate_label_text(s_account_label,
-                                                           "ADMIN ACCOUNT: STATUS UNAVAILABLE"));
+                                                           "OWNER ACCOUNT: STATUS UNAVAILABLE"));
         lv_obj_set_style_text_color(s_account_label,
                                     lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
     } else if (configured) {
         lv_label_set_text(s_account_label,
                           ui_language_translate_label_text(s_account_label,
-                                                           "ADMIN ACCOUNT: CONFIGURED"));
+                                                           "OWNER ACCOUNT: CONFIGURED"));
         lv_obj_set_style_text_color(s_account_label,
                                     ui_theme_get_color(UI_THEME_COLOR_GREEN), LV_PART_MAIN);
     } else {
         lv_label_set_text(s_account_label,
                           ui_language_translate_label_text(s_account_label,
-                                                           "ADMIN ACCOUNT: SETUP REQUIRED"));
+                                                           "OWNER ACCOUNT: SETUP REQUIRED"));
         lv_obj_set_style_text_color(s_account_label,
                                     lv_color_hex(UI_COLOR_ORANGE), LV_PART_MAIN);
     }

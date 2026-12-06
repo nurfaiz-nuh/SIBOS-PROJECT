@@ -14,8 +14,10 @@
     clientAction: null, clientActionPending: false,
     adminCredentialsPending: false, memberPasswordPending: false,
     memberPasswordUsername: "", accountDeletePendingUsername: "",
+    accountDeleteTargetUsername: "", roleChangeUsername: "",
+    roleChangeTargetRole: "", roleChangeCurrentRole: "", roleChangePending: false,
     activePage: "home", toastTimer: null, language: "en", statusPending: false,
-    auth: { configured: false, authenticated: false, username: "", role: "user", setupMode: false, busy: false, remembered: false, restorePending: false, restorePendingMessage: false, adminExitGuardAttached: false },
+    auth: { configured: false, authenticated: false, username: "", role: "member", setupMode: false, busy: false, remembered: false, restorePending: false, restorePendingMessage: false, adminExitGuardAttached: false },
     lastHistorySequence: null,
     outputAudioContext: null,
     history: {
@@ -37,19 +39,42 @@
   };
   const $ = (selector, root=document) => root.querySelector(selector);
   const $$ = (selector, root=document) => Array.from(root.querySelectorAll(selector));
+  const isAdminRole = () => ["owner", "co-owner", "admin"].includes(state.auth.role);
+  const isOwnerRole = () => state.auth.role === "owner";
+  const isCoOwnerRole = () => state.auth.role === "co-owner";
 
   const languagePairs = Object.freeze({
     "DEVICE ACCESS":"AKSES PERANGKAT",
     "Sign in to your device":"Masuk ke perangkat",
-    "Use your administrator account to access telemetry and board controls.":"Gunakan akun administrator untuk mengakses telemetri dan kontrol board.",
+    "Sign in with your Owner, Co-owner, Admin or Member account to access the device dashboard.":"Masuk dengan akun Owner, Co-owner, Admin, atau Member untuk mengakses dasbor perangkat.",
     "Username":"Nama pengguna","Password":"Kata sandi","Confirm password":"Konfirmasi kata sandi",
     "Sign in":"Masuk","Local account login · HTTP traffic is not encrypted":"Login lokal · lalu lintas HTTP tidak dienkripsi",
     "Keep me signed in for up to 7 days":"Tetap masuk hingga 7 hari",
-    "Administrator only. HTTP is not encrypted; use only on a trusted local network.":"Khusus administrator. HTTP tidak terenkripsi; gunakan hanya di jaringan lokal tepercaya.",
-    "A saved administrator session was found. Waiting for trusted SNTP or DS3231 time and an available administrator session slot before restoring access.":"Sesi administrator tersimpan ditemukan. Menunggu waktu SNTP atau DS3231 yang tepercaya dan slot sesi administrator yang tersedia sebelum memulihkan akses.",
+    "CO-OWNER":"CO-OWNER","Co-owner":"Co-owner","Co-owner account":"Akun Co-owner",
+    "New accounts start as Members. Owner can assign Co-owner; Owner and Co-owner can change Member/Admin roles.":"Akun baru dimulai sebagai Member. Owner dapat menetapkan Co-owner; Owner dan Co-owner dapat mengubah peran Member/Admin.",
+    "This account will receive Co-owner privileges, including the ability to revoke Owner browser sessions. It cannot change Owner credentials or manage Co-owner access.":"Akun ini akan memperoleh hak Co-owner, termasuk mencabut sesi browser Owner. Akun ini tidak dapat mengubah kredensial Owner atau mengelola akses Co-owner.",
+    "This account's role will change from ":"Peran akun ini akan berubah dari ",
+    ". All of its existing sessions will be revoked and it must sign in again.":". Semua sesi yang ada akan dicabut dan akun harus masuk kembali.",
+    "Your role is not allowed to revoke this account's session.":"Peran Anda tidak diizinkan mencabut sesi akun ini.",
+    "Remember me is available only for Owner, Co-owner and Admin accounts. Your credentials are valid; sign in again without checking this option.":"Fitur Ingat saya hanya tersedia untuk akun Owner, Co-owner, dan Admin. Kredensial Anda benar; masuk kembali tanpa mencentang opsi ini.",
+
+    "remember_not_allowed":"Opsi Ingat saya hanya tersedia untuk Owner, Co-owner, dan Admin. Masuk kembali tanpa mencentang opsi tersebut.",
+    "session_revoke_forbidden":"Peran Anda tidak diizinkan mencabut sesi akun ini.",
+    "This privileged browser session will be remembered for up to 7 days.":"Sesi browser dengan hak istimewa ini akan diingat hingga 7 hari.",
+    "Privileged session restored.":"Sesi dengan hak istimewa dipulihkan.",
+    "Only the Owner can grant or change Co-owner access.":"Hanya Owner yang dapat memberikan atau mengubah akses Co-owner.",
+    "Co-owner access can manage Member and Admin accounts and revoke Owner sessions, but cannot change Owner credentials or Co-owner access.":"Co-owner dapat mengelola akun Member dan Admin serta mencabut sesi Owner, tetapi tidak dapat mengubah kredensial Owner atau akses Co-owner.",
+    "Change account role":"Ubah peran akun","UPDATE ROLE":"PERBARUI PERAN",
+    "REVOKE SELF":"CABUT SESI SENDIRI","Revoke this session":"Cabut sesi ini",
+    "This is your current Owner session. Revoking it will immediately sign you out.":"Ini adalah sesi Owner Anda saat ini. Mencabutnya akan langsung mengeluarkan Anda dari perangkat.",
+    "Owner, Co-owner and Admin accounts only. HTTP is not encrypted; use only on a trusted local network.":"Khusus akun Owner, Co-owner, dan Admin. HTTP tidak terenkripsi; gunakan hanya di jaringan lokal tepercaya.",
+    "A saved privileged session was found. Waiting for trusted SNTP or DS3231 time and its reserved session slot before restoring access.":"Sesi dengan hak istimewa tersimpan ditemukan. Menunggu waktu SNTP atau DS3231 tepercaya dan slot sesi yang telah disediakan sebelum memulihkan akses.",
     "The device needs trusted time from SNTP or a valid DS3231 clock before it can remember this session. Sign in without the option or synchronize device time first.":"Perangkat memerlukan waktu tepercaya dari SNTP atau DS3231 yang valid untuk mengingat sesi ini. Masuk tanpa opsi tersebut atau sinkronkan waktu perangkat terlebih dahulu.",
-    "Persistent sign-in is available for administrator accounts only.":"Login persisten hanya tersedia untuk akun administrator.",
-    "Administrator session will be remembered for up to 7 days.":"Sesi administrator akan diingat hingga 7 hari.",
+    "Persistent sign-in is available to Owner, Co-owner and Admin accounts only.":"Login persisten hanya tersedia untuk akun Owner, Co-owner, dan Admin.",
+    "This privileged browser session will be remembered for up to 7 days.":"Sesi browser dengan hak istimewa ini akan diingat hingga 7 hari.",
+    "Privileged session restored.":"Sesi dengan hak istimewa dipulihkan.",
+    "Owner, Co-owner or Admin access is required to manage accounts.":"Akses Owner, Co-owner, atau Admin diperlukan untuk mengelola akun.",
+    "SESSION LIMIT REACHED. Ask the Owner, Co-owner or Admin to revoke an inactive session and try again.":"BATAS SESI TERCAPAI. Minta Owner, Co-owner, atau Admin mencabut sesi yang tidak aktif lalu coba lagi.",
     "BOARD CONTROLLER":"BOARD KENDALI","WORKSPACE":"RUANG KERJA",
     "Home":"Beranda","Charging":"Pengisian","Main Battery":"Baterai Utama",
     "Discharging":"Pengosongan","MCU Battery":"Baterai MCU","File Lists":"Daftar File",
@@ -181,7 +206,7 @@
     "Browse files and directories available on the board.":"Jelajahi berkas dan direktori yang tersedia pada board.",
     "CHECKING STORAGE":"MEMERIKSA PENYIMPANAN","DEVICE STORAGE":"PENYIMPANAN PERANGKAT",
     "Checking storage":"Memeriksa penyimpanan",
-    "Browse the SD card and inspect NVS Flash through administrator-only read access.":"Jelajahi kartu SD dan periksa NVS Flash dengan akses baca khusus administrator.",
+    "Browse the SD card and inspect NVS Flash with privileged account access.":"Jelajahi kartu SD dan periksa NVS Flash dengan akun berhak istimewa.",
     "SD CARD":"KARTU SD","SD Card":"Kartu SD","NVS FLASH":"NVS FLASH","ADMIN":"ADMIN",
     "Go to parent directory":"Buka direktori induk","Refresh ↻":"Segarkan ↻","NAME":"NAMA","TYPE":"JENIS","SIZE":"UKURAN",
     "Waiting for storage data":"Menunggu data penyimpanan",
@@ -196,15 +221,47 @@
     "ACCOUNT MANAGEMENT":"MANAJEMEN AKUN","Registered user accounts":"Akun pengguna terdaftar",
     "Create accounts for additional dashboard users.":"Buat akun untuk pengguna dasbor tambahan.",
     "ACCOUNT":"AKUN","USERNAME":"NAMA PENGGUNA","PASSWORD":"KATA SANDI",
+    "Owner":"Pemilik","Owner account":"Akun Pemilik","Owner account updated successfully.":"Akun Pemilik berhasil diperbarui.",
+    "Sign in with your Owner, Co-owner, Admin or Member account.":"Masuk dengan akun Owner, Co-owner, Admin, atau Member Anda.",
+    "Admin":"Admin",
+    "Admin account":"Akun Admin","Member":"Anggota","Member account":"Akun Anggota",
+    "ROLE":"PERAN","Promote to Admin":"Promosikan ke Admin",
+    "Demote to Member":"Turunkan ke Anggota","Promote account":"Promosikan akun",
+    "Demote account":"Turunkan akun","PROMOTE":"PROMOSIKAN","DEMOTE":"TURUNKAN",
+    "Promote member to Admin?":"Promosikan anggota ini menjadi Admin?",
+    "Demote Admin to Member?":"Turunkan Admin ini menjadi Anggota?",
+    "This account will gain administrator privileges. Its existing sessions will be revoked and it must sign in again.":"Akun ini akan memperoleh hak administrator. Semua sesi yang ada akan dicabut dan pengguna harus masuk kembali.",
+    "This account will lose administrator privileges. Its existing sessions will be revoked and it must sign in again.":"Akun ini akan kehilangan hak administrator. Semua sesi yang ada akan dicabut dan pengguna harus masuk kembali.",
+    "Delete account?":"Hapus akun?","This account will be permanently removed. All active sessions will be revoked. This action cannot be undone.":"Akun ini akan dihapus secara permanen. Semua sesi aktif akan dicabut. Tindakan ini tidak dapat dibatalkan.",
+    "Are you sure you want to permanently delete this account?":"Yakin ingin menghapus akun ini secara permanen?",
+    "All active sessions will be revoked. This cannot be undone.":"Semua sesi aktif akan dicabut. Tindakan ini tidak dapat dibatalkan.",
+    "Role updated successfully.":"Peran akun berhasil diperbarui.",
+    "Could not update the account role.":"Tidak dapat memperbarui peran akun.",
+    "OWNER ONLY":"KHUSUS PEMILIK","UPDATE OWNER ACCOUNT":"PERBARUI AKUN PEMILIK",
+    "OWNER USERNAME":"NAMA PENGGUNA PEMILIK","DELETE ACCOUNT":"HAPUS AKUN",
+    "DELETING…":"MENGHAPUS…","UPDATING…":"MEMPERBARUI…",
+    "Only the Owner or Co-owner can change Member/Admin roles; only Owner can grant Co-owner.":"Hanya Pemilik yang dapat mengubah peran akun.",
+    "Only the Owner can manage Co-owner accounts.":"Hanya Owner yang dapat mengelola akun Co-owner.",
+    "Only the Owner can change these credentials.":"Hanya Pemilik yang dapat mengubah kredensial ini.",
+    "Use Owner Credentials to change the Owner password.":"Gunakan Kredensial Pemilik untuk mengubah kata sandi Pemilik.",
+    "The protected Owner account cannot be deleted.":"Akun Pemilik yang dilindungi tidak dapat dihapus.",
+    "Owner credentials updated.":"Kredensial Pemilik diperbarui.",
+    "Change account password":"Ubah kata sandi akun",
+    "New accounts start as Members. Owner can assign Co-owner; Owner and Co-owner can change Member/Admin roles.":"Akun baru dibuat sebagai Anggota. Hanya Pemilik yang dapat mempromosikannya menjadi Admin.",
+    "Rename the Owner or change its password":"Ganti nama Pemilik atau kata sandinya",
+    "OWNER CREDENTIALS":"KREDENSIAL PEMILIK",
+    "OWNER USERNAME":"NAMA PENGGUNA PEMILIK",
+    "Create Owner account":"Buat akun Pemilik",
+    "OWNER":"PEMILIK","ADMIN":"ADMIN","MEMBER":"ANGGOTA",
     "CONFIRM PASSWORD":"KONFIRMASI KATA SANDI",
     "3–32 characters for username · 12–128 for password":"Nama pengguna 3–32 karakter · kata sandi 12–128 karakter",
     "CREATE USER":"BUAT PENGGUNA","Loading accounts…":"Memuat akun…",
-    "ADMINISTRATOR CREDENTIALS":"KREDENSIAL ADMINISTRATOR",
-    "Rename administrator or change its password":"Ganti nama administrator atau kata sandinya",
+    "ADMINISTRATOR CREDENTIALS":"KREDENSIAL PEMILIK",
+    "Rename administrator or change its password":"Ganti nama Pemilik atau kata sandinya",
     "Leave both password fields blank to keep the current password.":"Kosongkan kedua kolom kata sandi untuk mempertahankan kata sandi saat ini.",
     "ADMIN USERNAME":"NAMA PENGGUNA ADMIN","NEW PASSWORD (OPTIONAL)":"KATA SANDI BARU (OPSIONAL)",
     "CONFIRM NEW PASSWORD":"KONFIRMASI KATA SANDI BARU",
-    "UPDATE ADMIN ACCOUNT":"PERBARUI AKUN ADMIN","CHANGE PASSWORD":"UBAH KATA SANDI",
+    "UPDATE ADMIN ACCOUNT":"PERBARUI AKUN PEMILIK","CHANGE PASSWORD":"UBAH KATA SANDI",
     "DELETE USER":"HAPUS PENGGUNA","UPDATING…":"MEMPERBARUI…",
     "Username: 3–32 characters · Password: 12–128 characters":"Nama pengguna: 3–32 karakter · Kata sandi: 12–128 karakter",
     "12–128 CHARACTERS · SESSIONS REVOKED":"12–128 KARAKTER · SESI DICABUT",
@@ -252,7 +309,7 @@
     "LOCAL WEB SERVICE":"LAYANAN WEB LOKAL","Server status":"Status server",
     "Listen port":"Port dengar","Board output":"Output board","GPIO":"GPIO",
     "SECURITY":"KEAMANAN","Local network access":"Akses jaringan lokal",
-    "Device APIs require an authenticated administrator session. This HTTP connection does not encrypt passwords, session cookies, sensor data or control requests.":"API perangkat memerlukan sesi administrator terautentikasi. Koneksi HTTP ini tidak mengenkripsi kata sandi, cookie sesi, data sensor, atau permintaan kontrol.",
+    "Device APIs require an authenticated privileged session. This HTTP connection does not encrypt passwords, session cookies, sensor data or control requests.":"API perangkat memerlukan sesi administrator terautentikasi. Koneksi HTTP ini tidak mengenkripsi kata sandi, cookie sesi, data sensor, atau permintaan kontrol.",
     "Trusted LAN only":"Hanya LAN tepercaya",
     "Use this prototype only on a trusted local network. Do not use public Wi-Fi or expose this HTTP service to the internet. HTTPS is planned for a future domain-based version.":"Gunakan prototipe ini hanya pada jaringan lokal tepercaya. Jangan gunakan Wi-Fi publik atau membuka layanan HTTP ini ke internet. HTTPS direncanakan untuk versi berbasis domain mendatang.",
     "INTERFACE SETTINGS":"PENGATURAN ANTARMUKA",
@@ -279,7 +336,7 @@
     "SD-card support is disabled":"Dukungan kartu SD dinonaktifkan",
     "SD card is not mounted":"Kartu SD belum dipasang","Storage listing unavailable":"Daftar penyimpanan tidak tersedia",
     "NVS Flash is unavailable":"NVS Flash tidak tersedia","NVS Flash is available":"NVS Flash tersedia",
-    "The authenticated administrator session could not read the default NVS partition.":"Sesi administrator terautentikasi tidak dapat membaca partisi NVS bawaan.",
+    "The authenticated privileged session could not read the default NVS partition.":"Sesi dengan hak istimewa tidak dapat membaca partisi NVS bawaan.",
     "The browser only reads the existing SD-card mount; it does not mount or format the card.":"Peramban hanya membaca kartu SD yang sudah terpasang; peramban tidak memasang atau memformat kartu.",
     "CLIENT":"KLIEN","Active":"Aktif","Inactive":"Tidak aktif",
     "Administrator":"Administrator","Administrator account":"Akun administrator",
@@ -294,9 +351,9 @@
     "Could not create the account.":"Tidak dapat membuat akun.",
     "That username is already in use.":"Nama pengguna tersebut sudah digunakan.",
     "The maximum number of additional user accounts has been reached.":"Jumlah maksimum akun pengguna tambahan telah tercapai.",
-    "No changes to administrator credentials were requested.":"Tidak ada perubahan kredensial administrator yang diminta.",
-    "Administrator account updated successfully.":"Akun administrator berhasil diperbarui.",
-    "Could not update administrator credentials.":"Tidak dapat memperbarui kredensial administrator.",
+    "No changes to Owner credentials were requested.":"Tidak ada perubahan kredensial administrator yang diminta.",
+    "Owner account updated successfully.":"Akun administrator berhasil diperbarui.",
+    "Could not update Owner credentials.":"Tidak dapat memperbarui kredensial administrator.",
     "Delete user account":"Hapus akun pengguna",
     "Delete user ":"Hapus pengguna ",
     "? All active sessions for this account will be revoked.":"? Semua sesi aktif akun ini akan dicabut.",
@@ -309,20 +366,20 @@
     "The username is invalid.":"Nama pengguna tidak valid.",
     "The user account was not found.":"Akun pengguna tidak ditemukan.",
     "Use the administrator credentials form to change the administrator password.":"Gunakan formulir kredensial administrator untuk mengubah kata sandi administrator.",
-    "Sign in as administrator to change user passwords.":"Masuk sebagai administrator untuk mengubah kata sandi pengguna.",
+    "Sign in as administrator to change user passwords.":"Masuk sebagai Owner atau Admin untuk mengubah kata sandi pengguna.",
     "Could not authenticate.":"Autentikasi gagal.",
     "Could not reach the authentication service. Check the HTTP connection and reload.":"Tidak dapat menghubungi layanan autentikasi. Periksa koneksi HTTP lalu muat ulang.",
-    "Create administrator account":"Buat akun administrator","FIRST-TIME SETUP":"PENGATURAN AWAL",
-    "Create the local administrator account. It can manage users and inspect device storage.":"Buat akun administrator lokal. Akun ini dapat mengelola pengguna dan memeriksa penyimpanan perangkat.",
-    "Sign in with the administrator account or a user account created by the administrator.":"Masuk dengan akun administrator atau akun pengguna yang dibuat administrator.",
+    "Create Owner account":"Buat akun Pemilik","FIRST-TIME SETUP":"PENGATURAN AWAL",
+    "Create the local Owner account. It controls all accounts and device settings.":"Buat akun Owner lokal. Akun ini mengelola semua akun dan pengaturan perangkat.",
+    "Sign in with your Owner, Co-owner, Admin or Member account.":"Masuk dengan akun Owner, Co-owner, Admin, atau Member Anda.",
     "CREATE ACCOUNT":"BUAT AKUN","SIGN IN":"MASUK","SIGNING IN…":"SEDANG MASUK…",
     "ADMINISTRATOR":"ADMINISTRATOR","USER":"PENGGUNA",
-    "Administrator access includes account management, the Web Clients tracker and NVS Flash inspection.":"Akses administrator mencakup pengelolaan akun, pemantau Klien Web, dan pemeriksaan NVS Flash.",
+    "Privileged access includes account management, the Web Clients tracker and NVS Flash inspection.":"Akses administrator mencakup pengelolaan akun, pemantau Klien Web, dan pemeriksaan NVS Flash.",
     "This account can view the device dashboard. Administrator-only storage and account controls are restricted.":"Akun ini dapat melihat dasbor perangkat. Kontrol penyimpanan dan akun khusus administrator dibatasi.",
     "You have signed out.":"Anda telah keluar.",
     "Your session expired. Sign in again to continue.":"Sesi Anda telah berakhir. Masuk kembali untuk melanjutkan.",
     "Username or password is incorrect.":"Nama pengguna atau kata sandi salah.",
-    "An administrator account already exists. Reload and sign in.":"Akun administrator sudah ada. Muat ulang lalu masuk.",
+    "An Owner account already exists. Reload and sign in.":"Akun Owner sudah ada. Muat ulang lalu masuk.",
     "Could not update the board output.":"Tidak dapat memperbarui output board.",
     "Awaiting system snapshot":"Menunggu snapshot sistem",
     "Filesystem capacity is temporarily unavailable":"Kapasitas sistem berkas sementara tidak tersedia",
@@ -521,7 +578,7 @@
   function showPage(name) {
     if (!pageMeta[name]) name = "home";
     if ((name === "users" || name === "terminal") &&
-        state.auth.role !== "admin") name = "home";
+        !isAdminRole()) name = "home";
     state.activePage = name;
     $$(".page").forEach((page) => {
       const active = page.dataset.page === name;
@@ -539,10 +596,10 @@
     document.title = translateValue(pageMeta[name].title) + " · SIBOS Solar Energy Monitor";
     closeSidebar();
     if (name === "files") refreshFiles();
-    if (name === "terminal" && state.auth.role === "admin") {
+    if (name === "terminal" && isAdminRole()) {
       refreshTerminalLogs();
     }
-    if (name === "users" && state.auth.role === "admin") {
+    if (name === "users" && isAdminRole()) {
       refreshClients();
       refreshUserAccounts();
     }
@@ -1257,7 +1314,7 @@
     if (!data || data.available !== true || !Array.isArray(data.items)) {
       updateFileState("UNAVAILABLE", "error");
       $("#storage-summary-title").textContent = "NVS Flash is unavailable";
-      $("#storage-summary-description").textContent = "The authenticated administrator session could not read the default NVS partition.";
+      $("#storage-summary-description").textContent = "The authenticated privileged session could not read the default NVS partition.";
       setFileMessage("Could not retrieve NVS entries", "Check the device firmware and administrator session, then refresh.");
       return;
     }
@@ -1427,10 +1484,14 @@
       details.className = "client-details";
       const stateTag = document.createElement("span");
       stateTag.className = "client-state " + (client.authenticated
-        ? (client.administrator ? "is-authenticated is-admin" : "is-authenticated")
+        ? (client.role === "owner" ? "is-authenticated is-owner"
+          : client.role === "co-owner" ? "is-authenticated is-co-owner"
+            : client.role === "admin" ? "is-authenticated is-admin" : "is-authenticated")
         : "is-visitor");
       stateTag.textContent = client.authenticated
-        ? (client.administrator ? "ADMINISTRATOR" : "USER")
+        ? (client.role === "owner" ? translateValue("OWNER")
+          : client.role === "co-owner" ? translateValue("CO-OWNER")
+            : client.role === "admin" ? translateValue("ADMIN") : translateValue("MEMBER"))
         : "VISITOR";
       const activity = document.createElement("span");
       const age = Math.max(0, Number(client.last_seen_seconds) || 0);
@@ -1443,15 +1504,23 @@
       const sessionId = Number(client.session_id) || 0;
       const actions = document.createElement("div");
       actions.className = "client-actions";
+      const mayManageTargetSession = isOwnerRole() || isCoOwnerRole() ||
+        (state.auth.role === "admin" &&
+         (client.role === "member" || client.role === "admin"));
+      const mayRevokeThisSession = client.authenticated && sessionId > 0 &&
+        mayManageTargetSession &&
+        (client.current_session !== true || isOwnerRole());
       if ((!client.authenticated && client.active === true && visitorId > 0) ||
-          (client.authenticated && sessionId > 0 && client.current_session !== true)) {
+          mayRevokeThisSession) {
         const action = document.createElement("button");
         action.type = "button";
         action.className = "client-action-button";
         if (client.authenticated) {
+          const selfRevoke = client.current_session === true;
           action.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v9"/><path d="M6.3 5.8a8 8 0 1 0 11.4 0"/></svg>' +
-            '<span>' + translateValue("REVOKE") + '</span>';
-          action.setAttribute("aria-label", translateValue("Revoke client session"));
+            '<span>' + translateValue(selfRevoke ? "REVOKE SELF" : "REVOKE") + '</span>';
+          action.setAttribute("aria-label", translateValue(
+            selfRevoke ? "Revoke this session" : "Revoke client session"));
           action.addEventListener("click", () => openClientAction("revoke", sessionId, client));
         } else {
           action.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/><path d="M12 3V1"/></svg>' +
@@ -1477,11 +1546,14 @@
     $("#client-action-target").textContent = targetName + " · " +
       String(client && client.ip || "Unknown IP") + " · " +
       String(client && client.browser || "Unknown browser");
+    const selfRevoke = !nudge && client && client.current_session === true;
     setLanguageText($("#client-action-message"), nudge
       ? "Send a short sound cue to the selected visitor's login page."
-      : "Revoke access for this browser session? The client will need to sign in again.");
+      : selfRevoke
+        ? "This is your current Owner session. Revoking it will immediately sign you out."
+        : "Revoke access for this browser session? The client will need to sign in again.");
     setLanguageText($("#client-action-footnote"), nudge ? "VISITOR LOGIN PAGE ONLY" : "SESSION ACCESS");
-    setLanguageText($("#client-action-submit"), nudge ? "NOTIFY" : "REVOKE SESSION");
+    setLanguageText($("#client-action-submit"), nudge ? "NOTIFY" : selfRevoke ? "REVOKE SELF" : "REVOKE SESSION");
     $("#client-action-submit").hidden = false;
     $("#client-action-submit").disabled = false;
     setLanguageText($("#client-action-cancel"), "CANCEL");
@@ -1491,6 +1563,12 @@
   function closeClientActionDialog() {
     if (state.clientActionPending) return;
     $("#client-action-dialog").hidden = true;
+    $("#account-role-dialog").hidden = true;
+    $("#account-delete-dialog").hidden = true;
+    state.roleChangeUsername = "";
+    state.roleChangeTargetRole = "";
+    state.roleChangeCurrentRole = "";
+    state.accountDeleteTargetUsername = "";
     state.clientAction = null;
   }
 
@@ -1526,6 +1604,9 @@
         setLanguageText($("#client-action-message"), "The visitor is no longer active. Refresh the client list.");
       } else if (error && error.status === 404 && !nudge) {
         setLanguageText($("#client-action-message"), "The selected session is no longer active. Refresh the client list.");
+      } else if (error && error.status === 403) {
+        setLanguageText($("#client-action-message"),
+          "Your role is not allowed to revoke this account's session.");
       } else {
         $("#client-action-message").textContent =
           "The action could not be completed (HTTP " + (error && error.status || "network") + ").";
@@ -1622,8 +1703,7 @@
   }
 
   async function refreshUserAccounts() {
-    if (!state.auth.authenticated || state.auth.role !== "admin" ||
-        state.accountsPending) return;
+    if (!state.auth.authenticated || !isAdminRole() || state.accountsPending) return;
     state.accountsPending = true;
     try {
       const data = await requestJson("/api/auth/users");
@@ -1634,44 +1714,74 @@
       list.replaceChildren();
 
       data.users.forEach((account) => {
+        const accountRole = ["owner", "co-owner", "admin", "member"].includes(account.role)
+          ? account.role : "member";
+        const accountName = account.username || "Unknown";
+        const roleLabel = accountRole === "owner" ? "Owner account"
+          : accountRole === "co-owner" ? "Co-owner account"
+            : accountRole === "admin" ? "Admin account" : "Member account";
         const row = document.createElement("div");
         row.className = "registered-user-row";
+
         const identity = document.createElement("div");
         identity.className = "registered-user-identity";
         const username = document.createElement("strong");
         username.dataset.noTranslate = "true";
-        username.textContent = account.username || "Unknown";
+        username.textContent = accountName;
         const role = document.createElement("small");
-        role.textContent = account.role === "administrator" ? "Administrator account" : "User account";
+        role.textContent = translateValue(roleLabel);
         identity.append(username, role);
 
         const controls = document.createElement("div");
         controls.className = "registered-user-actions";
         const badge = document.createElement("span");
-        badge.className = "registered-user-role" +
-          (account.role === "administrator" ? " admin" : "");
-        badge.textContent = account.role === "administrator" ? "ADMIN" : "USER";
+        badge.className = "registered-user-role " + accountRole;
+        badge.textContent = translateValue(accountRole.toUpperCase());
 
-        if (account.role !== "administrator") {
+        const canManageAccount = accountRole !== "owner" &&
+          (isOwnerRole() ||
+            (isCoOwnerRole() && accountRole !== "co-owner") ||
+            (state.auth.role === "admin" && accountRole === "member"));
+        const canChangeRole = isOwnerRole() ||
+          (isCoOwnerRole() && ["member", "admin"].includes(accountRole));
+
+        if (canManageAccount) {
+          if (canChangeRole) {
+            const roleButton = document.createElement("button");
+            roleButton.type = "button";
+            roleButton.className = "account-row-action role";
+            roleButton.innerHTML =
+              '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 19V5m-4 4 4-4 4 4M17 5v14m-4-4 4 4 4-4"/></svg>' +
+              '<span>' + translateValue("ROLE") + '</span>';
+            roleButton.title = translateValue("Change account role");
+            roleButton.setAttribute("aria-label",
+              translateValue("Change account role") + ": " + accountName);
+            roleButton.addEventListener("click", () =>
+              openAccountRoleDialog(accountName, accountRole));
+            controls.append(roleButton);
+          }
+
           const changePassword = document.createElement("button");
           changePassword.type = "button";
           changePassword.className = "account-row-action";
-          changePassword.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-3 3 3 3m-6-1 3 3"/></svg><span>' +
+          changePassword.innerHTML =
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-3 3 3 3m-6-1 3 3"/></svg><span>' +
             translateValue("CHANGE") + '</span>';
-          changePassword.setAttribute("aria-label", "Change password for " + (account.username || "user"));
+          changePassword.setAttribute("aria-label", "Change password for " + accountName);
           changePassword.addEventListener("click", () =>
-            openMemberPasswordDialog(account.username || ""));
+            openMemberPasswordDialog(accountName, accountRole));
 
           const deleteButton = document.createElement("button");
           deleteButton.type = "button";
           deleteButton.className = "account-row-action danger";
-          deleteButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5"/></svg><span>' +
+          deleteButton.innerHTML =
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5m4-5v5"/></svg><span>' +
             translateValue("DELETE") + '</span>';
-          deleteButton.setAttribute("aria-label", "Delete user " + (account.username || "user"));
-          deleteButton.addEventListener("click", () =>
-            deleteManagedUser(account.username || "", deleteButton));
+          deleteButton.setAttribute("aria-label", "Delete account " + accountName);
+          deleteButton.addEventListener("click", () => deleteManagedUser(accountName));
           controls.append(changePassword, deleteButton);
         }
+
         row.append(identity, controls, badge);
         list.append(row);
       });
@@ -1679,7 +1789,7 @@
       if (error && error.status === 401) {
         handleAuthenticationExpired();
       } else if (error && error.status === 403) {
-        showToast("Administrator access is required to manage accounts.");
+        showToast("Owner, Co-owner or Admin access is required to manage accounts.");
       } else {
         const list = $("#registered-user-list");
         list.replaceChildren();
@@ -1715,8 +1825,104 @@
     return data;
   }
 
-  function openMemberPasswordDialog(username) {
-    if (state.auth.role !== "admin" || !username) return;
+  function updateAccountRoleDialogPreview() {
+    const select = $("#account-role-select");
+    if (!select) return;
+    state.roleChangeTargetRole = select.value;
+    const labels = { member: "Member", admin: "Admin", "co-owner": "Co-owner" };
+    const currentLabel = translateValue(labels[state.roleChangeCurrentRole] || "Member");
+    const nextLabel = translateValue(labels[state.roleChangeTargetRole] || "Member");
+    const message = state.roleChangeTargetRole === "co-owner"
+      ? "This account will receive Co-owner privileges, including the ability to revoke Owner browser sessions. It cannot change Owner credentials or manage Co-owner access."
+      : "This account's role will change from " + currentLabel + " to " + nextLabel +
+        ". All of its existing sessions will be revoked and it must sign in again.";
+    $("#account-role-message").textContent = translateValue(message);
+    $("#account-role-message").classList.remove("error");
+    $("#account-role-submit").disabled =
+      state.roleChangePending || state.roleChangeTargetRole === state.roleChangeCurrentRole;
+    $("#account-role-submit").textContent = translateValue("UPDATE ROLE");
+  }
+
+  function openAccountRoleDialog(username, currentRole) {
+    const allowed = isOwnerRole() ||
+      (isCoOwnerRole() && ["member", "admin"].includes(currentRole));
+    if (!allowed || !username ||
+        !["member", "admin", "co-owner"].includes(currentRole)) return;
+    state.roleChangeUsername = username;
+    state.roleChangeCurrentRole = currentRole;
+    state.roleChangeTargetRole = currentRole;
+    state.roleChangePending = false;
+    const labels = { member: "Member", admin: "Admin", "co-owner": "Co-owner" };
+    $("#account-role-target").textContent = username + " · " +
+      translateValue(labels[currentRole]);
+    $("#account-role-title").textContent = translateValue("Change account role");
+    const select = $("#account-role-select");
+    select.replaceChildren();
+    const choices = isOwnerRole() ? ["member", "admin", "co-owner"] : ["member", "admin"];
+    choices.forEach((value) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = translateValue(labels[value]);
+      select.append(option);
+    });
+    select.value = currentRole;
+    $("#account-role-dialog").hidden = false;
+    updateAccountRoleDialogPreview();
+    select.focus();
+  }
+
+  function closeAccountRoleDialog() {
+    $("#account-role-dialog").hidden = true;
+    state.roleChangeUsername = "";
+    state.roleChangeTargetRole = "";
+    state.roleChangeCurrentRole = "";
+    state.roleChangePending = false;
+  }
+
+  async function confirmAccountRoleChange() {
+    if ((!isOwnerRole() && !isCoOwnerRole()) || state.roleChangePending ||
+        !state.roleChangeUsername || !state.roleChangeTargetRole ||
+        state.roleChangeTargetRole === state.roleChangeCurrentRole) return;
+    state.roleChangePending = true;
+    const button = $("#account-role-submit");
+    button.disabled = true;
+    button.textContent = translateValue("UPDATING…");
+    try {
+      const username = state.roleChangeUsername;
+      await postAccountForm("/api/auth/users/role", {
+        username, role: state.roleChangeTargetRole
+      });
+      closeAccountRoleDialog();
+      showToast(translateValue("Role updated successfully.") + " " + username);
+      await Promise.all([refreshUserAccounts(), refreshClients()]);
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
+      const messages = {
+        owner_required: "Only the Owner can grant or change Co-owner access.",
+        owner_or_coowner_required: "Only the Owner or Co-owner can change account roles.",
+        user_not_found: "The user account was not found.",
+        invalid_role_request: "The requested account role is invalid.",
+        role_update_failed: "Could not update the account role."
+      };
+      $("#account-role-message").textContent =
+        translateValue(messages[error.code] || "Could not update the account role.");
+      $("#account-role-message").classList.add("error");
+    } finally {
+      state.roleChangePending = false;
+      if (button && button.isConnected && !$("#account-role-dialog").hidden) {
+        button.disabled = state.roleChangeTargetRole === state.roleChangeCurrentRole;
+        button.textContent = translateValue("UPDATE ROLE");
+      }
+    }
+  }
+
+  function openMemberPasswordDialog(username, role = "member") {
+    if (!isAdminRole() || !username ||
+        (role === "co-owner" && !isOwnerRole()) ||
+        (role === "admin" && !isOwnerRole() && !isCoOwnerRole())) return;
     state.memberPasswordUsername = username;
     $("#member-password-username").textContent = username;
     $("#member-password-form").reset();
@@ -1736,17 +1942,42 @@
     if ($("#member-password-form")) $("#member-password-form").reset();
   }
 
-  async function deleteManagedUser(username, button) {
-    if (state.auth.role !== "admin" || !username ||
+  function deleteManagedUser(username) {
+    if (!isAdminRole() || !username || state.accountDeletePendingUsername) return;
+    state.accountDeleteTargetUsername = username;
+    $("#account-delete-target").textContent = username;
+    $("#account-delete-message").textContent = translateValue(
+      "This account will be permanently removed. All active sessions will be revoked. This action cannot be undone.");
+    $("#account-delete-message").classList.remove("error");
+    $("#account-delete-submit").disabled = false;
+    $("#account-delete-submit").textContent = translateValue("DELETE ACCOUNT");
+    $("#account-delete-dialog").hidden = false;
+    $("#account-delete-submit").focus();
+  }
+
+  function closeAccountDeleteDialog() {
+    $("#account-delete-dialog").hidden = true;
+    state.accountDeleteTargetUsername = "";
+    if ($("#account-delete-message")) $("#account-delete-message").classList.remove("error");
+  }
+
+  async function confirmManagedUserDeletion() {
+    if (!isAdminRole() || !state.accountDeleteTargetUsername ||
         state.accountDeletePendingUsername) return;
-    const confirmation = translateValue("Delete user account") + " " + username +
-      translateValue("? All active sessions for this account will be revoked.");
-    if (!window.confirm(confirmation)) return;
+    const username = state.accountDeleteTargetUsername;
+    const nativeConfirmation = translateValue(
+      "Are you sure you want to permanently delete this account?") + "\n\n" +
+      username + "\n\n" + translateValue(
+        "All active sessions will be revoked. This cannot be undone.");
+    if (!window.confirm(nativeConfirmation)) return;
 
     state.accountDeletePendingUsername = username;
-    if (button) button.disabled = true;
+    const button = $("#account-delete-submit");
+    button.disabled = true;
+    button.textContent = translateValue("DELETING…");
     try {
       await postAccountForm("/api/auth/users/delete", { username });
+      closeAccountDeleteDialog();
       showToast("Deleted account: " + username);
       await Promise.all([refreshUserAccounts(), refreshClients()]);
     } catch (error) {
@@ -1756,19 +1987,25 @@
       }
       const messages = {
         user_not_found: "The account no longer exists. Refresh the account list.",
-        administrator_protected: "The built-in administrator account cannot be deleted.",
+        administrator_protected: "The protected Owner account cannot be deleted.",
+        owner_required: "Only the Owner can manage Co-owner accounts or credentials.",
         invalid_username: "The username is invalid."
       };
-      showToast(messages[error.code] || "Could not delete the user account.");
+      $("#account-delete-message").textContent =
+        translateValue(messages[error.code] || "Could not delete the user account.");
+      $("#account-delete-message").classList.add("error");
     } finally {
       state.accountDeletePendingUsername = "";
-      if (button && button.isConnected) button.disabled = false;
+      if (button && button.isConnected && !$("#account-delete-dialog").hidden) {
+        button.disabled = false;
+        button.textContent = translateValue("DELETE ACCOUNT");
+      }
     }
   }
 
   async function updateMemberPassword(event) {
     event.preventDefault();
-    if (state.auth.role !== "admin" || state.memberPasswordPending ||
+    if (!isAdminRole() || state.memberPasswordPending ||
         !state.memberPasswordUsername) return;
 
     const username = state.memberPasswordUsername;
@@ -1789,7 +2026,7 @@
     state.memberPasswordPending = true;
     const button = $("#member-password-submit");
     button.disabled = true;
-    button.textContent = "UPDATING…";
+    button.textContent = translateValue("UPDATING…");
     feedback.classList.remove("error");
     feedback.textContent = "";
     try {
@@ -1806,7 +2043,8 @@
       }
       const messages = {
         user_not_found: "The user account was not found.",
-        administrator_protected: "Use the administrator credentials form to change the administrator password.",
+        administrator_protected: "Use Owner Credentials to change the Owner password.",
+        owner_required: "Only the Owner can manage Co-owner accounts or credentials.",
         password_mismatch: "The passwords do not match.",
         invalid_account: "Use a password between 12 and 128 characters.",
         authentication_required: "Sign in as administrator to change user passwords."
@@ -1824,7 +2062,7 @@
 
   async function updateAdminCredentials(event) {
     event.preventDefault();
-    if (state.auth.role !== "admin" || state.adminCredentialsPending) return;
+    if (!isOwnerRole() || state.adminCredentialsPending) return;
 
     const username = $("#admin-new-username").value.trim();
     const password = $("#admin-new-password").value;
@@ -1846,7 +2084,7 @@
       return;
     }
     if (username.toLowerCase() === state.auth.username.toLowerCase() && !password) {
-      feedback.textContent = "No changes to administrator credentials were requested.";
+      feedback.textContent = "No changes to Owner credentials were requested.";
       feedback.classList.add("error");
       return;
     }
@@ -1854,7 +2092,7 @@
     state.adminCredentialsPending = true;
     const button = $("#admin-credentials-submit");
     button.disabled = true;
-    button.textContent = "UPDATING…";
+    button.textContent = translateValue("UPDATING…");
     feedback.classList.remove("error");
     feedback.textContent = "";
     try {
@@ -1871,8 +2109,8 @@
       $("#admin-new-username").value = state.auth.username;
       $("#admin-new-password").value = "";
       $("#admin-new-confirm").value = "";
-      feedback.textContent = "Administrator account updated successfully.";
-      showToast("Administrator credentials updated.");
+      feedback.textContent = translateValue("Owner account updated successfully.");
+      showToast(translateValue("Owner credentials updated."));
       await Promise.all([refreshUserAccounts(), refreshClients()]);
     } catch (error) {
       if (error && error.status === 401) {
@@ -1881,24 +2119,24 @@
       }
       const messages = {
         username_exists: "That username is already in use.",
-        no_changes: "No changes to administrator credentials were requested.",
+        no_changes: "No changes to Owner credentials were requested.",
         invalid_account: "Check the username and password requirements.",
-        administrator_required: "Administrator access is required to change these credentials."
+        owner_required: "Only the Owner can change these credentials."
       };
-      feedback.textContent = messages[error.code] || "Could not update administrator credentials.";
+      feedback.textContent = messages[error.code] || "Could not update Owner credentials.";
       feedback.classList.add("error");
     } finally {
       state.adminCredentialsPending = false;
       if (button && button.isConnected) {
         button.disabled = false;
-        button.textContent = translateValue("UPDATE ADMIN ACCOUNT");
+        button.textContent = translateValue("UPDATE OWNER ACCOUNT");
       }
     }
   }
 
   async function createUserAccount(event) {
     event.preventDefault();
-    if (state.auth.role !== "admin" || state.accountCreatePending) return;
+    if (!isAdminRole() || state.accountCreatePending) return;
 
     const username = $("#new-user-username").value.trim();
     const password = $("#new-user-password").value;
@@ -1946,7 +2184,7 @@
           username_exists: "That username is already in use.",
           account_limit_reached: "The maximum number of additional user accounts has been reached.",
           invalid_account: "Check the username and password requirements.",
-          administrator_required: "Only the administrator can create accounts."
+          administrator_required: "Only Owner, Co-owner or Admin can create accounts."
         };
         const error = new Error(messages[data.error] ||
           "Could not create the account (HTTP " + response.status + ").");
@@ -2117,7 +2355,7 @@
     state.auth.configured = configured === true;
     state.auth.authenticated = false;
     state.auth.username = "";
-    state.auth.role = "user";
+    state.auth.role = "member";
     state.auth.remembered = false;
     state.auth.restorePending = false;
     state.auth.restorePendingMessage = false;
@@ -2128,6 +2366,12 @@
     state.filesNamespace = "";
     closeStorageDialog();
     $("#client-action-dialog").hidden = true;
+    $("#account-role-dialog").hidden = true;
+    $("#account-delete-dialog").hidden = true;
+    state.roleChangeUsername = "";
+    state.roleChangeTargetRole = "";
+    state.roleChangeCurrentRole = "";
+    state.accountDeleteTargetUsername = "";
     state.clientAction = null;
     state.clientActionPending = false;
     state.apiAvailable = false;
@@ -2135,10 +2379,10 @@
     $("#app-shell").hidden = true;
     $("#auth-gate").hidden = false;
     $("#auth-eyebrow").textContent = state.auth.setupMode ? "FIRST-TIME SETUP" : "DEVICE ACCESS";
-    $("#auth-title").textContent = state.auth.setupMode ? "Create administrator account" : "Sign in to your device";
+    $("#auth-title").textContent = state.auth.setupMode ? "Create Owner account" : "Sign in to your device";
     $("#auth-description").textContent = state.auth.setupMode
-      ? "Create the local administrator account. It can manage users and inspect device storage."
-      : "Sign in with the administrator account or a user account created by the administrator.";
+      ? "Create the local Owner account. It controls all accounts and device settings."
+      : "Sign in with your Owner, Co-owner, Admin or Member account.";
     $("#auth-form").method = "post";
     $("#auth-form").action = state.auth.setupMode ? "/api/auth/setup" : "/api/auth/login";
     $("#auth-confirm-wrap").hidden = !state.auth.setupMode;
@@ -2154,23 +2398,29 @@
     syncVisitorNudgePolling();
   }
 
-  function showAuthenticatedApp(username, role = "user", remembered = false) {
+  function showAuthenticatedApp(username, role = "member", remembered = false) {
+    const normalizedRole = ["owner", "co-owner", "admin", "member"].includes(role) ? role : "member";
     state.auth.configured = true;
     state.auth.authenticated = true;
     state.auth.setupMode = false;
-    state.auth.remembered = remembered === true && role === "admin";
+    state.auth.remembered = remembered === true && normalizedRole !== "member";
     state.auth.restorePending = false;
     state.auth.restorePendingMessage = false;
-    state.auth.username = username || "admin";
-    state.auth.role = role === "admin" ? "admin" : "user";
+    state.auth.username = username || "owner";
+    state.auth.role = normalizedRole;
     updateAdministratorExitGuard();
     syncVisitorNudgePolling();
-    const isAdmin = state.auth.role === "admin";
+    const isAdmin = isAdminRole();
+    const isOwner = isOwnerRole();
+    const roleLabel = normalizedRole === "owner" ? "OWNER"
+      : normalizedRole === "co-owner" ? "CO-OWNER"
+        : normalizedRole === "admin" ? "ADMIN" : "MEMBER";
+
     $("#auth-gate").hidden = true;
     $("#app-shell").hidden = false;
     $("#auth-user-name").dataset.noTranslate = "true";
     $("#auth-user-name").textContent = state.auth.username;
-    $("#auth-user-role").textContent = isAdmin ? "ADMINISTRATOR" : "USER";
+    $("#auth-user-role").textContent = translateValue(roleLabel);
     $("#auth-user-chip").hidden = false;
     $("#logout-button").hidden = false;
     const usersNav = $('[data-page-target="users"]');
@@ -2190,13 +2440,23 @@
     $("#users-account-name").textContent = state.auth.username;
     $("#users-account-detail").textContent = state.auth.username;
     $("#users-account-initial").textContent = state.auth.username.slice(0, 1).toUpperCase();
-    $("#users-account-kicker").textContent = isAdmin ? "ADMINISTRATOR ACCOUNT" : "USER ACCOUNT";
-    $("#users-account-description").textContent = isAdmin
-      ? "Administrator access includes account management, the Web Clients tracker and NVS Flash inspection."
-      : "This account can view the device dashboard. Administrator-only storage and account controls are restricted.";
-    $("#users-role-tag").textContent = isAdmin ? "ADMINISTRATOR" : "USER";
-    $("#users-account-role").textContent = isAdmin ? "Administrator" : "User";
-    if (isAdmin) $("#admin-new-username").value = state.auth.username;
+    const accountRoleLabel = normalizedRole === "owner" ? "Owner account"
+      : normalizedRole === "co-owner" ? "Co-owner account"
+        : normalizedRole === "admin" ? "Admin account" : "Member account";
+    $("#users-account-kicker").textContent = translateValue(accountRoleLabel).toUpperCase();
+    $("#users-account-description").textContent = isOwner
+      ? "Owner access includes every account and device-management permission."
+      : isCoOwnerRole()
+        ? "Co-owner access can manage Member and Admin accounts and revoke Owner sessions, but cannot change Owner credentials or Co-owner access."
+        : isAdmin
+          ? "Admin access includes device administration and management of Member accounts."
+          : "Member access provides the normal device dashboard without administrator controls.";
+    $("#users-role-tag").textContent = translateValue(roleLabel);
+    $("#users-account-role").textContent = translateValue(normalizedRole === "owner" ? "Owner"
+      : normalizedRole === "co-owner" ? "Co-owner"
+        : normalizedRole === "admin" ? "Admin" : "Member");
+    $("#admin-credentials-form").hidden = !isOwner;
+    if (isOwner) $("#admin-new-username").value = state.auth.username;
     $("#users-account-management").hidden = !isAdmin;
     $("#users-client-panel").hidden = !isAdmin;
     showPage(pageMeta[window.location.hash.slice(1)] ? window.location.hash.slice(1) : "home");
@@ -2217,7 +2477,7 @@
           state.auth.restorePending = true;
           state.auth.restorePendingMessage = true;
           $("#auth-feedback").textContent = translateValue(
-            "A saved administrator session was found. Waiting for trusted SNTP or DS3231 time and an available administrator session slot before restoring access.");
+            "A saved privileged session was found. Waiting for trusted SNTP or DS3231 time and its reserved session slot before restoring access.");
         }
       }
     } catch (_) {
@@ -2232,14 +2492,14 @@
       state.auth.configured = auth.configured === true;
       if (auth.authenticated === true) {
         showAuthenticatedApp(auth.username, auth.role, auth.remembered === true);
-        showToast("Administrator session restored.");
+        showToast(translateValue("Privileged session restored."));
         return;
       }
       if (auth.restore_pending === true) {
         state.auth.restorePending = true;
         if (!state.auth.restorePendingMessage) {
           $("#auth-feedback").textContent = translateValue(
-            "A saved administrator session was found. Waiting for trusted SNTP or DS3231 time and an available administrator session slot before restoring access.");
+            "A saved privileged session was found. Waiting for trusted SNTP or DS3231 time and its reserved session slot before restoring access.");
           state.auth.restorePendingMessage = true;
         }
       } else {
@@ -2264,8 +2524,9 @@
       $("#auth-feedback").textContent = "The passwords do not match.";
       return;
     }
-    if (password.length < 12 || password.length > 128) {
-      $("#auth-feedback").textContent = "Use a password between 12 and 128 characters.";
+    const passwordBytes = new TextEncoder().encode(password).length;
+    if (passwordBytes < 12 || passwordBytes > 128) {
+      $("#auth-feedback").textContent = "Use a password between 12 and 128 bytes.";
       return;
     }
 
@@ -2289,7 +2550,11 @@
         body: body.toString()
       });
       let data = {};
-      try { data = await response.json(); } catch (_) {}
+      let responseBody = "";
+      try {
+        responseBody = await response.text();
+        data = responseBody ? JSON.parse(responseBody) : {};
+      } catch (_) {}
       if (!response.ok || data.ok !== true) {
         const retryAfter = Math.max(1, Number(response.headers.get("Retry-After")) || 1);
         const lockedMessage = state.language === "id"
@@ -2303,29 +2568,43 @@
           : "The server could not verify your connection source. Please try again.";
         const messages = {
           invalid_credentials: state.language === "id" ? "Nama pengguna atau kata sandi salah." : "Username or password is incorrect.",
+          remember_not_allowed: state.language === "id" ? "Opsi Ingat saya hanya tersedia untuk Owner, Co-owner, dan Admin. Masuk kembali tanpa mencentang opsi tersebut." : "Remember me is available only for Owner, Co-owner and Admin accounts. Your credentials are valid; sign in again without checking this option.",
           login_temporarily_locked: lockedMessage,
           login_rate_limited: pacedMessage,
           rate_limit_unavailable: sourceMessage,
-          session_limit_reached: "SESSION LIMIT REACHED. Ask the administrator to revoke an inactive session and try again.",
+          session_limit_reached: "SESSION LIMIT REACHED. Ask the Owner, Co-owner or Admin to revoke an inactive session and try again.",
+          member_login_paused_low_memory: state.language === "id"
+            ? "Login Member sementara dijeda untuk melindungi SRAM internal perangkat. Coba lagi setelah penggunaan memori menurun."
+            : "Member sign-in is temporarily paused to protect internal SRAM. Try again after memory pressure has decreased.",
           trusted_time_unavailable: state.language === "id"
             ? "Perangkat memerlukan waktu tepercaya dari SNTP atau DS3231 yang valid untuk mengingat sesi ini. Masuk tanpa opsi tersebut atau sinkronkan waktu perangkat terlebih dahulu."
             : "The device needs trusted time from SNTP or a valid DS3231 clock before it can remember this session. Sign in without the option or synchronize device time first.",
           session_storage_failed: state.language === "id"
             ? "Sesi yang diingat tidak dapat disimpan dengan aman. Coba lagi tanpa opsi tersebut."
             : "Could not safely store the remembered session. Please try again without the option.",
+          invalid_setup_form: state.language === "id"
+            ? "Permintaan pengaturan tidak dapat dibaca. Muat ulang halaman lalu coba lagi."
+            : "The setup request could not be read. Reload the page and try again.",
+          invalid_setup_username: state.language === "id"
+            ? "Nama pengguna harus 3–32 karakter: huruf, angka, garis bawah, tanda hubung, atau titik."
+            : "Username must be 3–32 characters using letters, numbers, underscore, hyphen or period.",
+          invalid_setup_password: state.language === "id"
+            ? "Kata sandi harus sepanjang 12–128 byte."
+            : "Password must be 12–128 bytes long.",
           already_configured: "An administrator account already exists. Reload and sign in."
         };
-        throw new Error(messages[data.error] || "Authentication failed (HTTP " + response.status + ").");
+        throw new Error(
+          messages[data.error] || responseBody.trim() ||
+          "Authentication failed (HTTP " + response.status + ")."
+        );
       }
 
       $("#auth-password").value = "";
       $("#auth-confirm").value = "";
       const remembered = data.remembered === true;
-      showAuthenticatedApp(username, data.role || (state.auth.setupMode ? "admin" : "user"), remembered);
+      showAuthenticatedApp(username, data.role || (state.auth.setupMode ? "owner" : "member"), remembered);
       if (rememberRequested && remembered) {
-        showToast(translateValue("Administrator session will be remembered for up to 7 days."));
-      } else if (rememberRequested && data.role !== "admin") {
-        showToast(translateValue("Persistent sign-in is available for administrator accounts only."));
+        showToast(translateValue("This privileged browser session will be remembered for up to 7 days."));
       }
     } catch (error) {
       $("#auth-feedback").textContent = error.message || "Could not authenticate.";
@@ -2337,7 +2616,7 @@
   }
 
   function updateAdministratorExitGuard() {
-    const shouldAttach = state.auth.authenticated && state.auth.role === "admin" && !state.auth.remembered;
+    const shouldAttach = state.auth.authenticated && isAdminRole() && !state.auth.remembered;
     if (shouldAttach && !state.auth.adminExitGuardAttached) {
       window.addEventListener("beforeunload", confirmAdministratorExit);
       window.addEventListener("pagehide", logoutAdministratorOnPageHide);
@@ -2350,7 +2629,7 @@
   }
 
   function confirmAdministratorExit(event) {
-    if (!state.auth.authenticated || state.auth.role !== "admin" || state.auth.remembered) return;
+    if (!state.auth.authenticated || !isAdminRole() || state.auth.remembered) return;
 
     /* Browsers intentionally ignore custom beforeunload text. Setting
      * returnValue requests the browser's generic leave-page confirmation. */
@@ -2360,7 +2639,7 @@
   }
 
   function logoutAdministratorOnPageHide() {
-    if (!state.auth.authenticated || state.auth.role !== "admin" || state.auth.remembered) return;
+    if (!state.auth.authenticated || !isAdminRole() || state.auth.remembered) return;
 
     /* pagehide occurs after the browser proceeds with navigation/close;
      * unlike beforeunload, it does not run when the user chooses to stay. */
@@ -2460,7 +2739,7 @@
 
   async function refreshTerminalLogs() {
     if (state.terminalLogPending || state.terminalLogPaused ||
-        !state.auth.authenticated || state.auth.role !== "admin" ||
+        !state.auth.authenticated || !isAdminRole() ||
         state.activePage !== "terminal") return;
 
     state.terminalLogPending = true;
@@ -2532,7 +2811,7 @@
 
   async function submitTerminalCommand(event) {
     event.preventDefault();
-    if (state.terminalCommandPending || state.auth.role !== "admin") return;
+    if (state.terminalCommandPending || !isAdminRole()) return;
 
     const input = $("#terminal-command-input");
     const button = $("#terminal-command-submit");
@@ -2652,6 +2931,19 @@
     $("#member-password-dialog").addEventListener("click",(event) => {
       if (event.target === $("#member-password-dialog")) closeMemberPasswordDialog();
     });
+    $("#account-role-submit").addEventListener("click",confirmAccountRoleChange);
+    $("#account-role-select").addEventListener("change",updateAccountRoleDialogPreview);
+    $("#account-role-close").addEventListener("click",closeAccountRoleDialog);
+    $("#account-role-cancel").addEventListener("click",closeAccountRoleDialog);
+    $("#account-role-dialog").addEventListener("click",(event) => {
+      if (event.target === $("#account-role-dialog")) closeAccountRoleDialog();
+    });
+    $("#account-delete-submit").addEventListener("click",confirmManagedUserDeletion);
+    $("#account-delete-close").addEventListener("click",closeAccountDeleteDialog);
+    $("#account-delete-cancel").addEventListener("click",closeAccountDeleteDialog);
+    $("#account-delete-dialog").addEventListener("click",(event) => {
+      if (event.target === $("#account-delete-dialog")) closeAccountDeleteDialog();
+    });
     $("#storage-dialog-close").addEventListener("click",closeStorageDialog);
     $("#storage-dialog-done").addEventListener("click",closeStorageDialog);
     $("#storage-file-dialog").addEventListener("click",(event) => {
@@ -2679,7 +2971,9 @@
     });
     document.addEventListener("keydown",(event) => {
       if (event.key !== "Escape") return;
-      if (!$("#member-password-dialog").hidden) closeMemberPasswordDialog();
+      if (!$("#account-role-dialog").hidden) closeAccountRoleDialog();
+      else if (!$("#account-delete-dialog").hidden) closeAccountDeleteDialog();
+      else if (!$("#member-password-dialog").hidden) closeMemberPasswordDialog();
       else if (!$("#storage-file-dialog").hidden) closeStorageDialog();
       else if (!$("#client-action-dialog").hidden) closeClientActionDialog();
       else closeSidebar();

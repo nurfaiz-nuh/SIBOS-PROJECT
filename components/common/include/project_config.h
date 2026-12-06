@@ -68,8 +68,8 @@
 #define SIBOS_MACRO_DEVICES_ENABLE_DS18B20 1
 #define SIBOS_MACRO_DEVICES_ENABLE_SD_CARD 1
 
-#define SIBOS_MACRO_DEVICES_ENABLE_PZEM004T 1
-#define SIBOS_MACRO_DEVICES_ENABLE_PZEM017 1
+#define SIBOS_MACRO_DEVICES_ENABLE_PZEM004T 0
+#define SIBOS_MACRO_DEVICES_ENABLE_PZEM017 0
 
 /* --- Wi-Fi manager --- */
 /* Empty password requests a generated, NVS-persisted per-device AP password. */
