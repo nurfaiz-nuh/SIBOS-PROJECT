@@ -18,6 +18,7 @@ typedef struct {
 
 static lv_obj_t *s_users_container;
 static lv_obj_t *s_account_label;
+static lv_obj_t *s_account_status_dot;
 static lv_obj_t *s_summary_label;
 static logged_user_action_context_t s_action_contexts[WEB_SERVER_CLIENT_LIMIT];
 static size_t s_action_context_count;
@@ -577,8 +578,9 @@ lv_obj_t *logged_users_screen_create(lv_obj_t *parent)
     lv_obj_t *page = ui_page_create(parent);
     if (page == NULL) return NULL;
 
-    ui_page_add_header(page, "Web Clients", "Visitors and authenticated sessions",
-                       UI_DEVICE_SOURCE_NONE);
+    s_account_status_dot = ui_page_add_header(
+        page, "Web Clients", "Visitors and authenticated sessions",
+        UI_DEVICE_SOURCE_NONE);
 
     s_account_label = lv_label_create(page);
     lv_label_set_text(s_account_label,
@@ -618,6 +620,13 @@ lv_obj_t *logged_users_screen_create(lv_obj_t *parent)
 
 void logged_users_screen_set_account_status(bool available, bool configured)
 {
+    if (s_account_status_dot != NULL) {
+        ui_page_set_header_status_dot(
+            s_account_status_dot,
+            !available ? UI_DEVICE_STATUS_MUTED
+                       : (configured ? UI_DEVICE_STATUS_GREEN
+                                     : UI_DEVICE_STATUS_RED));
+    }
     if (s_account_label == NULL) return;
 
     if (!available) {

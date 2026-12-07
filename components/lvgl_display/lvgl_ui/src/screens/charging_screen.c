@@ -15,7 +15,7 @@ lv_obj_t *charging_screen_create(lv_obj_t *parent)
         return NULL;
     }
 
-    /* Charging source is reserved for future integration: keep RED. */
+    /* No physical device is currently bound to the Charging screen. */
     ui_page_add_header(page, "Charging", "Live electrical input and energy accumulation", UI_DEVICE_SOURCE_NONE);
 
     lv_obj_t *metrics = lv_obj_create(page);

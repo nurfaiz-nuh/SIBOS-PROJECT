@@ -59,12 +59,14 @@ typedef enum {
 typedef enum {
     UI_DEVICE_STATUS_RED = 0,   /* No response / unavailable */
     UI_DEVICE_STATUS_BLUE,      /* Communication available; measurement data unavailable */
-    UI_DEVICE_STATUS_GREEN      /* Valid measurement data available */
+    UI_DEVICE_STATUS_GREEN,     /* Valid measurement data available */
+    UI_DEVICE_STATUS_MUTED      /* No device binding / status not applicable */
 } ui_device_status_t;
 
 lv_obj_t *ui_page_create(lv_obj_t *parent);
-void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
-                        ui_device_source_t source);
+lv_obj_t *ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
+                             ui_device_source_t source);
+void ui_page_set_header_status_dot(lv_obj_t *dot, ui_device_status_t status);
 void ui_page_set_device_status(ui_device_source_t source, ui_device_status_t status);
 
 void ui_metric_card_create(lv_obj_t *parent,

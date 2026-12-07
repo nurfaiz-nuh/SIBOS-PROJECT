@@ -15,6 +15,8 @@
 #include "freertos/task.h"
 #include "project_config.h"
 
+#include <time.h>
+
 static const char *TAG = "core0_task";
 #define CORE1_STARTUP_DELAY_MS 2000U
 
@@ -120,6 +122,18 @@ void core0_task(void *arg)
     (void)arg;
     ESP_LOGI(TAG, "Core 0 task started");
 
+#if defined(CONFIG_SIBOS_DISPLAY_STARTUP_EARLY) && CONFIG_SIBOS_DISPLAY_STARTUP_EARLY
+    /*
+     * ESP-IDF lazily allocates the libc timekeeping mutex on the first time()
+     * call. The RTC editor uses time() while constructing the initial UI;
+     * prime the mutex now, before LVGL's widget tree consumes internal RAM.
+     * This keeps early-display startup from hitting a late mutex-allocation
+     * failure on the memory-constrained virtual profile.
+     */
+    (void)time(NULL);
+    ESP_LOGI(TAG, "Libc timekeeping initialized before early display startup");
+#endif
+
     esp_err_t err = device_data_init(8);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
         ESP_LOGE(TAG, "Device data initialization failed: %s", esp_err_to_name(err));
@@ -137,6 +151,26 @@ void core0_task(void *arg)
         ESP_LOGE(TAG, "Board control initialization failed: %s",
                  esp_err_to_name(err));
     }
+
+    /*
+     * A service-free QEMU profile does not need Wi-Fi/peripheral startup to
+     * finish before the UI can run. Start Core 1 now so the virtual panel is
+     * brought up as soon as the shared device-data queue is available.
+     * Keep the effective feature checks as a guard for macro-mode builds.
+     */
+    bool core1_started_early = false;
+#if defined(CONFIG_SIBOS_DISPLAY_STARTUP_EARLY) && CONFIG_SIBOS_DISPLAY_STARTUP_EARLY
+    if (!SIBOS_CFG_WIFI_MANAGER_ENABLE && !SIBOS_CFG_DEVICES_ENABLE) {
+        const BaseType_t core1_result =
+            xTaskCreatePinnedToCore(core1_task, "core1_task", SYS_MON_CORE1_TASK_STACK_SIZE_BYTES, NULL, 8, NULL, 1);
+        if (core1_result == pdPASS) {
+            core1_started_early = true;
+            ESP_LOGI(TAG, "Core 1 display/UI task created immediately (optional services are disabled)");
+        } else {
+            ESP_LOGE(TAG, "Could not create early Core 1 display/UI task; falling back to normal startup order");
+        }
+    }
+#endif
 
     /* Wi-Fi owns its own event task; initialize it on Core 0, not LVGL Core 1. */
 #if (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) || \
@@ -211,18 +245,22 @@ void core0_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
 #else
-    /*
-     * Production startup order: bring up AP+STA and HTTP, then wait for the
-     * station to obtain an IP (or a bounded timeout) before starting LVGL.
-     */
-    wait_for_wifi_startup_before_ui();
+    if (!core1_started_early) {
+        /*
+         * Physical-board startup order: bring up AP+STA and HTTP, then wait
+         * for the station to obtain an IP (or a bounded timeout) before LVGL.
+         */
+        wait_for_wifi_startup_before_ui();
 
-    const BaseType_t core1_result =
-        xTaskCreatePinnedToCore(core1_task, "core1_task", SYS_MON_CORE1_TASK_STACK_SIZE_BYTES, NULL, 8, NULL, 1);
-    if (core1_result != pdPASS) {
-        ESP_LOGE(TAG, "Could not create Core 1 display/UI task");
+        const BaseType_t core1_result =
+            xTaskCreatePinnedToCore(core1_task, "core1_task", SYS_MON_CORE1_TASK_STACK_SIZE_BYTES, NULL, 8, NULL, 1);
+        if (core1_result != pdPASS) {
+            ESP_LOGE(TAG, "Could not create Core 1 display/UI task");
+        } else {
+            ESP_LOGI(TAG, "Core 1 display/UI task created after Wi-Fi + HTTP startup");
+        }
     } else {
-        ESP_LOGI(TAG, "Core 1 display/UI task created after Wi-Fi + HTTP startup");
+        ESP_LOGI(TAG, "Continuing Core 0 service startup; display/UI is already running on Core 1");
     }
 #endif
 

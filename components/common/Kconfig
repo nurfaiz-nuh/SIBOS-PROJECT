@@ -14,4 +14,15 @@ menu "SIBOS project-wide configuration"
             every component from the build; individual components may retain
             small API stubs or common data structures.
 
+    config SIBOS_DISPLAY_STARTUP_EARLY
+        bool "Start display before optional services"
+        depends on DISPLAY_PORT_BACKEND_QEMU && !WIFI_MANAGER_ENABLE && !DEVICES_ENABLE
+        default y
+        help
+            Create the Core 1 display/UI task immediately after shared device
+            data and board-control initialization, before Wi-Fi, HTTP, terminal,
+            or device-monitor startup. Intended for virtual/QEMU profiles that
+            do not enable Wi-Fi or physical peripherals. Physical LGFX profiles
+            retain the normal service-first startup sequence.
+
 endmenu

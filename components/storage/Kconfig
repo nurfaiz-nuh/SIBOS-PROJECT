@@ -1,6 +1,18 @@
 menu "Storage"
     depends on SIBOS_APPLICATION_FEATURES_ENABLE
 
+    config STORAGE_AUTO_FORMAT_BLANK_LITTLEFS
+        bool "Initialize a completely blank LittleFS partition"
+        default y
+        help
+            Inspect the entire internal storage partition before trying to mount
+            LittleFS. If every byte is erased, format it once so the
+            first boot does not produce a LittleFS corruption error.
+
+            This never formats a non-empty partition. Existing filesystems,
+            including legacy SPIFFS data, are left untouched and mount failures
+            remain visible for diagnosis.
+
     config STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
         bool "Diagnostic: mount SD card before other startup workloads"
         depends on DEVICES_ENABLE && DEVICES_ENABLE_SD_CARD

@@ -187,7 +187,7 @@
     "Inspect application logs and run the device's existing diagnostic commands.":"Periksa log aplikasi dan jalankan perintah diagnostik perangkat yang tersedia.",
     "APPLICATION LOG STREAM":"ALIRAN LOG APLIKASI","Live ESP-IDF logs":"Log ESP-IDF langsung",
     "ESP_LOGI/W/E only · RAM buffer · not persistent":"Hanya ESP_LOGI/W/E · buffer RAM · tidak persisten",
-    "Pause":"Jeda","Resume":"Lanjutkan","Clear view":"Bersihkan tampilan",
+    "Pause":"Jeda","Resume":"Lanjutkan","Clear view":"Bersihkan tampilan","Clear terminal":"Bersihkan terminal","PRIVILEGE ONLY":"KHUSUS HAK AKSES",
     "Log severity filter":"Filter tingkat log","Waiting for log entries…":"Menunggu entri log…",
     "Application logs will appear here once the board is running.":"Log aplikasi akan muncul di sini setelah board berjalan.",
     "DEVICE COMMAND CONSOLE":"KONSOL PERINTAH PERANGKAT",
@@ -1192,6 +1192,82 @@
     return state.filesSource === "sd" || state.filesSource === "flash";
   }
 
+  function renderFilePathBreadcrumbs() {
+    const sourceButton = $("#file-source-label");
+    const crumbs = $("#file-path-label");
+    if (!sourceButton || !crumbs) return;
+
+    const sourceName = state.filesSource === "nvs"
+      ? "NVS FLASH" : state.filesSource === "flash" ? "INTERNAL FLASH" : "SD CARD";
+    sourceButton.textContent = translateValue(sourceName);
+    sourceButton.title = "Go to " + sourceName.toLowerCase() + " root";
+    $("#file-path-home").title = sourceButton.title;
+    $("#file-path-home").setAttribute("aria-label", sourceButton.title);
+
+    crumbs.replaceChildren();
+    const segments = state.filesSource === "nvs"
+      ? (state.filesNamespace ? [state.filesNamespace] : [])
+      : state.filesPath.split("/").filter(Boolean);
+
+    let pathPrefix = "";
+    segments.forEach((segment, index) => {
+      const separator = document.createElement("span");
+      separator.className = "file-path-separator";
+      separator.setAttribute("aria-hidden", "true");
+      separator.textContent = "/";
+
+      const crumb = document.createElement("button");
+      crumb.type = "button";
+      crumb.className = "file-path-link file-path-segment";
+      crumb.dataset.noTranslate = "true";
+      crumb.textContent = segment;
+      crumb.title = segment;
+      crumb.setAttribute("aria-label", "Open " + segment);
+      if (index === segments.length - 1) {
+        crumb.setAttribute("aria-current", "location");
+      }
+
+      if (state.filesSource === "nvs") {
+        const targetNamespace = segment;
+        crumb.addEventListener("click", () => navigateToNvsNamespace(targetNamespace));
+      } else {
+        pathPrefix += "/" + segment;
+        const targetPath = pathPrefix;
+        crumb.addEventListener("click", () => navigateToFilePath(targetPath));
+      }
+
+      crumbs.append(separator, crumb);
+    });
+  }
+
+  function navigateToFileRoot() {
+    if (state.filesSource === "nvs") state.filesNamespace = "";
+    else state.filesPath = "/";
+    clearFilesSelection();
+    closeStorageDialog();
+    renderFilePathBreadcrumbs();
+    refreshFiles();
+  }
+
+  function navigateToFilePath(path) {
+    if (!isFilesystemSource()) return;
+    const normalized = "/" + String(path || "").split("/").filter(Boolean).join("/");
+    state.filesPath = normalized === "" ? "/" : normalized;
+    clearFilesSelection();
+    closeStorageDialog();
+    renderFilePathBreadcrumbs();
+    refreshFiles();
+  }
+
+  function navigateToNvsNamespace(namespace) {
+    if (state.filesSource !== "nvs") return;
+    state.filesNamespace = String(namespace || "");
+    clearFilesSelection();
+    closeStorageDialog();
+    renderFilePathBreadcrumbs();
+    refreshFiles();
+  }
+
   function currentFileRelativePath(name) {
     const directory = state.filesPath === "/" ? "" : state.filesPath.slice(1) + "/";
     return directory + name;
@@ -1354,6 +1430,7 @@
       state.filesPath = parts.length ? "/" + parts.join("/") : "/";
       clearFilesSelection();
     }
+    renderFilePathBreadcrumbs();
     refreshFiles();
   }
 
@@ -1608,6 +1685,7 @@
     const isFlash = state.filesSource === "flash";
     const storageName = isFlash ? "Internal flash" : "SD card";
     if (!data || data.available !== true || !Array.isArray(data.items)) {
+      renderFilePathBreadcrumbs();
       state.filesSelectedPaths.clear();
       updateStorageSourceTabs();
       const reason = data && data.reason;
@@ -1634,12 +1712,12 @@
     }
 
     state.filesPath = typeof data.path === "string" && data.path.startsWith("/") ? data.path : "/";
+    renderFilePathBreadcrumbs();
     const visiblePaths = new Set(data.items.map((entry) => currentFileRelativePath(entry.name)));
     for (const selectedPath of Array.from(state.filesSelectedPaths)) {
       if (!visiblePaths.has(selectedPath)) state.filesSelectedPaths.delete(selectedPath);
     }
     updateStorageSourceTabs();
-    $("#file-path-label").textContent = state.filesPath;
     const rows = $("#file-rows");
     rows.replaceChildren();
     const hasParent = state.filesPath !== "/";
@@ -1659,9 +1737,8 @@
         isDirectory ? "—" : formatFileSize(entry.size_bytes),
         isDirectory ? "file-row-folder" : "file-row-key",
         isDirectory ? () => {
-          state.filesPath = (state.filesPath === "/" ? "" : state.filesPath) + "/" + entry.name;
-          clearFilesSelection();
-          refreshFiles();
+          const nextPath = (state.filesPath === "/" ? "" : state.filesPath) + "/" + entry.name;
+          navigateToFilePath(nextPath);
         } : () => openStorageFile(relativePath, entry.name),
         isDirectory ? "Open folder " + entry.name : "Open file " + entry.name,
         isAdminRole() ? relativePath : ""
@@ -1688,6 +1765,7 @@
     state.files = data;
     updateStorageSourceTabs();
     if (!data || data.available !== true || !Array.isArray(data.items)) {
+      renderFilePathBreadcrumbs();
       updateFileState("UNAVAILABLE", "error");
       $("#storage-summary-title").textContent = "NVS Flash is unavailable";
       $("#storage-summary-description").textContent = "The authenticated privileged session could not read the default NVS partition.";
@@ -1707,7 +1785,7 @@
       closeStorageDialog();
     }
     state.filesNamespace = nextNamespace;
-    $("#file-path-label").textContent = isNamespaceList ? "/" : "/" + state.filesNamespace;
+    renderFilePathBreadcrumbs();
     const rows = $("#file-rows");
     rows.replaceChildren();
     const hasParent = !isNamespaceList;
@@ -1722,11 +1800,7 @@
       if (isNamespaceList) {
         createStorageRow(
           rows, entry.name, "Namespace", "—", "file-row-folder",
-          () => {
-            state.filesNamespace = entry.name;
-            closeStorageDialog();
-            refreshFiles();
-          },
+          () => navigateToNvsNamespace(entry.name),
           "Open NVS namespace " + entry.name, "", true
         );
       } else {
@@ -3246,18 +3320,27 @@
       $("#terminal-command-history").scrollHeight;
   }
 
+  function clearTerminalCommandOutput() {
+    if (state.terminalCommandPending) return;
+    $("#terminal-command-output").textContent =
+      'SIBOS browser terminal ready.\nType "help" to list the available device commands.';
+    $("#terminal-command-history").scrollTop = 0;
+  }
+
   async function submitTerminalCommand(event) {
     event.preventDefault();
     if (state.terminalCommandPending || !isAdminRole()) return;
 
     const input = $("#terminal-command-input");
     const button = $("#terminal-command-submit");
+    const clearButton = $("#terminal-command-clear");
     const command = input.value.trim();
     if (!command) return;
 
     state.terminalCommandPending = true;
     input.disabled = true;
     button.disabled = true;
+    if (clearButton) clearButton.disabled = true;
     button.textContent = "RUNNING…";
     appendTerminalCommandOutput("\ndevice> " + command + "\n");
 
@@ -3315,6 +3398,7 @@
       state.terminalCommandPending = false;
       input.disabled = false;
       button.disabled = false;
+      if (clearButton) clearButton.disabled = false;
       button.textContent = "RUN";
       input.focus();
     }
@@ -3351,6 +3435,7 @@
     });
     $("#file-upload-input").addEventListener("change",uploadSelectedFile);
     $("#terminal-command-form").addEventListener("submit", submitTerminalCommand);
+    $("#terminal-command-clear").addEventListener("click", clearTerminalCommandOutput);
     $("#terminal-log-pause").addEventListener("click", () => {
       state.terminalLogPaused = !state.terminalLogPaused;
       setLanguageText($("#terminal-log-pause"),
@@ -3398,10 +3483,15 @@
     $("#storage-file-dialog").addEventListener("click",(event) => {
       if (event.target === $("#storage-file-dialog")) closeStorageDialog();
     });
+    $("#file-path-home").addEventListener("click", navigateToFileRoot);
+    $("#file-source-label").addEventListener("click", navigateToFileRoot);
     $$(".storage-source").forEach((button) => button.addEventListener("click",() => {
       const nextSource = ["sd", "flash", "nvs"].includes(button.dataset.storageSource)
         ? button.dataset.storageSource : "sd";
-      if (state.filesSource === nextSource) return;
+      if (state.filesSource === nextSource) {
+        navigateToFileRoot();
+        return;
+      }
       state.filesSource = nextSource;
       state.filesPath = "/";
       state.filesNamespace = "";
@@ -3409,6 +3499,7 @@
       state.filesSelectedPaths.clear();
       closeStorageDialog();
       updateStorageSourceTabs();
+      renderFilePathBreadcrumbs();
       refreshFiles();
     }));
     $("#theme-toggle").addEventListener("click",() => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));

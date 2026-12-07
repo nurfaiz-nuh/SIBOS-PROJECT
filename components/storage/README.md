@@ -166,7 +166,7 @@ identified.
 
 ## Internal flash (LittleFS)
 
-The `storage` data partition is mounted at `/littlefs` through `joltwallet/littlefs`. It is independent of the NVS key-value partition and the SD-card FATFS mount at `/sdcard`. The LittleFS mount uses `format_if_mount_failed = false`; startup never formats the volume.
+The `storage` data partition is mounted at `/littlefs` through `joltwallet/littlefs`. It is independent of the NVS key-value partition and the SD-card FATFS mount at `/sdcard`. The LittleFS mount uses `format_if_mount_failed = false`; startup never formats a non-empty volume. On first boot, STORAGE_AUTO_FORMAT_BLANK_LITTLEFS scans the entire partition and initializes it only when every byte is erased (0xFF). Any non-empty partition is left untouched, preserving legacy SPIFFS contents and damaged filesystems for diagnosis.
 
 The storage manager serializes LittleFS operations and provides bounded directory listings and text-only previews (64 KiB maximum file size). The web file manager exposes listing, preview, streaming download, Admin-only upload/create/delete operations, and an explicit Admin-only format endpoint. Directories must be empty before deletion. Uploads are capped at 8 MiB, use same-directory temporary files, and never overwrite an existing file.
 

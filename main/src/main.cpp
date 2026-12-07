@@ -46,23 +46,20 @@ static void enable_sd_early_diag_logs(void)
 
 extern "C" void app_main(void)
 {
-/* Initialize the shared flash/SD storage manager before any storage users start.
- * LittleFS is available in both physical and virtual presets; SD is optional. */
-const esp_err_t storage_init_error = storage_manager_init();
-if (storage_init_error != ESP_OK) {
-    ESP_LOGE(TAG, "Storage manager initialization failed: %s",
-             esp_err_to_name(storage_init_error));
-}
+    /* Start application logging before initializing shared services. */
+    (void)terminal_log_capture_init();
+    ESP_LOGI(TAG, "Starting lvgl_wifi");
+
+    /* Initialize shared internal-flash/SD infrastructure before any storage users. */
+    const esp_err_t storage_init_error = storage_manager_init();
+    if (storage_init_error != ESP_OK) {
+        ESP_LOGE(TAG, "Storage manager initialization failed: %s",
+                 esp_err_to_name(storage_init_error));
+    }
+
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
     /* Reserve the SD sector bounce buffer in DMA-capable PSRAM, preserving internal DMA RAM for Wi-Fi. */
     const esp_err_t sd_dma_prepare_error = sd_card_prepare();
-#endif
-
-    /* Start the normal ESP_LOG capture before application startup messages.
-     * ROM and bootloader output remains outside the browser log stream. */
-    (void)terminal_log_capture_init();
-    ESP_LOGI(TAG, "Starting lvgl_wifi");
-#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
     if (sd_dma_prepare_error != ESP_OK) {
         ESP_LOGE(TAG, "Early SD DMA buffer reservation failed: %s",
                  esp_err_to_name(sd_dma_prepare_error));

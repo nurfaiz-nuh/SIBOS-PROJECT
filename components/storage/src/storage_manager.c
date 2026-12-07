@@ -13,6 +13,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
+#include "esp_partition.h"
 #include "nvs_flash.h"
 #include "esp_littlefs.h"
 #include "freertos/FreeRTOS.h"
@@ -41,8 +42,95 @@ static esp_err_t s_sd_early_mount_result = ESP_ERR_INVALID_STATE;
 #include "sd_card.h"
 #endif
 
-#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 static const char *TAG = "storage_manager";
+
+#if defined(CONFIG_STORAGE_AUTO_FORMAT_BLANK_LITTLEFS) && \
+    CONFIG_STORAGE_AUTO_FORMAT_BLANK_LITTLEFS
+#define STORAGE_LITTLEFS_BLANK_SCAN_CHUNK_BYTES 4096U
+
+/*
+ * A new ESP-IDF flash image has an erased (0xFF) LittleFS partition. Inspect
+ * the complete partition before formatting. Read it in small chunks instead
+ * of mapping the whole partition: large mmap requests may exceed the ESP32-S3
+ * flash MMU virtual-address window.
+ *
+ * Any non-erased byte preserves the existing contents (including legacy
+ * SPIFFS data or damaged data). Read/allocation failures also fail closed.
+ */
+static void storage_manager_initialize_blank_littlefs(void)
+{
+    const esp_partition_t *partition = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_LITTLEFS,
+        STORAGE_MANAGER_FLASH_PARTITION);
+    if (partition == NULL || partition->size == 0U) {
+        ESP_LOGW(TAG, "Cannot inspect blank LittleFS: partition '%s' was not found",
+                 STORAGE_MANAGER_FLASH_PARTITION);
+        return;
+    }
+
+    uint8_t *scan_buffer = (uint8_t *)heap_caps_malloc(
+        STORAGE_LITTLEFS_BLANK_SCAN_CHUNK_BYTES,
+        MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (scan_buffer == NULL) {
+        ESP_LOGW(TAG, "Cannot inspect blank LittleFS: could not allocate scan buffer");
+        return;
+    }
+
+    bool partition_is_blank = true;
+    size_t first_nonblank_offset = 0U;
+    uint8_t first_nonblank_value = 0xFFU;
+
+    for (size_t offset = 0U; offset < partition->size;) {
+        size_t bytes_to_read = partition->size - offset;
+        if (bytes_to_read > STORAGE_LITTLEFS_BLANK_SCAN_CHUNK_BYTES) {
+            bytes_to_read = STORAGE_LITTLEFS_BLANK_SCAN_CHUNK_BYTES;
+        }
+
+        const esp_err_t read_error = esp_partition_read(
+            partition, offset, scan_buffer, bytes_to_read);
+        if (read_error != ESP_OK) {
+            heap_caps_free(scan_buffer);
+            ESP_LOGW(TAG,
+                     "Cannot inspect blank LittleFS at offset 0x%08lx: %s; "
+                     "partition was left untouched",
+                     (unsigned long)offset, esp_err_to_name(read_error));
+            return;
+        }
+
+        for (size_t index = 0U; index < bytes_to_read; ++index) {
+            if (scan_buffer[index] != 0xFFU) {
+                partition_is_blank = false;
+                first_nonblank_offset = offset + index;
+                first_nonblank_value = scan_buffer[index];
+                break;
+            }
+        }
+
+        if (!partition_is_blank) {
+            break;
+        }
+        offset += bytes_to_read;
+    }
+
+    heap_caps_free(scan_buffer);
+
+    if (!partition_is_blank) {
+        ESP_LOGW(TAG,
+                 "LittleFS partition is not blank (first programmed byte at "
+                 "offset 0x%08lx = 0x%02x); preserving existing contents",
+                 (unsigned long)first_nonblank_offset,
+                 (unsigned)first_nonblank_value);
+        return;
+    }
+
+    ESP_LOGI(TAG,
+             "Entire internal LittleFS partition is erased; initializing it");
+    const esp_err_t error = esp_littlefs_format(STORAGE_MANAGER_FLASH_PARTITION);
+    if (error != ESP_OK) {
+        ESP_LOGE(TAG, "Could not initialize blank LittleFS partition: %s",
+                 esp_err_to_name(error));
+    }
+}
 #endif
 
 esp_err_t storage_manager_init(void)
@@ -62,6 +150,11 @@ esp_err_t storage_manager_init(void)
         s_flash_mounted = true;
         return ESP_OK;
     }
+
+#if defined(CONFIG_STORAGE_AUTO_FORMAT_BLANK_LITTLEFS) && \
+    CONFIG_STORAGE_AUTO_FORMAT_BLANK_LITTLEFS
+    storage_manager_initialize_blank_littlefs();
+#endif
 
     const esp_vfs_littlefs_conf_t flash_config = {
         .base_path = STORAGE_MANAGER_FLASH_MOUNT_POINT,

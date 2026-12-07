@@ -7,8 +7,8 @@
   <meta name="description" content="ESP32-S3 energy monitoring and board control dashboard.">
   <title>Solar Energy Monitor · SIBOS</title>
   <link rel="icon" type="image/png" href="/favicon.png?v=20261203-brand2">
-  <link rel="stylesheet" href="/css/style.css?v=20261205-terminal1">
-  <script src="/js/app.js?v=20261205-terminal1" defer></script>
+  <link rel="stylesheet" href="/css/style.css?v=20261207-ui3">
+  <script src="/js/app.js?v=20261207-ui3" defer></script>
 </head>
 <body>
   <section class="auth-gate" id="auth-gate" aria-labelledby="auth-title">
@@ -190,7 +190,7 @@
 
         <section class="page" data-page="files" aria-labelledby="files-heading" hidden>
           <div class="page-intro"><div><div class="eyebrow">STORAGE / BROWSER</div><h2 id="files-heading">File Lists</h2><p>Browse the SD card, internal flash and protected NVS entries.</p></div><span class="source-status status-na" id="files-state"><i></i> CHECKING STORAGE</span></div>
-          <section class="panel storage-summary"><div class="storage-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><div><span class="eyebrow">DEVICE STORAGE</span><h3 id="storage-summary-title">Checking storage</h3><p id="storage-summary-description">Browse SD Card and Internal Flash; inspect protected NVS entries with privileged access.</p></div><div class="storage-indicator" id="storage-indicator"><i></i> CHECKING</div></section>
+          <section class="panel storage-summary"><div class="storage-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><div class="storage-summary-copy"><span class="eyebrow">DEVICE STORAGE</span><h3 id="storage-summary-title">Checking storage</h3><p id="storage-summary-description">Browse SD Card and Internal Flash; inspect protected NVS entries with privileged access.</p></div><div class="storage-summary-status"><div class="storage-indicator" id="storage-indicator"><i></i> CHECKING</div><button class="text-button file-action file-action-format" id="file-format-flash-trigger" type="button" title="Format the internal flash storage partition as LittleFS" aria-label="Format internal flash" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 4h10M6 7l1 13h10l1-13M9 10v7m6-7v7"/></svg><span>FORMAT FLASH</span></button></div></section>
           <section class="panel file-browser">
             <div class="file-source-tabs" role="group" aria-label="Storage source">
               <button class="storage-source active" id="storage-source-sd" data-storage-source="sd" type="button" aria-pressed="true">SD CARD</button>
@@ -198,10 +198,15 @@
               <button class="storage-source" id="storage-source-nvs" data-storage-source="nvs" type="button" aria-pressed="false">NVS FLASH <small>PRIVILEGED</small></button>
             </div>
             <div class="file-toolbar">
-              <div class="file-path"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span id="file-source-label">SD CARD</span><b id="file-path-label" data-no-translate="true">/</b></div>
+              <div class="file-path" aria-label="Current storage location">
+                <button class="file-path-link file-path-home" id="file-path-home" type="button" title="Go to selected storage root" aria-label="Go to storage root">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>
+                </button>
+                <button class="file-path-link file-path-source" id="file-source-label" type="button" title="Go to storage root">SD CARD</button>
+                <div class="file-path-crumbs" id="file-path-label" data-no-translate="true" aria-live="polite"></div>
+              </div>
               <div class="file-toolbar-meta"><span class="muted-label" id="file-count">0 ITEMS</span><button class="text-button file-action file-action-refresh" id="file-refresh" type="button" title="Refresh directory" aria-label="Refresh"><span>Refresh</span><span class="file-action-refresh-symbol" aria-hidden="true">↻</span></button></div>
               <div class="file-toolbar-actions">
-                <button class="text-button file-action file-action-format" id="file-format-flash-trigger" type="button" title="Format the internal flash storage partition as LittleFS" aria-label="Format internal flash" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 4h10M6 7l1 13h10l1-13M9 10v7m6-7v7"/></svg><span>FORMAT FLASH</span></button>
                 <button class="text-button file-action" id="file-new-folder-trigger" type="button" title="Create a folder in the current storage directory" aria-label="New Folder" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>New Folder</span></button>
                 <button class="text-button file-action" id="file-upload-trigger" type="button" title="Upload a file into the currently open directory (8 MiB maximum)" aria-label="Upload" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span>Upload</span></button>
                 <button class="text-button file-action" id="file-download-selected-trigger" type="button" title="Download selected files" aria-label="Download selected files" hidden disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span id="file-download-selected-label">Download (0)</span></button>
@@ -361,7 +366,7 @@
           <section class="panel terminal-command-panel">
             <div class="panel-heading terminal-panel-heading">
               <div><span class="eyebrow">DEVICE COMMAND CONSOLE</span><h3>Run a diagnostic command</h3><p>Uses the existing Core 0 / Core 1 device command handlers. USB Serial/JTAG remains available.</p></div>
-              <span class="state-tag online">ADMIN ONLY</span>
+              <div class="terminal-command-actions"><button class="text-button" id="terminal-command-clear" type="button" title="Clear command output">Clear terminal</button><span class="state-tag online">PRIVILEGE ONLY</span></div>
             </div>
             <div class="terminal-command-history" id="terminal-command-history" aria-live="polite">
               <pre id="terminal-command-output" data-no-translate="true">SIBOS browser terminal ready.

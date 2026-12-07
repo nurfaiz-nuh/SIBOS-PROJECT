@@ -15,6 +15,11 @@ static lv_obj_t *s_device_status_dots[UI_DEVICE_SOURCE_COUNT];
 static uint32_t s_device_status_colors[UI_DEVICE_SOURCE_COUNT];
 static bool s_device_status_color_valid[UI_DEVICE_SOURCE_COUNT];
 
+#define UI_HEADER_STATUS_DOT_CAPACITY 8U
+static lv_obj_t *s_header_status_dots[UI_HEADER_STATUS_DOT_CAPACITY];
+static ui_device_status_t s_header_status_dot_status[UI_HEADER_STATUS_DOT_CAPACITY];
+static size_t s_header_status_dot_count;
+
 #define UI_TREND_CHART_REGISTRY_CAPACITY 8U
 static ui_trend_chart_t *s_trend_charts[UI_TREND_CHART_REGISTRY_CAPACITY];
 static size_t s_trend_chart_count;
@@ -36,6 +41,21 @@ static void set_label_font(lv_obj_t *label, const lv_font_t *font, uint32_t colo
     lv_obj_set_style_text_color(label, lv_color_hex(color), LV_PART_MAIN);
 }
 
+static lv_color_t device_status_to_color(ui_device_status_t status)
+{
+    switch (status) {
+    case UI_DEVICE_STATUS_BLUE:
+        return lv_color_hex(UI_STATUS_BLUE);
+    case UI_DEVICE_STATUS_GREEN:
+        return ui_theme_get_color(UI_THEME_COLOR_BRIGHT_GREEN);
+    case UI_DEVICE_STATUS_MUTED:
+        return ui_theme_get_color(UI_THEME_COLOR_MUTED);
+    case UI_DEVICE_STATUS_RED:
+    default:
+        return lv_color_hex(UI_STATUS_RED);
+    }
+}
+
 lv_obj_t *ui_page_create(lv_obj_t *parent)
 {
     lv_obj_t *page = lv_obj_create(parent);
@@ -55,13 +75,17 @@ lv_obj_t *ui_page_create(lv_obj_t *parent)
     return page;
 }
 
-void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
-                        ui_device_source_t source)
+lv_obj_t *ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
+                             ui_device_source_t source)
 {
-    if (page == NULL) return;
+    if (page == NULL) return NULL;
 
     lv_obj_t *header = lv_obj_create(page);
-    lv_obj_set_size(header, lv_pct(100), 34);
+    /* File Manager has a longer subtitle; give its title/subtitle pair more
+     * vertical separation without changing the other page headers. */
+    const lv_coord_t header_height =
+        source == UI_DEVICE_SOURCE_SD_CARD ? 42 : 34;
+    lv_obj_set_size(header, lv_pct(100), header_height);
     lv_obj_set_style_bg_opa(header, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(header, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(header, 0, LV_PART_MAIN);
@@ -76,26 +100,40 @@ void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
 
     lv_obj_t *subtitle_label = lv_label_create(header);
     lv_label_set_text(subtitle_label, subtitle != NULL ? subtitle : "");
-    lv_obj_set_width(subtitle_label, lv_pct(100));
+    /* The File Manager has three status dots; reserve their space without
+     * narrowing the subtitle on every other page. */
+    lv_obj_set_width(subtitle_label,
+                     lv_pct(source == UI_DEVICE_SOURCE_SD_CARD ? 80 : 100));
     lv_label_set_long_mode(subtitle_label, LV_LABEL_LONG_DOT);
     set_label_font(subtitle_label, &lv_font_montserrat_10, UI_COLOR_MUTED);
     lv_obj_align(subtitle_label, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
-    /* Every page gets a dot. Pages without an implemented device source
-     * keep the default RED state until their integration is added. */
+    /* Device-backed dots start RED until their first status update. Generic
+     * headers start MUTED until their owning screen assigns a meaning. */
     lv_obj_t *dot = lv_obj_create(header);
-    lv_obj_set_size(dot, 9, 9);
-    lv_obj_set_style_bg_color(dot, lv_color_hex(UI_STATUS_RED), LV_PART_MAIN);
+    const ui_device_status_t initial_status =
+        source == UI_DEVICE_SOURCE_NONE ? UI_DEVICE_STATUS_MUTED
+                                       : UI_DEVICE_STATUS_RED;
+    lv_obj_set_size(dot, 8, 8);
+    lv_obj_set_style_bg_color(dot, device_status_to_color(initial_status), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(dot, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
     lv_obj_set_style_pad_all(dot, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(dot, false);
-    lv_obj_align(dot, LV_ALIGN_TOP_RIGHT, -1, 4);
+    /* The File Manager's dot order follows its storage tabs from left to
+     * right: SD Card, Internal Flash (LittleFS), then NVS Flash. */
+    lv_obj_align(dot, LV_ALIGN_TOP_RIGHT,
+                 source == UI_DEVICE_SOURCE_SD_CARD ? -25 : -1, 4);
     if (source > UI_DEVICE_SOURCE_NONE && source < UI_DEVICE_SOURCE_COUNT) {
         s_device_status_dots[source] = dot;
         s_device_status_colors[source] = UI_STATUS_RED;
         s_device_status_color_valid[source] = true;
+    } else if (source == UI_DEVICE_SOURCE_NONE &&
+               s_header_status_dot_count < UI_HEADER_STATUS_DOT_CAPACITY) {
+        const size_t index = s_header_status_dot_count++;
+        s_header_status_dots[index] = dot;
+        s_header_status_dot_status[index] = UI_DEVICE_STATUS_MUTED;
     }
 
     /* File Manager reports SD, internal LittleFS, and protected NVS with separate dots. */
@@ -103,7 +141,7 @@ void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
         const ui_device_source_t extra_sources[] = {
             UI_DEVICE_SOURCE_LITTLEFS, UI_DEVICE_SOURCE_NVS_FLASH
         };
-        const int16_t offsets[] = {-15, -29};
+        const int16_t offsets[] = {-13, -1};
         for (size_t index = 0U; index < sizeof(extra_sources) / sizeof(extra_sources[0]); ++index) {
             const ui_device_source_t extra_source = extra_sources[index];
             lv_obj_t *extra_dot = lv_obj_create(header);
@@ -120,6 +158,22 @@ void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
             s_device_status_color_valid[extra_source] = true;
         }
     }
+
+    return dot;
+}
+
+void ui_page_set_header_status_dot(lv_obj_t *dot, ui_device_status_t status)
+{
+    if (dot == NULL) return;
+
+    for (size_t index = 0U; index < s_header_status_dot_count; ++index) {
+        if (s_header_status_dots[index] == dot) {
+            s_header_status_dot_status[index] = status;
+            break;
+        }
+    }
+
+    lv_obj_set_style_bg_color(dot, device_status_to_color(status), LV_PART_MAIN);
 }
 
 void ui_page_set_device_status(ui_device_source_t source, ui_device_status_t status)
@@ -131,6 +185,7 @@ void ui_page_set_device_status(ui_device_source_t source, ui_device_status_t sta
     uint32_t color = UI_STATUS_RED;
     if (status == UI_DEVICE_STATUS_BLUE) color = UI_STATUS_BLUE;
     else if (status == UI_DEVICE_STATUS_GREEN) color = UI_STATUS_GREEN;
+    else if (status == UI_DEVICE_STATUS_MUTED) color = UI_COLOR_MUTED;
 
     /* Reapplying the same local style invalidates the object unnecessarily. */
     if (s_device_status_color_valid[source] &&
@@ -140,10 +195,7 @@ void ui_page_set_device_status(ui_device_source_t source, ui_device_status_t sta
 
     s_device_status_colors[source] = color;
     s_device_status_color_valid[source] = true;
-    const lv_color_t indicator_color = color == UI_STATUS_GREEN
-        ? ui_theme_get_color(UI_THEME_COLOR_BRIGHT_GREEN)
-        : lv_color_hex(color);
-    lv_obj_set_style_bg_color(dot, indicator_color, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(dot, device_status_to_color(status), LV_PART_MAIN);
 }
 
 void ui_metric_card_create(lv_obj_t *parent, const char *title,
@@ -299,6 +351,15 @@ void ui_trend_chart_create(lv_obj_t *parent, const char *title,
 
 void ui_components_refresh_theme(void)
 {
+    for (size_t index = 0U; index < s_header_status_dot_count; ++index) {
+        if (s_header_status_dots[index] != NULL) {
+            lv_obj_set_style_bg_color(
+                s_header_status_dots[index],
+                device_status_to_color(s_header_status_dot_status[index]),
+                LV_PART_MAIN);
+        }
+    }
+
     const lv_color_t accent = ui_theme_get_color(UI_THEME_COLOR_ACCENT);
     for (size_t i = 0U; i < s_trend_chart_count; ++i) {
         ui_trend_chart_t *chart = s_trend_charts[i];

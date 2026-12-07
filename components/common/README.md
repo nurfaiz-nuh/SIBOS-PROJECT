@@ -78,6 +78,7 @@ The central header is a CMake configure dependency. After editing its source sel
 
 The following are build/preset selections and remain exclusively in Kconfig:
 
+- `SIBOS_DISPLAY_STARTUP_EARLY`: start the QEMU display/UI task before optional services when Wi-Fi and physical-device monitoring are disabled.
 - Display backend selection: no display, QEMU virtual panel, or physical ILI9341/LovyanGFX.
 - Display buffering strategy: Legacy versus Optimized.
 - The remaining DISPLAY_PORT_* panel, color-format, resolution and calibration settings.
