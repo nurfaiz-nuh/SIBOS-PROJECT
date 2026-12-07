@@ -44,9 +44,10 @@ lv_display_t *display_port_init(const display_port_config_t *config)
 #elif CONFIG_DISPLAY_PORT_BACKEND_LGFX
     ESP_LOGI(TAG, "Using LovyanGFX display backend");
 
-    /* Initialize LovyanGFX panel hardware before lv_init() */
-    lcd_init();
-
+    /*
+     * core1_task initializes the physical panel once before lv_init().
+     * Keep this function focused on LVGL display/buffer registration.
+     */
     lv_display_t *disp = NULL;
 
     if (config->buffer_count == 2) {

@@ -16,6 +16,12 @@ extern "C" {
 #define STORAGE_MANAGER_SD_PATH_MAX     128U
 #define STORAGE_MANAGER_ENTRY_NAME_MAX  256U
 #define STORAGE_MANAGER_ENTRY_LIMIT    64U
+/* Preview reads are intentionally tiny, even when the SD file is large. */
+#define STORAGE_MANAGER_SD_PREVIEW_MAX_FILE_BYTES (64ULL * 1024ULL)
+#define STORAGE_MANAGER_SD_PREVIEW_BYTES          1024U
+/* Future file transfer endpoints must stream in chunks and enforce this cap. */
+#define STORAGE_MANAGER_SD_TRANSFER_MAX_BYTES     (8ULL * 1024ULL * 1024ULL)
+#define STORAGE_MANAGER_SD_TRANSFER_CHUNK_BYTES   1024U
 #define STORAGE_MANAGER_NVS_PARTITION   "nvs"
 
 typedef enum {
@@ -42,6 +48,8 @@ typedef struct {
 
 /* Mounts SPI3 SDSPI/FATFS on demand. Existing media is never formatted. */
 esp_err_t storage_manager_sd_ensure_mounted(void);
+/* In the early-mount diagnostic, performs and caches exactly one boot-time attempt. */
+esp_err_t storage_manager_sd_early_mount(void);
 bool storage_manager_sd_is_enabled(void);
 bool storage_manager_sd_is_mounted(void);
 
@@ -52,14 +60,15 @@ esp_err_t storage_manager_sd_list(const char *relative_path,
                                   size_t *count,
                                   bool *truncated);
 
-/* Text-only, bounded preview. Binary file contents are not returned. */
+/* Text-only, bounded preview. Refuses files larger than the preview cap;
+ * binary file contents are never returned. */
 esp_err_t storage_manager_sd_read_preview(const char *relative_path,
                                           char *preview,
                                           size_t preview_size,
                                           uint64_t *file_size);
 
-/* Unlock requires the configured administrator password. Lock clears access. */
-esp_err_t storage_manager_nvs_unlock(const char *admin_password);
+/* Caller verifies the six-digit PIN through web_auth before unlocking. */
+esp_err_t storage_manager_nvs_unlock(bool pin_verified);
 void storage_manager_nvs_lock(void);
 bool storage_manager_nvs_is_unlocked(void);
 esp_err_t storage_manager_nvs_get_stats(storage_manager_nvs_stats_t *stats);

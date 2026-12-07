@@ -917,6 +917,17 @@ void terminal_command_core1_poll(bool display_ready,
         return;
     }
 
+    const bool display_check =
+        request.device == COMMAND_DEVICE_DISPLAY &&
+        request.operation == COMMAND_OPERATION_CHECK;
+    if (display_check) {
+        ESP_LOGI(TAG,
+                 "Core 1 received display-check request %lu (ready=%s, %ux%u)",
+                 (unsigned long)request.request_id,
+                 display_ready ? "yes" : "no",
+                 (unsigned)display_width, (unsigned)display_height);
+    }
+
     core1_command_response_t response = {
         .request_id = request.request_id,
         .snapshot_error = ESP_ERR_INVALID_STATE,
@@ -929,7 +940,12 @@ void terminal_command_core1_poll(bool display_ready,
         response.snapshot_error = device_data_get_snapshot(&response.snapshot, 0);
     }
 
-    (void)xQueueSend(s_core1_response_queue, &response, 0);
+    const BaseType_t response_queued =
+        xQueueSend(s_core1_response_queue, &response, 0);
+    if (display_check) {
+        ESP_LOGI(TAG, "Core 1 display-check response %s",
+                 response_queued == pdPASS ? "queued" : "queue-full");
+    }
 }
 
 #else

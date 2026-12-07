@@ -37,6 +37,83 @@ static void log_diagnostic_internal_heap(const char *stage)
 }
 #endif
 
+/*
+ * The Wi-Fi manager starts AP+STA asynchronously. A fixed delay from
+ * wifi_manager_init() is not enough: station association and DHCP can still
+ * be in progress when the display/LVGL task starts. In AP+STA mode, let the
+ * radio settle first so the AP does not have to absorb another heavy startup
+ * workload while its shared channel is changing.
+ *
+ * The wait is bounded. A missing/unavailable STA must never prevent the UI
+ * from starting; the recovery AP remains available in that case.
+ */
+#define CORE1_WIFI_MIN_SETTLE_MS       2500U
+#define CORE1_WIFI_READY_TIMEOUT_MS    8000U
+#define CORE1_WIFI_CONNECTED_GRACE_MS   500U
+#define CORE1_WIFI_STATUS_POLL_MS       100U
+
+static void wait_for_wifi_startup_before_ui(void)
+{
+    const TickType_t start_tick = xTaskGetTickCount();
+    const TickType_t min_settle_ticks =
+        pdMS_TO_TICKS(CORE1_WIFI_MIN_SETTLE_MS);
+    const TickType_t timeout_ticks =
+        pdMS_TO_TICKS(CORE1_WIFI_READY_TIMEOUT_MS);
+    const TickType_t poll_ticks =
+        pdMS_TO_TICKS(CORE1_WIFI_STATUS_POLL_MS);
+
+    wifi_manager_status_t status = {0};
+    bool status_valid = false;
+    bool timed_out = false;
+
+    while (true) {
+        status_valid = (wifi_manager_get_status(&status) == ESP_OK);
+        const TickType_t elapsed_ticks = xTaskGetTickCount() - start_tick;
+
+        const bool station_ready =
+            status_valid && status.state == WIFI_MANAGER_STATE_CONNECTED;
+        const bool no_station_pending =
+            status_valid &&
+            status.state == WIFI_MANAGER_STATE_DISCONNECTED &&
+            status.ap_active && status.ssid[0] == '\0';
+        const bool radio_unavailable =
+            status_valid &&
+            (status.state == WIFI_MANAGER_STATE_DISABLED ||
+             status.state == WIFI_MANAGER_STATE_FAILED);
+
+        if (elapsed_ticks >= min_settle_ticks &&
+            (station_ready || no_station_pending || radio_unavailable)) {
+            break;
+        }
+
+        if (elapsed_ticks >= timeout_ticks) {
+            timed_out = true;
+            break;
+        }
+
+        vTaskDelay(poll_ticks > 0 ? poll_ticks : 1);
+    }
+
+    if (status_valid && status.state == WIFI_MANAGER_STATE_CONNECTED) {
+        /* Allow the AP+STA channel and DHCP state to remain stable briefly. */
+        vTaskDelay(pdMS_TO_TICKS(CORE1_WIFI_CONNECTED_GRACE_MS));
+        ESP_LOGI(TAG,
+                 "Wi-Fi is ready (STA=%s, IP=%s); starting display/UI",
+                 status.ssid, status.ip_address);
+    } else if (timed_out) {
+        ESP_LOGW(TAG,
+                 "Wi-Fi startup wait reached %u ms (state=%d, AP=%s, STA=%s); "
+                 "starting display/UI while station retries continue",
+                 (unsigned)CORE1_WIFI_READY_TIMEOUT_MS,
+                 status_valid ? (int)status.state : -1,
+                 status_valid && status.ap_active ? "active" : "unavailable",
+                 status_valid && status.ssid[0] != '\0' ? status.ssid : "none");
+    } else {
+        ESP_LOGI(TAG,
+                 "Recovery AP has settled (STA is not required); starting display/UI");
+    }
+}
+
 void core0_task(void *arg)
 {
     (void)arg;
@@ -134,13 +211,10 @@ void core0_task(void *arg)
     }
 #else
     /*
-     * Production startup order: bring up AP+STA and the HTTP service first,
-     * then give the network stack time to settle before initializing the
-     * display/LVGL workload on Core 1.
+     * Production startup order: bring up AP+STA and HTTP, then wait for the
+     * station to obtain an IP (or a bounded timeout) before starting LVGL.
      */
-    ESP_LOGI(TAG, "Waiting %u ms before starting the display/UI task",
-             (unsigned)CORE1_STARTUP_DELAY_MS);
-    vTaskDelay(pdMS_TO_TICKS(CORE1_STARTUP_DELAY_MS));
+    wait_for_wifi_startup_before_ui();
 
     const BaseType_t core1_result =
         xTaskCreatePinnedToCore(core1_task, "core1_task", SYS_MON_CORE1_TASK_STACK_SIZE_BYTES, NULL, 8, NULL, 1);

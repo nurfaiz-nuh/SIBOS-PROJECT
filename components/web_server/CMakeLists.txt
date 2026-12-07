@@ -42,6 +42,7 @@ idf_component_register(
         common
         algorithm
         sensors
+        storage
         esp_timer
         mbedtls
         nvs_flash

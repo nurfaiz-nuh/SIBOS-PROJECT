@@ -4,7 +4,7 @@
     status: null, apiAvailable: false, pending: false,
     telemetry: null, telemetryPending: false,
     filesPending: false, files: null, filesPath: "/", filesSource: "sd",
-    filesNamespace: "", filePreviewPending: false,
+    filesNamespace: "", filePreviewPending: false, filesUploadPending: false,
     clientsPending: false, accountsPending: false, accountCreatePending: false,
     visitorNudgePending: false, visitorNudgeId: 0, visitorNudgeSequence: 0,
     visitorNudgeSoundPending: false, visitorNudgeTimer: null,
@@ -12,7 +12,7 @@
     terminalLogFilter: "all", terminalLogPaused: false,
     terminalCommandPending: false, terminalCommandId: 0,
     clientAction: null, clientActionPending: false,
-    adminCredentialsPending: false, memberPasswordPending: false,
+    adminCredentialsPending: false, nvsPinPending: false, memberPasswordPending: false,
     memberPasswordUsername: "", accountDeletePendingUsername: "",
     accountDeleteTargetUsername: "", roleChangeUsername: "",
     roleChangeTargetRole: "", roleChangeCurrentRole: "", roleChangePending: false,
@@ -209,11 +209,19 @@
     "Browse the SD card and inspect NVS Flash with privileged account access.":"Jelajahi kartu SD dan periksa NVS Flash dengan akun berhak istimewa.",
     "SD CARD":"KARTU SD","SD Card":"Kartu SD","NVS FLASH":"NVS FLASH","ADMIN":"ADMIN",
     "Go to parent directory":"Buka direktori induk","Refresh ↻":"Segarkan ↻","NAME":"NAMA","TYPE":"JENIS","SIZE":"UKURAN",
+    "UPLOAD":"UNGGAH","Uploading…":"Mengunggah…",
+    "Files larger than 8 MiB cannot be uploaded.":"Berkas lebih besar dari 8 MiB tidak dapat diunggah.",
+    "A file with that name already exists. Rename it on your computer and retry.":"Berkas dengan nama tersebut sudah ada. Ubah namanya di komputer lalu coba lagi.",
+    "The selected SD-card directory is no longer available.":"Direktori Kartu SD yang dipilih tidak lagi tersedia.",
+    "The upload request was rejected by the origin check.":"Permintaan unggah ditolak oleh pemeriksaan asal.",
+    "The file could not be uploaded. Check the SD card and try again.":"Berkas gagal diunggah. Periksa Kartu SD lalu coba lagi.",
     "Waiting for storage data":"Menunggu data penyimpanan",
     "Choose SD Card or NVS Flash to browse device storage.":"Pilih Kartu SD atau NVS Flash untuk menjelajahi penyimpanan perangkat.",
     "FILE PREVIEW":"PRATINJAU BERKAS","File details":"Detail berkas",
+    "DOWNLOAD":"UNDUH","SD CARD · READ ONLY":"KARTU SD · HANYA BACA",
+    "This file is larger than the 64 KiB preview limit. Download the original file to inspect it.":"Berkas ini melebihi batas pratinjau 64 KiB. Unduh berkas asli untuk memeriksanya.",
     "READ ONLY · NO FILE CHANGES":"HANYA BACA · BERKAS TIDAK DIUBAH",
-    "CLOSE":"TUTUP","SD CARD · NVS FLASH · READ ONLY":"KARTU SD · NVS FLASH · HANYA BACA",
+    "CLOSE":"TUTUP","SD CARD · NVS FLASH · PRIVILEGED UPLOAD":"KARTU SD · NVS FLASH · UNGGAH KHUSUS AKUN BERHAK ISTIMEWA",
     "ACCESS / SESSIONS":"AKSES / SESI","Web Clients":"Klien Web",
     "See visitors who contacted the HTTP server and identify authenticated sessions.":"Lihat pengunjung yang menghubungi server HTTP dan identifikasi sesi terautentikasi.",
     "LOCAL AUTHENTICATION":"AUTENTIKASI LOKAL","SIGNED-IN ACCOUNT":"AKUN YANG MASUK",
@@ -222,6 +230,12 @@
     "Create accounts for additional dashboard users.":"Buat akun untuk pengguna dasbor tambahan.",
     "ACCOUNT":"AKUN","USERNAME":"NAMA PENGGUNA","PASSWORD":"KATA SANDI",
     "Owner":"Pemilik","Owner account":"Akun Pemilik","Owner account updated successfully.":"Akun Pemilik berhasil diperbarui.",
+    "NVS FLASH PIN":"PIN NVS FLASH","Set or change the touchscreen NVS PIN":"Atur atau ubah PIN NVS pada layar sentuh",
+    "Owner and Co-owner only · Six digits · This is separate from your account password. Admins can still inspect NVS from the web dashboard.":"Khusus Owner dan Co-owner · Enam digit · Terpisah dari kata sandi akun. Admin tetap dapat memeriksa NVS melalui dasbor web.",
+    "NEW SIX-DIGIT PIN":"PIN BARU ENAM DIGIT","CONFIRM PIN":"KONFIRMASI PIN",
+    "The NVS PIN is stored as a salted PBKDF2 verifier.":"PIN NVS disimpan sebagai verifier PBKDF2 dengan salt.",
+    "NVS PIN updated. The touchscreen NVS Flash lock now uses this PIN.":"PIN NVS diperbarui. Kunci NVS Flash pada layar sentuh sekarang menggunakan PIN ini.",
+    "NVS PIN updated.":"PIN NVS diperbarui.","UPDATE NVS PIN":"PERBARUI PIN NVS",
     "Sign in with your Owner, Co-owner, Admin or Member account.":"Masuk dengan akun Owner, Co-owner, Admin, atau Member Anda.",
     "Admin":"Admin",
     "Admin account":"Akun Admin","Member":"Anggota","Member account":"Akun Anggota",
@@ -632,8 +646,12 @@
       headers:{Accept:"application/json",...(options.headers||{})}
     });
     if (!response.ok) {
-      const error = new Error("HTTP " + response.status);
+      let details = {};
+      try { details = await response.json(); } catch (_) {}
+      const error = new Error(details.reason || details.error || ("HTTP " + response.status));
       error.status = response.status;
+      error.code = details.reason || details.error || "";
+      error.details = details;
       throw error;
     }
     return response.json();
@@ -1153,6 +1171,12 @@
     sd.setAttribute("aria-pressed", String(!isNvs));
     nvs.setAttribute("aria-pressed", String(isNvs));
     $("#file-source-label").textContent = isNvs ? "NVS FLASH" : "SD CARD";
+    const upload = $("#file-upload-trigger");
+    if (upload) {
+      upload.hidden = isNvs || !isAdminRole();
+      upload.disabled = state.filesUploadPending;
+      setLanguageText(upload, state.filesUploadPending ? "Uploading…" : "UPLOAD");
+    }
   }
 
   function createStorageRow(rows, nameText, typeText, sizeText, className, onClick, ariaLabel) {
@@ -1206,12 +1230,15 @@
     refreshFiles();
   }
 
-  function showStorageDialog(title, meta, content) {
+  function showStorageDialog(title, meta, content, downloadHref = "") {
     setLanguageText($("#storage-dialog-title"), title || "File preview", Boolean(title));
     $("#storage-dialog-meta").dataset.noTranslate = "true";
     $("#storage-dialog-content").dataset.noTranslate = "true";
     $("#storage-dialog-meta").textContent = meta || "";
     $("#storage-dialog-content").textContent = content || "";
+    const download = $("#storage-dialog-download");
+    download.hidden = !downloadHref;
+    download.href = downloadHref || "#";
     $("#storage-file-dialog").hidden = false;
     $("#storage-dialog-close").focus();
   }
@@ -1232,15 +1259,87 @@
       }
       const metadata = formatFileSize(data.size_bytes) +
         (data.binary ? " · Binary file" : data.truncated ? " · Preview truncated to 1 KB" : " · Text file");
-      showStorageDialog(data.name || displayName, metadata, data.preview || "");
+      const downloadHref = "/api/files/download?path=" + encodeURIComponent(relativePath);
+      showStorageDialog(data.name || displayName, metadata, data.preview || "", downloadHref);
     } catch (error) {
       if (error && error.status === 401) {
         handleAuthenticationExpired();
         return;
       }
+      if (error && error.code === "preview_too_large") {
+        const data = error.details || {};
+        const size = Number(data.size_bytes) || 0;
+        const downloadHref = "/api/files/download?path=" + encodeURIComponent(relativePath);
+        showStorageDialog(
+          displayName || "File preview",
+          size > 0 ? formatFileSize(size) + " · Preview size limit" : "Preview size limit",
+          "This file is larger than the 64 KiB preview limit. Download the original file to inspect it.",
+          downloadHref);
+        return;
+      }
       showToast("Could not open that file.");
     } finally {
       state.filePreviewPending = false;
+    }
+  }
+
+  async function uploadSelectedFile() {
+    const input = $("#file-upload-input");
+    const file = input && input.files ? input.files[0] : null;
+    if (!file) return;
+    if (!state.auth.authenticated || !isAdminRole() ||
+        state.filesSource !== "sd" || state.filesUploadPending) {
+      input.value = "";
+      return;
+    }
+
+    const maxBytes = 8 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      showToast("Files larger than 8 MiB cannot be uploaded.");
+      input.value = "";
+      return;
+    }
+
+    const relativePath = (state.filesPath === "/"
+      ? "" : state.filesPath.slice(1) + "/") + file.name;
+    state.filesUploadPending = true;
+    const uploadButton = $("#file-upload-trigger");
+    const refreshButton = $("#file-refresh");
+    if (refreshButton) refreshButton.disabled = true;
+    updateStorageSourceTabs();
+    updateFileState("UPLOADING", "");
+    try {
+      await requestJson("/api/files/upload?path=" + encodeURIComponent(relativePath), {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: file
+      });
+      showToast("Upload complete: " + file.name);
+      await refreshFiles();
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
+      if (error && error.code === "file_exists") {
+        showToast("A file with that name already exists. Rename it on your computer and retry.");
+      } else if (error && error.code === "upload_too_large") {
+        showToast("Files larger than 8 MiB cannot be uploaded.");
+      } else if (error && error.code === "directory_missing") {
+        showToast("The selected SD-card directory is no longer available.");
+      } else if (error && error.code === "not_mounted") {
+        showToast("The SD card is not mounted.");
+      } else if (error && error.code === "same_origin_required") {
+        showToast("The upload request was rejected by the origin check.");
+      } else {
+        showToast("The file could not be uploaded. Check the SD card and try again.");
+      }
+    } finally {
+      state.filesUploadPending = false;
+      if (input) input.value = "";
+      if (refreshButton) refreshButton.disabled = false;
+      updateStorageSourceTabs();
+      if (uploadButton) setLanguageText(uploadButton, "UPLOAD");
     }
   }
 
@@ -2134,6 +2233,57 @@
     }
   }
 
+  async function updateNvsPin(event) {
+    event.preventDefault();
+    if ((!isOwnerRole() && !isCoOwnerRole()) || state.nvsPinPending) return;
+
+    const pin = $("#nvs-new-pin").value;
+    const confirmation = $("#nvs-new-pin-confirm").value;
+    const feedback = $("#nvs-pin-feedback");
+    if (!/^\d{6}$/.test(pin)) {
+      feedback.textContent = "Use exactly six numeric digits for the NVS PIN.";
+      feedback.classList.add("error");
+      return;
+    }
+    if (pin !== confirmation) {
+      feedback.textContent = "The NVS PIN entries do not match.";
+      feedback.classList.add("error");
+      return;
+    }
+
+    state.nvsPinPending = true;
+    const button = $("#nvs-pin-submit");
+    button.disabled = true;
+    button.textContent = translateValue("UPDATING…");
+    feedback.classList.remove("error");
+    feedback.textContent = "";
+    try {
+      await postAccountForm("/api/auth/nvs-pin", { pin, confirm: confirmation });
+      $("#nvs-new-pin").value = "";
+      $("#nvs-new-pin-confirm").value = "";
+      feedback.textContent = translateValue("NVS PIN updated. The touchscreen NVS Flash lock now uses this PIN.");
+      showToast(translateValue("NVS PIN updated."));
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
+      const messages = {
+        invalid_nvs_pin: "Use matching six-digit numeric PIN entries.",
+        owner_or_coowner_required: "Only Owner or Co-owner can change the NVS PIN.",
+        nvs_pin_update_failed: "Could not save the NVS PIN."
+      };
+      feedback.textContent = messages[error.code] || "Could not update the NVS PIN.";
+      feedback.classList.add("error");
+    } finally {
+      state.nvsPinPending = false;
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = translateValue("UPDATE NVS PIN");
+      }
+    }
+  }
+
   async function createUserAccount(event) {
     event.preventDefault();
     if (!isAdminRole() || state.accountCreatePending) return;
@@ -2408,6 +2558,7 @@
     state.auth.restorePendingMessage = false;
     state.auth.username = username || "owner";
     state.auth.role = normalizedRole;
+    updateStorageSourceTabs();
     updateAdministratorExitGuard();
     syncVisitorNudgePolling();
     const isAdmin = isAdminRole();
@@ -2456,6 +2607,7 @@
       : normalizedRole === "co-owner" ? "Co-owner"
         : normalizedRole === "admin" ? "Admin" : "Member");
     $("#admin-credentials-form").hidden = !isOwner;
+    $("#nvs-pin-form").hidden = !(isOwner || isCoOwnerRole());
     if (isOwner) $("#admin-new-username").value = state.auth.username;
     $("#users-account-management").hidden = !isAdmin;
     $("#users-client-panel").hidden = !isAdmin;
@@ -2902,6 +3054,13 @@
     $("#sidebar-close").addEventListener("click",closeSidebar);
     $("#sidebar-backdrop").addEventListener("click",closeSidebar);
     $("#file-refresh").addEventListener("click",refreshFiles);
+    $("#file-upload-trigger").addEventListener("click",() => {
+      if (state.auth.authenticated && isAdminRole() && state.filesSource === "sd" &&
+          !state.filesUploadPending) {
+        $("#file-upload-input").click();
+      }
+    });
+    $("#file-upload-input").addEventListener("change",uploadSelectedFile);
     $("#terminal-command-form").addEventListener("submit", submitTerminalCommand);
     $("#terminal-log-pause").addEventListener("click", () => {
       state.terminalLogPaused = !state.terminalLogPaused;
@@ -2919,6 +3078,7 @@
     $("#user-create-form").addEventListener("submit",createUserAccount);
     document.addEventListener("visibilitychange", syncVisitorNudgePolling);
     $("#admin-credentials-form").addEventListener("submit",updateAdminCredentials);
+    $("#nvs-pin-form").addEventListener("submit",updateNvsPin);
     $("#member-password-form").addEventListener("submit",updateMemberPassword);
     $("#client-action-submit").addEventListener("click",submitClientAction);
     $("#client-action-close").addEventListener("click",closeClientActionDialog);
@@ -2996,7 +3156,7 @@
     loadAuthStatus();
     window.setInterval(refreshStatus,1000);
     window.setInterval(refreshTelemetry,1000);
-    window.setInterval(() => { if (state.activePage === "files") refreshFiles(); },15000);
+    window.setInterval(() => { if (state.activePage === "files" && !state.filesUploadPending) refreshFiles(); },15000);
     window.setInterval(() => { if (state.activePage === "users") refreshClients(); },1000);
     window.setInterval(() => {
       if (state.activePage === "terminal" && !state.terminalLogPaused) refreshTerminalLogs();

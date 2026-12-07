@@ -19,6 +19,7 @@
 #include "project_config.h"
 #include "sys_mon.h"
 
+#include "lv_examples.h"
 #include "color_test.h"
 
 static const char *TAG = "core1_task";
@@ -124,6 +125,7 @@ void core1_task(void *arg)
     ESP_LOGI(TAG, "Graphics test launcher started");
 #else
     lvgl_master_create();
+    // lv_example_keyboard_3();
     // color_test_start(display);
     ESP_LOGI(TAG, "Application UI started");
 #endif
@@ -139,10 +141,18 @@ void core1_task(void *arg)
      */
     device_data_snapshot_t queued_snapshot = {};
     int64_t last_client_refresh_us = 0;
+    bool first_service_pass = true;
     while (true) {
+        if (first_service_pass) {
+            ESP_LOGI(TAG, "Core 1 entered its first display/UI service-loop pass");
+        }
+
         bool received_snapshot = false;
         while (device_data_receive(&queued_snapshot, 0) == ESP_OK) {
             received_snapshot = true;
+        }
+        if (first_service_pass) {
+            ESP_LOGI(TAG, "Core 1 first pass: device-data queue drained");
         }
 #if !defined(SIBOS_CFG_GRAPHICS_TESTS_AUTO_START) || !SIBOS_CFG_GRAPHICS_TESTS_AUTO_START
         web_auth_login_event_t login_event = {};
@@ -223,13 +233,16 @@ void core1_task(void *arg)
 
             lvgl_master_show_login_notification(
                 login_event.username, notification_state,
-                login_event.administrator);
+                login_event.role);
         }
 
         if (received_snapshot) {
             lvgl_master_set_device_snapshot(&queued_snapshot);
         }
 #endif
+        if (first_service_pass) {
+            ESP_LOGI(TAG, "Core 1 first pass: login events and snapshot updates complete");
+        }
 
 #if !defined(SIBOS_CFG_GRAPHICS_TESTS_AUTO_START) || !SIBOS_CFG_GRAPHICS_TESTS_AUTO_START
         const int64_t now_us = esp_timer_get_time();
@@ -266,15 +279,34 @@ void core1_task(void *arg)
             last_client_refresh_us = now_us;
         }
 #endif
+        if (first_service_pass) {
+            ESP_LOGI(TAG, "Core 1 first pass: client/page refresh complete");
+            ESP_LOGI(TAG, "Core 1 first pass: checking pending Core 1 command requests");
+        }
 
         /* Core 1 owns Display/LVGL and services optional Core 1 data requests. */
         terminal_command_core1_poll(true, DISPLAY_PORT_H_RES, DISPLAY_PORT_V_RES);
+        if (first_service_pass) {
+            ESP_LOGI(TAG, "Core 1 first pass: command request poll complete");
+        }
 
 #if CONFIG_DISPLAY_PORT_BACKEND_LGFX
         lvgl_port_perf_reset();
 #endif
         const int64_t lvgl_handler_started_us = esp_timer_get_time();
+        if (first_service_pass) {
+            ESP_LOGI(TAG, "Core 1 first pass: entering lv_timer_handler()");
+        }
         uint32_t delay_ms = lv_timer_handler();
+        if (first_service_pass) {
+            const int64_t handler_elapsed_us =
+                esp_timer_get_time() - lvgl_handler_started_us;
+            ESP_LOGI(TAG,
+                     "Core 1 first pass: lv_timer_handler() returned after %lld us (next=%lu ms)",
+                     (long long)handler_elapsed_us,
+                     (unsigned long)delay_ms);
+            first_service_pass = false;
+        }
         sys_mon_sample_current_task_stack(
             SYS_MON_TASK_CORE1, SYS_MON_CORE1_TASK_STACK_SIZE_BYTES);
         if (s_login_perf_started_us != 0) {

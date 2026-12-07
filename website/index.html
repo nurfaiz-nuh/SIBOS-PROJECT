@@ -196,7 +196,7 @@
               <button class="storage-source active" id="storage-source-sd" data-storage-source="sd" type="button" aria-pressed="true">SD CARD</button>
               <button class="storage-source" id="storage-source-nvs" data-storage-source="nvs" type="button" aria-pressed="false">NVS FLASH <small>PRIVILEGED</small></button>
             </div>
-            <div class="file-toolbar"><div class="file-path"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span id="file-source-label">SD CARD</span><b id="file-path-label" data-no-translate="true">/</b></div><div class="file-toolbar-actions"><span class="muted-label" id="file-count">0 ITEMS</span><button class="text-button" id="file-refresh" type="button">Refresh ↻</button></div></div>
+            <div class="file-toolbar"><div class="file-path"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span id="file-source-label">SD CARD</span><b id="file-path-label" data-no-translate="true">/</b></div><div class="file-toolbar-actions"><span class="muted-label" id="file-count">0 ITEMS</span><button class="text-button" id="file-upload-trigger" type="button" title="Upload a new file into this directory (8 MiB maximum; existing files cannot be overwritten)" hidden>UPLOAD</button><input id="file-upload-input" type="file" hidden><button class="text-button" id="file-refresh" type="button">Refresh ↻</button></div></div>
             <div class="file-table-head"><span>NAME</span><span>TYPE</span><span>SIZE</span></div>
             <div class="file-empty" id="file-empty"><div class="empty-file-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><strong id="file-empty-title">Waiting for storage data</strong><p id="file-empty-description">Choose SD Card or NVS Flash to browse device storage.</p></div>
             <div class="file-rows" id="file-rows" hidden></div>
@@ -208,10 +208,10 @@
                 <button class="icon-button" id="storage-dialog-close" type="button" aria-label="Close file preview">×</button>
               </div>
               <pre class="storage-dialog-content" id="storage-dialog-content"></pre>
-              <div class="storage-dialog-footer"><span>READ ONLY · NO FILE CHANGES</span><button class="action-button action-off" id="storage-dialog-done" type="button">CLOSE</button></div>
+              <div class="storage-dialog-footer"><span>SD CARD · READ ONLY</span><a class="action-button action-on" id="storage-dialog-download" href="#" download hidden>DOWNLOAD</a><button class="action-button action-off" id="storage-dialog-done" type="button">CLOSE</button></div>
             </section>
           </div>
-          <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>SD CARD · NVS FLASH · READ ONLY</span></footer>
+          <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>SD CARD · NVS FLASH · PRIVILEGED UPLOAD</span></footer>
         </section>
 
         <section class="page" data-page="users" aria-labelledby="users-heading" hidden>
@@ -241,6 +241,19 @@
               </div>
               <div class="account-create-actions"><small>Username: 3–32 characters · Password: 12–128 characters</small><button class="action-button action-on" id="admin-credentials-submit" type="submit">UPDATE OWNER ACCOUNT</button></div>
               <p class="account-create-feedback" id="admin-credentials-feedback" role="status"></p>
+            </form>
+            <form class="account-create-form admin-credentials-form" id="nvs-pin-form" hidden>
+              <div class="admin-credentials-heading">
+                <span class="eyebrow">NVS FLASH PIN</span>
+                <strong>Set or change the touchscreen NVS PIN</strong>
+                <small>Owner and Co-owner only · Six digits · This is separate from your account password. Admins can still inspect NVS from the web dashboard.</small>
+              </div>
+              <div class="account-create-fields">
+                <label>NEW SIX-DIGIT PIN<input id="nvs-new-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required></label>
+                <label>CONFIRM PIN<input id="nvs-new-pin-confirm" name="confirm" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required></label>
+              </div>
+              <div class="account-create-actions"><small>The NVS PIN is stored as a salted PBKDF2 verifier.</small><button class="action-button action-on" id="nvs-pin-submit" type="submit">UPDATE NVS PIN</button></div>
+              <p class="account-create-feedback" id="nvs-pin-feedback" role="status"></p>
             </form>
             <div class="registered-user-list" id="registered-user-list"><div class="client-empty">Loading accounts…</div></div>
           </section>

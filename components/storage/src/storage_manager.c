@@ -10,16 +10,22 @@
 #include "project_config.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
-#include "web_auth.h"
 
 static volatile bool s_nvs_unlocked;
+#if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
+static bool s_sd_early_mount_attempted;
+static esp_err_t s_sd_early_mount_result = ESP_ERR_INVALID_STATE;
+#endif
 
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 #include "sd_card.h"
 #endif
 
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 static const char *TAG = "storage_manager";
+#endif
 
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 static bool relative_path_is_safe(const char *path)
 {
     if (path == NULL || path[0] == '/') {
@@ -60,6 +66,7 @@ static bool relative_path_is_safe(const char *path)
     }
     return true;
 }
+#endif
 
 static int entry_compare(const void *left, const void *right)
 {
@@ -99,6 +106,11 @@ esp_err_t storage_manager_sd_ensure_mounted(void)
     if (sd_card_is_mounted()) {
         return ESP_OK;
     }
+#if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
+    if (s_sd_early_mount_attempted) {
+        return s_sd_early_mount_result;
+    }
+#endif
 
     /* Never auto-format inserted media: preserve existing card contents. */
     const esp_err_t error =
@@ -111,6 +123,34 @@ esp_err_t storage_manager_sd_ensure_mounted(void)
         ESP_LOGW(TAG, "SD-card mount failed: %s", esp_err_to_name(error));
     }
     return error;
+#else
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t storage_manager_sd_early_mount(void)
+{
+#if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
+    if (s_sd_early_mount_attempted) {
+        return s_sd_early_mount_result;
+    }
+
+    /* Mark before touching the hardware so no later caller can retry it. */
+    s_sd_early_mount_attempted = true;
+    ESP_LOGI(TAG,
+             "SD early-mount diagnostic: attempting one mount before "
+             "Wi-Fi/HTTP/LVGL/device-monitor startup");
+    s_sd_early_mount_result =
+        sd_card_mount(STORAGE_MANAGER_SD_MOUNT_POINT, false);
+    if (s_sd_early_mount_result == ESP_OK) {
+        ESP_LOGI(TAG, "SD early-mount diagnostic: card mounted successfully");
+    } else {
+        ESP_LOGW(TAG,
+                 "SD early-mount diagnostic: first mount failed (%s); "
+                 "later File Manager refreshes will not retry",
+                 esp_err_to_name(s_sd_early_mount_result));
+    }
+    return s_sd_early_mount_result;
 #else
     return ESP_ERR_NOT_SUPPORTED;
 #endif
@@ -243,6 +283,13 @@ esp_err_t storage_manager_sd_read_preview(const char *relative_path,
         return ESP_ERR_NOT_FOUND;
     }
     *file_size = (uint64_t)info.st_size;
+    if (*file_size > STORAGE_MANAGER_SD_PREVIEW_MAX_FILE_BYTES) {
+        ESP_LOGW(TAG,
+                 "SD preview refused for oversized file (%llu bytes; limit=%llu)",
+                 (unsigned long long)*file_size,
+                 (unsigned long long)STORAGE_MANAGER_SD_PREVIEW_MAX_FILE_BYTES);
+        return ESP_ERR_INVALID_SIZE;
+    }
 
     FILE *file = fopen(full_path, "rb");
     if (file == NULL) {
@@ -286,11 +333,10 @@ esp_err_t storage_manager_sd_read_preview(const char *relative_path,
 #endif
 }
 
-esp_err_t storage_manager_nvs_unlock(const char *admin_password)
+esp_err_t storage_manager_nvs_unlock(bool pin_verified)
 {
     s_nvs_unlocked = false;
-    if (admin_password == NULL ||
-        !web_auth_verify_admin_password(admin_password)) {
+    if (!pin_verified) {
         return ESP_ERR_INVALID_STATE;
     }
     s_nvs_unlocked = true;

@@ -19,9 +19,14 @@ bool web_auth_is_configured(void)
     return false;
 }
 
-bool web_auth_verify_admin_password(const char *password)
+bool web_auth_nvs_pin_is_configured(void)
 {
-    (void)password;
+    return false;
+}
+
+bool web_auth_verify_nvs_pin(const char *pin)
+{
+    (void)pin;
     return false;
 }
 

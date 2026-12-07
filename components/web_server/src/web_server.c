@@ -1079,6 +1079,10 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
 
 
 #define WEB_SERVER_FILE_LIST_LIMIT 64U
+#define WEB_SERVER_SD_PREVIEW_MAX_BYTES  (64ULL * 1024ULL)
+#define WEB_SERVER_SD_PREVIEW_BYTES       1024U
+#define WEB_SERVER_SD_TRANSFER_MAX_BYTES (8ULL * 1024ULL * 1024ULL)
+#define WEB_SERVER_SD_TRANSFER_CHUNK     1024U
 
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 static bool sd_relative_path_is_safe(const char *path)
@@ -1219,7 +1223,9 @@ static esp_err_t files_get_handler(httpd_req_t *request)
             break;
         }
         if (strcmp(entry->d_name, ".") == 0 ||
-            strcmp(entry->d_name, "..") == 0) {
+            strcmp(entry->d_name, "..") == 0 ||
+            strncmp(entry->d_name, ".yotta-upload-", 14U) == 0) {
+            /* Upload staging files are never part of the visible directory. */
             continue;
         }
 
@@ -1375,6 +1381,19 @@ static esp_err_t files_read_handler(httpd_req_t *request)
         return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND,
                                    "The requested file was not found.");
     }
+    if ((uint64_t)info.st_size > WEB_SERVER_SD_PREVIEW_MAX_BYTES) {
+        httpd_resp_set_status(request, "413 Payload Too Large");
+        httpd_resp_set_type(request, "application/json");
+        httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+        char response[160];
+        (void)snprintf(
+            response, sizeof(response),
+            "{\"available\":false,\"reason\":\"preview_too_large\","
+            "\"size_bytes\":%llu,\"max_preview_bytes\":%llu}",
+            (unsigned long long)info.st_size,
+            (unsigned long long)WEB_SERVER_SD_PREVIEW_MAX_BYTES);
+        return httpd_resp_sendstr(request, response);
+    }
 
     FILE *file = fopen(full_path, "rb");
     if (file == NULL) {
@@ -1382,9 +1401,8 @@ static esp_err_t files_read_handler(httpd_req_t *request)
                                    "The requested file could not be opened.");
     }
 
-    enum { FILE_PREVIEW_LIMIT = 1024 };
-    char content[FILE_PREVIEW_LIMIT + 1] = {0};
-    const size_t bytes_read = fread(content, 1U, FILE_PREVIEW_LIMIT, file);
+    char content[WEB_SERVER_SD_PREVIEW_BYTES + 1U] = {0};
+    const size_t bytes_read = fread(content, 1U, WEB_SERVER_SD_PREVIEW_BYTES, file);
     const bool read_failed = ferror(file) != 0;
     (void)fclose(file);
     if (read_failed) {
@@ -1458,6 +1476,323 @@ static esp_err_t files_read_handler(httpd_req_t *request)
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     return httpd_resp_sendstr(request,
                               "{\"available\":false,\"reason\":\"disabled\"}");
+#endif
+}
+
+/*
+ * SD-card download is streamed from the card in bounded chunks. This route
+ * permits authenticated reads; only future mutation routes may edit files,
+ * and those must independently require Owner/Co-owner/Admin authorization.
+ */
+static esp_err_t files_download_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    if (web_auth_require_session(request) != ESP_OK) return ESP_OK;
+
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (!sd_card_is_mounted()) {
+        httpd_resp_set_status(request, "409 Conflict");
+        httpd_resp_set_type(request, "application/json");
+        httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+        return httpd_resp_sendstr(request,
+                                  "{\"available\":false,\"reason\":\"not_mounted\"}");
+    }
+
+    char relative_path[128] = {0};
+    const size_t query_length = httpd_req_get_url_query_len(request);
+    char query[320] = {0};
+    if (query_length == 0U || query_length >= sizeof(query) ||
+        httpd_req_get_url_query_str(request, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "path", relative_path,
+                              sizeof(relative_path)) != ESP_OK ||
+        !sd_relative_path_is_safe(relative_path) || relative_path[0] == '\0') {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "A valid relative SD-card file path is required.");
+    }
+
+    char full_path[160] = {0};
+    const int full_length = snprintf(full_path, sizeof(full_path),
+                                     "/sdcard/%s", relative_path);
+    if (full_length < 0 || (size_t)full_length >= sizeof(full_path)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "The requested file path is too long.");
+    }
+
+    struct stat info = {0};
+    if (stat(full_path, &info) != 0 || !S_ISREG(info.st_mode)) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND,
+                                   "The requested regular file was not found.");
+    }
+    if (info.st_size < 0 ||
+        (uint64_t)info.st_size > WEB_SERVER_SD_TRANSFER_MAX_BYTES) {
+        httpd_resp_set_status(request, "413 Payload Too Large");
+        httpd_resp_set_type(request, "application/json");
+        httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+        char response[160] = {0};
+        (void)snprintf(
+            response, sizeof(response),
+            "{\"available\":false,\"reason\":\"download_too_large\","
+            "\"size_bytes\":%llu,\"max_transfer_bytes\":%llu}",
+            (unsigned long long)(info.st_size < 0 ? 0 : info.st_size),
+            (unsigned long long)WEB_SERVER_SD_TRANSFER_MAX_BYTES);
+        return httpd_resp_sendstr(request, response);
+    }
+
+    FILE *file = fopen(full_path, "rb");
+    if (file == NULL) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "The requested file could not be opened.");
+    }
+
+    const char *file_name = strrchr(relative_path, '/');
+    file_name = file_name != NULL ? file_name + 1 : relative_path;
+    char disposition[192] = {0};
+    const int disposition_length = snprintf(
+        disposition, sizeof(disposition),
+        "attachment; filename=\"%s\"", file_name);
+    if (disposition_length < 0 ||
+        (size_t)disposition_length >= sizeof(disposition)) {
+        fclose(file);
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "The requested filename is too long.");
+    }
+
+    httpd_resp_set_type(request, "application/octet-stream");
+    httpd_resp_set_hdr(request, "Content-Disposition", disposition);
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+
+    uint8_t chunk[WEB_SERVER_SD_TRANSFER_CHUNK] = {0};
+    uint64_t remaining = (uint64_t)info.st_size;
+    esp_err_t error = ESP_OK;
+    while (remaining > 0U && error == ESP_OK) {
+        const size_t requested = remaining > sizeof(chunk)
+            ? sizeof(chunk) : (size_t)remaining;
+        const size_t received = fread(chunk, 1U, requested, file);
+        if (received == 0U) {
+            ESP_LOGW(TAG, "SD download ended before the initial file size (%llu bytes remain)",
+                     (unsigned long long)remaining);
+            error = ESP_FAIL;
+            break;
+        }
+        error = httpd_resp_send_chunk(request, (const char *)chunk,
+                                      (ssize_t)received);
+        remaining -= received;
+        if (received < requested && ferror(file)) {
+            ESP_LOGW(TAG, "SD download read error for %s", relative_path);
+            error = ESP_FAIL;
+        }
+    }
+
+    memset(chunk, 0, sizeof(chunk));
+    fclose(file);
+    if (error == ESP_OK && remaining == 0U) {
+        error = httpd_resp_send_chunk(request, NULL, 0);
+    }
+    return error;
+#else
+    httpd_resp_set_status(request, "501 Not Implemented");
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request,
+                              "{\"available\":false,\"reason\":\"disabled\"}");
+#endif
+}
+
+/*
+ * SD uploads are deliberately create-only: a target that already exists is
+ * never overwritten. The request body is received and written in fixed-size
+ * chunks to a temporary file in the same directory, then renamed only after
+ * every byte has arrived and the file has been flushed and closed.
+ */
+static esp_err_t files_upload_send_error(httpd_req_t *request,
+                                         const char *status,
+                                         const char *reason)
+{
+    httpd_resp_set_status(request, status);
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+    char response[128] = {0};
+    const int length = snprintf(response, sizeof(response),
+                                "{\"available\":false,\"reason\":\"%s\"}",
+                                reason);
+    if (length < 0 || (size_t)length >= sizeof(response)) {
+        (void)httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                  "Could not build upload error response.");
+        return ESP_FAIL;
+    }
+    const esp_err_t send_error = httpd_resp_sendstr(request, response);
+    /* Closing the request session avoids draining an untrusted, potentially
+     * large upload body after rejecting the request. */
+    return send_error == ESP_OK ? ESP_FAIL : send_error;
+}
+
+static esp_err_t files_upload_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    if ((uint64_t)request->content_len > WEB_SERVER_SD_TRANSFER_MAX_BYTES) {
+        return files_upload_send_error(request, "413 Payload Too Large",
+                                       "upload_too_large");
+    }
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_FAIL;
+    if (!web_auth_origin_is_same_site(request)) {
+        return files_upload_send_error(request, "403 Forbidden",
+                                       "same_origin_required");
+    }
+
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (!sd_card_is_mounted()) {
+        return files_upload_send_error(request, "409 Conflict", "not_mounted");
+    }
+
+    char relative_path[128] = {0};
+    const size_t query_length = httpd_req_get_url_query_len(request);
+    char query[320] = {0};
+    if (query_length == 0U || query_length >= sizeof(query) ||
+        httpd_req_get_url_query_str(request, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, "path", relative_path,
+                              sizeof(relative_path)) != ESP_OK ||
+        !sd_relative_path_is_safe(relative_path) || relative_path[0] == '\0') {
+        return files_upload_send_error(request, "400 Bad Request",
+                                       "invalid_path");
+    }
+
+    char full_path[160] = {0};
+    const int full_length = snprintf(full_path, sizeof(full_path),
+                                     "/sdcard/%s", relative_path);
+    if (full_length < 0 || (size_t)full_length >= sizeof(full_path)) {
+        return files_upload_send_error(request, "400 Bad Request",
+                                       "invalid_path");
+    }
+
+    struct stat target_info = {0};
+    if (stat(full_path, &target_info) == 0) {
+        return files_upload_send_error(request, "409 Conflict", "file_exists");
+    }
+    if (errno != ENOENT) {
+        return files_upload_send_error(request, "500 Internal Server Error",
+                                       "target_check_failed");
+    }
+
+    char parent_path[160] = {0};
+    (void)strlcpy(parent_path, full_path, sizeof(parent_path));
+    char *last_separator = strrchr(parent_path, '/');
+    if (last_separator == NULL) {
+        return files_upload_send_error(request, "400 Bad Request",
+                                       "invalid_path");
+    }
+    *last_separator = '\0';
+    struct stat parent_info = {0};
+    if (stat(parent_path, &parent_info) != 0 ||
+        !S_ISDIR(parent_info.st_mode)) {
+        return files_upload_send_error(request, "409 Conflict",
+                                       "directory_missing");
+    }
+
+    char temporary_path[208] = {0};
+    const uint32_t nonce = (uint32_t)esp_timer_get_time();
+    const int temporary_length = snprintf(
+        temporary_path, sizeof(temporary_path),
+        "%s/.yotta-upload-%08lx.tmp", parent_path, (unsigned long)nonce);
+    if (temporary_length < 0 ||
+        (size_t)temporary_length >= sizeof(temporary_path)) {
+        return files_upload_send_error(request, "400 Bad Request",
+                                       "invalid_path");
+    }
+
+    struct stat temporary_info = {0};
+    if (stat(temporary_path, &temporary_info) == 0) {
+        return files_upload_send_error(request, "409 Conflict",
+                                       "temporary_path_busy");
+    }
+    if (errno != ENOENT) {
+        return files_upload_send_error(request, "500 Internal Server Error",
+                                       "temporary_path_check_failed");
+    }
+
+    FILE *file = fopen(temporary_path, "wb");
+    if (file == NULL) {
+        ESP_LOGE(TAG, "Could not create SD upload temporary file: %s",
+                 temporary_path);
+        return files_upload_send_error(request, "500 Internal Server Error",
+                                       "temporary_file_create_failed");
+    }
+
+    uint8_t chunk[WEB_SERVER_SD_TRANSFER_CHUNK] = {0};
+    size_t remaining = request->content_len;
+    unsigned timeout_retries = 0U;
+    bool receive_failed = false;
+    bool write_failed = false;
+
+    while (remaining > 0U) {
+        const size_t requested = remaining > sizeof(chunk)
+            ? sizeof(chunk) : remaining;
+        const int received = httpd_req_recv(request, (char *)chunk,
+                                            (size_t)requested);
+        if (received == HTTPD_SOCK_ERR_TIMEOUT) {
+            if (++timeout_retries <= 5U) continue;
+            receive_failed = true;
+            break;
+        }
+        if (received <= 0) {
+            receive_failed = true;
+            break;
+        }
+        timeout_retries = 0U;
+
+        const size_t written = fwrite(chunk, 1U, (size_t)received, file);
+        if (written != (size_t)received) {
+            write_failed = true;
+            break;
+        }
+        remaining -= (size_t)received;
+    }
+
+    memset(chunk, 0, sizeof(chunk));
+    bool flush_failed = false;
+    if (!receive_failed && !write_failed && fflush(file) != 0) {
+        flush_failed = true;
+    }
+    if (fclose(file) != 0) {
+        flush_failed = true;
+    }
+
+    if (receive_failed) {
+        (void)remove(temporary_path);
+        ESP_LOGW(TAG, "SD upload body ended early; temporary file removed");
+        return ESP_FAIL;
+    }
+    if (write_failed || flush_failed) {
+        (void)remove(temporary_path);
+        ESP_LOGE(TAG, "SD upload write/flush failed for %s", relative_path);
+        return files_upload_send_error(request, "500 Internal Server Error",
+                                       "upload_write_failed");
+    }
+
+    /* Recheck immediately before rename so an existing destination is never
+     * intentionally replaced, even if another local writer created it. */
+    if (stat(full_path, &target_info) == 0) {
+        (void)remove(temporary_path);
+        return files_upload_send_error(request, "409 Conflict", "file_exists");
+    }
+    if (errno != ENOENT || rename(temporary_path, full_path) != 0) {
+        (void)remove(temporary_path);
+        ESP_LOGE(TAG, "Could not finalize SD upload %s (errno=%d)",
+                 relative_path, errno);
+        return files_upload_send_error(request, "500 Internal Server Error",
+                                       "upload_finalize_failed");
+    }
+
+    ESP_LOGI(TAG, "SD upload completed: %s (%u bytes)", relative_path,
+             (unsigned)request->content_len);
+    httpd_resp_set_status(request, "201 Created");
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+    return httpd_resp_sendstr(request,
+                              "{\"available\":true,\"uploaded\":true}");
+#else
+    return files_upload_send_error(request, "501 Not Implemented", "disabled");
 #endif
 }
 
@@ -2109,6 +2444,12 @@ static esp_err_t auth_admin_credentials_tracked_handler(httpd_req_t *request)
     return result;
 }
 
+static esp_err_t auth_nvs_pin_tracked_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    return web_auth_nvs_pin_handler(request);
+}
+
 static bool client_action_read_id(httpd_req_t *request, uint32_t *value)
 {
     if (request == NULL || value == NULL || request->content_len < 1 ||
@@ -2577,8 +2918,8 @@ static esp_err_t http_server_start(void)
     config.server_port = SIBOS_CFG_WEB_SERVER_PORT;
     config.stack_size = SIBOS_CFG_WEB_SERVER_HTTPD_STACK_SIZE;
     config.task_priority = 2U;
-    /* There are currently 29 registered routes. Keep spare slots so a new
-     * endpoint does not make startup fail with HTTPD_HANDLERS_FULL. */
+    /* All 32 URI slots are currently used; add another only after reviewing
+     * the server's static route/heap budget. */
     config.max_uri_handlers = 32;
     config.lru_purge_enable = true;
     /* Keep HTTP request handling on Core 0 and below LVGL's swdraw priority. */
@@ -2686,6 +3027,12 @@ static esp_err_t http_server_start(void)
         .handler = auth_admin_credentials_tracked_handler,
         .user_ctx = NULL,
     };
+    static const httpd_uri_t auth_nvs_pin_uri = {
+        .uri = "/api/auth/nvs-pin",
+        .method = HTTP_POST,
+        .handler = auth_nvs_pin_tracked_handler,
+        .user_ctx = NULL,
+    };
     static const httpd_uri_t status_uri = {
         .uri = "/api/status",
         .method = HTTP_GET,
@@ -2708,6 +3055,18 @@ static esp_err_t http_server_start(void)
         .uri = "/api/files/read",
         .method = HTTP_GET,
         .handler = files_read_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t files_download_uri = {
+        .uri = "/api/files/download",
+        .method = HTTP_GET,
+        .handler = files_download_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t files_upload_uri = {
+        .uri = "/api/files/upload",
+        .method = HTTP_POST,
+        .handler = files_upload_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t nvs_namespaces_uri = {
@@ -2791,10 +3150,13 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_user_password_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_user_role_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_admin_credentials_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_nvs_pin_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &status_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_read_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_download_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_upload_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &nvs_namespaces_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &nvs_keys_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &nvs_value_uri);

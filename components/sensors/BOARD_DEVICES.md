@@ -1,6 +1,6 @@
 # Board Sensors and Peripheral Drivers
 
-ESP-IDF 6.1 component for the board's INA226, DS3231, SPI3 SD card, PZEM-004T
+ESP-IDF 6.1 component for the board's INA226, DS3231, PZEM-004T
 (V3.0 TTL) and PZEM-017 (RS485). All board GPIO assignments are read from
 `components/common/include/board_config.h`; this component does not duplicate GPIO numbers.
 
@@ -9,7 +9,9 @@ ESP-IDF 6.1 component for the board's INA226, DS3231, SPI3 SD card, PZEM-004T
 - `devices_bus.h`: shared I2C0 bus lifecycle.
 - `ina226_device.h`: INA226 measurements, calibration and ALERT callback.
 - `ds3231_device.h`: RTC time/temperature and optional 1 Hz SQW.
-- `sd_card.h`: SPI3 SDSPI/FATFS mount and unmount.
+- SD-card support is provided by `components/storage/include/sd_card.h`
+  (SPI3 SDSPI/FATFS mount and unmount); the sensor component consumes its
+  mounted-state API for system monitoring.
 - `pzem004t.h`: PZEM-004T V3.0 TTL UART.
 - `pzem017.h`: PZEM-017 Modbus RTU over MAX485.
 - `pzem_common.h`: shared Modbus RTU CRC and transaction helpers.

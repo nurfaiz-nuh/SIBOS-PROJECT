@@ -17,8 +17,10 @@
 This ESP-IDF component owns the board's sensors, measurement peripherals, and
 shared device-monitoring infrastructure.
 
-It contains the INA226, DS3231, DS18B20, PZEM-004T, PZEM-017, and SD-card drivers,
-together with the I2C/1-Wire bus support and the cross-core device-data snapshot. The existing
+It contains the INA226, DS3231, DS18B20, PZEM-004T and PZEM-017 drivers,
+together with the I2C/1-Wire bus support and the cross-core device-data snapshot.
+The SPI3 SD-card/FATFS driver is owned by `components/storage`; the device
+monitor only reports its mounted state. The existing
 `CONFIG_DEVICES_*` Kconfig symbols and `device_*.h` public headers are retained
 to keep current application code and presets compatible.
 

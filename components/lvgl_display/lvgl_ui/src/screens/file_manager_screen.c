@@ -31,7 +31,7 @@ static lv_obj_t *s_up_button;
 static lv_obj_t *s_entries_container;
 static lv_obj_t *s_unlock_overlay;
 static lv_obj_t *s_unlock_textarea;
-static lv_obj_t *s_unlock_keyboard;
+static lv_obj_t *s_unlock_keypad;
 static lv_obj_t *s_unlock_status_label;
 static lv_obj_t *s_unlock_button;
 static lv_obj_t *s_preview_overlay;
@@ -48,7 +48,7 @@ static volatile bool s_unlock_cancelled;
 static volatile bool s_unlock_worker_cancelled;
 static volatile bool s_unlock_worker_done;
 static volatile esp_err_t s_unlock_worker_result = ESP_FAIL;
-static char s_unlock_password[129];
+static char s_unlock_pin[WEB_AUTH_NVS_PIN_LENGTH + 1U];
 static unsigned s_unlock_failed_attempts;
 static bool s_unlock_local_lockout;
 static uint32_t s_unlock_lockout_started;
@@ -399,6 +399,15 @@ static void file_manager_entry_event_cb(lv_event_t *event)
 
         const esp_err_t error = storage_manager_sd_read_preview(
             relative_path, preview, sizeof(preview), &file_size);
+        if (error == ESP_ERR_INVALID_SIZE) {
+            char message[112];
+            (void)snprintf(
+                message, sizeof(message),
+                "Preview is limited to 64 KiB. This file is %llu bytes; download it from the web dashboard.",
+                (unsigned long long)file_size);
+            file_manager_show_preview("Preview size limit", message);
+            return;
+        }
         if (error != ESP_OK) {
             file_manager_set_status("Could not read this file.", UI_COLOR_RED);
             return;
@@ -618,39 +627,39 @@ static void file_manager_up_event_cb(lv_event_t *event)
 
 static void file_manager_close_unlock_popup(void)
 {
-    /* The keyboard is a sibling of the modal overlay on the display top
-     * layer, so it must be deleted separately before closing the overlay. */
-    if (s_unlock_keyboard != NULL) {
-        lv_keyboard_set_textarea(s_unlock_keyboard, NULL);
-        lv_obj_delete(s_unlock_keyboard);
-        s_unlock_keyboard = NULL;
-    }
     if (s_unlock_pending) {
         s_unlock_cancelled = true;
     }
     file_manager_close_overlay(&s_unlock_overlay);
     s_unlock_textarea = NULL;
+    s_unlock_keypad = NULL;
     s_unlock_status_label = NULL;
     s_unlock_button = NULL;
 }
 
-static void file_manager_keyboard_event_cb(lv_event_t *event)
+static void file_manager_keypad_event_cb(lv_event_t *event)
 {
-    const lv_event_code_t code = lv_event_get_code(event);
-    if (code == LV_EVENT_CANCEL || code == LV_EVENT_READY) {
-        lv_keyboard_set_textarea(s_unlock_keyboard, NULL);
-        lv_obj_set_hidden(s_unlock_keyboard, true);
+    if (lv_event_get_code(event) != LV_EVENT_VALUE_CHANGED ||
+        s_unlock_textarea == NULL) {
+        return;
     }
-}
 
-static void file_manager_textarea_event_cb(lv_event_t *event)
-{
-    const lv_event_code_t code = lv_event_get_code(event);
-    if ((code == LV_EVENT_CLICKED || code == LV_EVENT_FOCUSED) &&
-        s_unlock_keyboard != NULL && s_unlock_textarea != NULL) {
-        lv_keyboard_set_textarea(s_unlock_keyboard, s_unlock_textarea);
-        lv_obj_set_hidden(s_unlock_keyboard, false);
-        lv_obj_move_foreground(s_unlock_keyboard);
+    lv_obj_t *keypad = lv_event_get_target_obj(event);
+    const uint32_t button_id =
+        lv_buttonmatrix_get_selected_button(keypad);
+    if (button_id == LV_BUTTONMATRIX_BUTTON_NONE) return;
+
+    const char *key = lv_buttonmatrix_get_button_text(keypad, button_id);
+    if (key == NULL) return;
+
+    if (strcmp(key, "DEL") == 0) {
+        lv_textarea_delete_char(s_unlock_textarea);
+    } else if (strcmp(key, "CLR") == 0) {
+        lv_textarea_set_text(s_unlock_textarea, "");
+    } else if (key[0] >= '0' && key[0] <= '9' && key[1] == '\0' &&
+               strlen(lv_textarea_get_text(s_unlock_textarea)) <
+                   WEB_AUTH_NVS_PIN_LENGTH) {
+        lv_textarea_add_text(s_unlock_textarea, key);
     }
 }
 
@@ -666,7 +675,7 @@ static void file_manager_unlock_result_timer_cb(lv_timer_t *timer)
             lv_obj_remove_state(s_unlock_button, LV_STATE_DISABLED);
         }
         if (s_unlock_status_label != NULL) {
-            lv_label_set_text(s_unlock_status_label, "Enter Owner password.");
+            lv_label_set_text(s_unlock_status_label, "Enter the six-digit NVS PIN.");
         }
     }
 
@@ -692,6 +701,9 @@ static void file_manager_unlock_result_timer_cb(lv_timer_t *timer)
     }
 
     s_unlock_failed_attempts++;
+    if (s_unlock_textarea != NULL) {
+        lv_textarea_set_text(s_unlock_textarea, "");
+    }
     if (s_unlock_status_label != NULL) {
         if (s_unlock_failed_attempts >= FILE_MANAGER_UNLOCK_ATTEMPTS) {
             s_unlock_local_lockout = true;
@@ -701,7 +713,7 @@ static void file_manager_unlock_result_timer_cb(lv_timer_t *timer)
                               "Too many attempts. Wait 30 seconds.");
         } else {
             lv_label_set_text(s_unlock_status_label,
-                              "Password incorrect or login locked. Try again.");
+                              "Incorrect PIN. Try again.");
         }
     }
     if (s_unlock_button != NULL && !s_unlock_local_lockout) {
@@ -712,9 +724,9 @@ static void file_manager_unlock_result_timer_cb(lv_timer_t *timer)
 static void file_manager_unlock_worker(void *argument)
 {
     (void)argument;
-    s_unlock_worker_result =
-        storage_manager_nvs_unlock(s_unlock_password);
-    memset(s_unlock_password, 0, sizeof(s_unlock_password));
+    const bool pin_verified = web_auth_verify_nvs_pin(s_unlock_pin);
+    s_unlock_worker_result = storage_manager_nvs_unlock(pin_verified);
+    memset(s_unlock_pin, 0, sizeof(s_unlock_pin));
     if (s_unlock_cancelled) {
         storage_manager_nvs_lock();
         s_unlock_worker_cancelled = true;
@@ -731,18 +743,18 @@ static void file_manager_unlock_submit_event_cb(lv_event_t *event)
         return;
     }
 
-    const char *password = lv_textarea_get_text(s_unlock_textarea);
-    if (password == NULL || password[0] == '\0') {
+    const char *pin = lv_textarea_get_text(s_unlock_textarea);
+    if (pin == NULL ||
+        strnlen(pin, WEB_AUTH_NVS_PIN_LENGTH + 1U) !=
+            WEB_AUTH_NVS_PIN_LENGTH) {
         if (s_unlock_status_label != NULL) {
-            lv_label_set_text(s_unlock_status_label, "Enter Owner password.");
+            lv_label_set_text(s_unlock_status_label, "Enter all six PIN digits.");
         }
         return;
     }
 
-    (void)strlcpy(s_unlock_password, password, sizeof(s_unlock_password));
+    (void)strlcpy(s_unlock_pin, pin, sizeof(s_unlock_pin));
     lv_textarea_set_text(s_unlock_textarea, "");
-    lv_keyboard_set_textarea(s_unlock_keyboard, NULL);
-    lv_obj_set_hidden(s_unlock_keyboard, true);
     s_unlock_pending = true;
     s_unlock_worker_done = false;
     s_unlock_cancelled = false;
@@ -751,13 +763,13 @@ static void file_manager_unlock_submit_event_cb(lv_event_t *event)
         lv_obj_add_state(s_unlock_button, LV_STATE_DISABLED);
     }
     if (s_unlock_status_label != NULL) {
-        lv_label_set_text(s_unlock_status_label, "VERIFYING OWNER ACCOUNT...");
+        lv_label_set_text(s_unlock_status_label, "VERIFYING NVS PIN...");
     }
 
     BaseType_t created = xTaskCreate(file_manager_unlock_worker,
                                      "nvs_unlock", 4096U, NULL, 3U, NULL);
     if (created != pdPASS) {
-        memset(s_unlock_password, 0, sizeof(s_unlock_password));
+        memset(s_unlock_pin, 0, sizeof(s_unlock_pin));
         s_unlock_pending = false;
         if (s_unlock_button != NULL) {
             lv_obj_remove_state(s_unlock_button, LV_STATE_DISABLED);
@@ -791,7 +803,16 @@ static void file_manager_open_unlock_popup(void)
         file_manager_set_status("OWNER ACCOUNT NOT SET UP", UI_COLOR_ORANGE);
         file_manager_show_preview(
             "Owner required",
-            "Set up the Owner account through the device web dashboard before unlocking NVS Flash.");
+            "Set up the Owner account through the device web dashboard before configuring the NVS PIN.");
+        s_source = FILE_MANAGER_SOURCE_SD;
+        file_manager_update_tabs();
+        return;
+    }
+    if (!web_auth_nvs_pin_is_configured()) {
+        file_manager_set_status("NVS PIN NOT SET", UI_COLOR_ORANGE);
+        file_manager_show_preview(
+            "NVS PIN required",
+            "An Owner or Co-owner must set a six-digit NVS PIN from the web dashboard before local NVS Flash inspection can be unlocked. Admin accounts can still inspect NVS through the web dashboard.");
         s_source = FILE_MANAGER_SOURCE_SD;
         file_manager_update_tabs();
         return;
@@ -819,10 +840,8 @@ static void file_manager_open_unlock_popup(void)
     lv_obj_add_event_cb(s_unlock_overlay, file_manager_overlay_event_cb,
                         LV_EVENT_CLICKED, NULL);
 
-    /* Preserve the original full-size centered unlock window. The
-     * independent display-top-layer keyboard intentionally overlays the
-     * lower portion, including the status and action area, just like the
-     * Wi-Fi configuration keyboard overlays the page beneath it. */
+    /* Keep the numeric PIN pad inside this modal. Its fixed-size button
+     * matrix avoids invoking a text keyboard or opening the system IME. */
     lv_obj_t *dialog = lv_obj_create(s_unlock_overlay);
     lv_obj_set_size(dialog, 302, 228);
     lv_obj_center(dialog);
@@ -837,7 +856,7 @@ static void file_manager_open_unlock_popup(void)
     lv_obj_set_scrollable(dialog, false);
 
     lv_obj_t *title = lv_label_create(dialog);
-    lv_label_set_text(title, LV_SYMBOL_EYE_CLOSE " OWNER UNLOCK");
+    lv_label_set_text(title, LV_SYMBOL_EYE_CLOSE " NVS PIN UNLOCK");
     lv_obj_set_style_text_font(title, &lv_font_montserrat_12, LV_PART_MAIN);
     lv_obj_set_style_text_color(title, ui_theme_get_color(UI_THEME_COLOR_TEXT),
                                  LV_PART_MAIN);
@@ -848,13 +867,13 @@ static void file_manager_open_unlock_popup(void)
     lv_obj_set_pos(s_unlock_textarea, 2, 24);
     lv_textarea_set_one_line(s_unlock_textarea, true);
     lv_textarea_set_password_mode(s_unlock_textarea, true);
-    lv_textarea_set_max_length(s_unlock_textarea, 128U);
-    lv_textarea_set_placeholder_text(s_unlock_textarea, "Owner password");
-    lv_obj_add_event_cb(s_unlock_textarea, file_manager_textarea_event_cb,
-                        LV_EVENT_ALL, NULL);
+    lv_textarea_set_max_length(s_unlock_textarea, WEB_AUTH_NVS_PIN_LENGTH);
+    lv_textarea_set_accepted_chars(s_unlock_textarea, "0123456789");
+    lv_textarea_set_placeholder_text(s_unlock_textarea, "6-digit NVS PIN");
+    lv_obj_add_state(s_unlock_textarea, LV_STATE_FOCUSED);
 
     s_unlock_status_label = lv_label_create(dialog);
-    lv_label_set_text(s_unlock_status_label, "Enter Owner password.");
+    lv_label_set_text(s_unlock_status_label, "Enter the six-digit NVS PIN.");
     lv_obj_set_width(s_unlock_status_label, 280);
     lv_label_set_long_mode(s_unlock_status_label, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(s_unlock_status_label, &lv_font_montserrat_8,
@@ -882,39 +901,38 @@ static void file_manager_open_unlock_popup(void)
                           "Too many attempts. Wait 30 seconds.");
     }
 
-    /* Use the same independent display-top-layer parent as WI-FI STA
-     * CONFIG. The keyboard is a sibling of the modal overlay, not a child
-     * of the compact dialog, so neither the dialog frame nor its clipping
-     * can constrain the keyboard. */
-    s_unlock_keyboard = lv_keyboard_create(top);
-    lv_obj_set_size(s_unlock_keyboard, lv_pct(100), lv_pct(50));
-    lv_obj_align(s_unlock_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
-    lv_obj_set_hidden(s_unlock_keyboard, true);
-    lv_keyboard_set_mode(s_unlock_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
-    lv_keyboard_set_popovers(s_unlock_keyboard, true);
-    lv_keyboard_set_textarea(s_unlock_keyboard, s_unlock_textarea);
-
-    lv_obj_set_style_bg_color(s_unlock_keyboard,
+    static const char *pin_keypad_map[] = {
+        "1", "2", "3", "\n",
+        "4", "5", "6", "\n",
+        "7", "8", "9", "\n",
+        "DEL", "0", "CLR", NULL
+    };
+    s_unlock_keypad = lv_buttonmatrix_create(dialog);
+    lv_obj_set_size(s_unlock_keypad, 280, 108);
+    lv_obj_set_pos(s_unlock_keypad, 2, 56);
+    lv_buttonmatrix_set_map(s_unlock_keypad, pin_keypad_map);
+    lv_obj_set_click_focusable(s_unlock_keypad, false);
+    lv_obj_add_event_cb(s_unlock_keypad, file_manager_keypad_event_cb,
+                        LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_set_style_bg_color(s_unlock_keypad,
                               ui_theme_get_color(UI_THEME_COLOR_PANEL),
                               LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_unlock_keyboard,
-                                ui_theme_get_color(UI_THEME_COLOR_TEXT),
-                                LV_PART_MAIN);
-    lv_obj_set_style_border_color(s_unlock_keyboard,
-                                  ui_theme_get_color(UI_THEME_COLOR_BORDER),
-                                  LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_unlock_keyboard,
+    lv_obj_set_style_border_width(s_unlock_keypad, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_unlock_keypad, 1, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_unlock_keypad,
                               ui_theme_get_color(UI_THEME_COLOR_CARD),
                               LV_PART_ITEMS);
-    lv_obj_set_style_text_color(s_unlock_keyboard,
+    lv_obj_set_style_text_color(s_unlock_keypad,
                                 ui_theme_get_color(UI_THEME_COLOR_TEXT),
                                 LV_PART_ITEMS);
-    lv_obj_set_style_border_color(s_unlock_keyboard,
+    lv_obj_set_style_border_color(s_unlock_keypad,
                                   ui_theme_get_color(UI_THEME_COLOR_BORDER),
                                   LV_PART_ITEMS);
-    lv_obj_add_event_cb(s_unlock_keyboard, file_manager_keyboard_event_cb,
-                        LV_EVENT_ALL, NULL);
-    lv_obj_move_foreground(s_unlock_keyboard);
+    lv_obj_set_style_bg_color(s_unlock_keypad,
+                              ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+                              LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_text_font(s_unlock_keypad,
+                               &lv_font_montserrat_10, LV_PART_ITEMS);
 }
 
 static void file_manager_lock_nvs_internal(void)

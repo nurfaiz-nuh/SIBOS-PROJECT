@@ -24,6 +24,7 @@
 #define WEB_AUTH_NVS_NAMESPACE       "yotta_auth"
 #define WEB_AUTH_CREDENTIAL_KEY     "credential"
 #define WEB_AUTH_USERNAME_KEY       "username"
+#define WEB_AUTH_NVS_PIN_KEY        "nvs_pin"
 #define WEB_AUTH_SALT_SIZE           16U
 #define WEB_AUTH_HASH_SIZE           32U
 #define WEB_AUTH_PASSWORD_MIN        12U
@@ -173,6 +174,8 @@ typedef struct {
 } web_auth_user_store_v1_t;
 
 static web_auth_credential_t s_credential;
+static web_auth_credential_t s_nvs_pin_credential;
+static bool s_nvs_pin_configured;
 static char s_username[WEB_AUTH_USERNAME_MAX + 1U];
 static web_auth_session_t s_sessions[WEB_AUTH_SESSION_COUNT];
 static web_auth_user_store_t s_user_store;
@@ -191,9 +194,10 @@ static QueueHandle_t s_login_event_queue;
 static uint32_t s_next_session_id = 1U;
 
 static esp_err_t send_json(httpd_req_t *request, const char *json);
+static const char *web_auth_role_name(web_auth_role_t role);
 
 static void queue_login_event(const char *username,
-                              bool administrator,
+                              web_auth_role_t role,
                               web_auth_login_event_state_t state)
 {
     if (username == NULL || username[0] == '\0' ||
@@ -203,7 +207,7 @@ static void queue_login_event(const char *username,
 
     web_auth_login_event_t event = {0};
     (void)strlcpy(event.username, username, sizeof(event.username));
-    event.administrator = administrator;
+    (void)strlcpy(event.role, web_auth_role_name(role), sizeof(event.role));
     event.state = state;
 
     /* Keep the newest activity visible when several requests arrive together. */
@@ -399,6 +403,21 @@ static bool password_is_valid(const char *password)
     const size_t length = strlen(password);
     return length >= WEB_AUTH_PASSWORD_MIN &&
            length <= WEB_AUTH_PASSWORD_MAX;
+}
+
+static bool nvs_pin_is_valid(const char *pin)
+{
+    if (pin == NULL ||
+        strnlen(pin, WEB_AUTH_NVS_PIN_LENGTH + 1U) !=
+            WEB_AUTH_NVS_PIN_LENGTH) {
+        return false;
+    }
+    for (size_t index = 0U; index < WEB_AUTH_NVS_PIN_LENGTH; ++index) {
+        if (pin[index] < '0' || pin[index] > '9') {
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool user_store_is_valid(void)
@@ -825,6 +844,8 @@ esp_err_t web_auth_init(void)
 
     memset(&s_user_store, 0, sizeof(s_user_store));
     s_user_store.version = WEB_AUTH_USER_STORE_VERSION;
+    memset(&s_nvs_pin_credential, 0, sizeof(s_nvs_pin_credential));
+    s_nvs_pin_configured = false;
     memset(&s_remember_store, 0, sizeof(s_remember_store));
     s_remember_store.version = WEB_AUTH_REMEMBER_STORE_VERSION;
 
@@ -989,6 +1010,27 @@ esp_err_t web_auth_init(void)
             s_remember_store.version = WEB_AUTH_REMEMBER_STORE_VERSION;
         }
     }
+
+    /* The touchscreen NVS PIN is an independent salted verifier. A missing
+     * key means first-time PIN setup is still required; corrupt metadata
+     * disables local unlock without disabling the rest of authentication. */
+    if (error == ESP_OK) {
+        size_t pin_size = sizeof(s_nvs_pin_credential);
+        const esp_err_t pin_error = nvs_get_blob(
+            handle, WEB_AUTH_NVS_PIN_KEY,
+            &s_nvs_pin_credential, &pin_size);
+        if (pin_error == ESP_OK &&
+            pin_size == sizeof(s_nvs_pin_credential) &&
+            s_nvs_pin_credential.iterations >= 10000U &&
+            s_nvs_pin_credential.iterations <= 1000000U) {
+            s_nvs_pin_configured = true;
+        } else if (pin_error != ESP_ERR_NVS_NOT_FOUND) {
+            memset(&s_nvs_pin_credential, 0, sizeof(s_nvs_pin_credential));
+            s_nvs_pin_configured = false;
+            ESP_LOGW("web_auth",
+                     "NVS PIN verifier is missing or invalid; local NVS unlock requires PIN setup");
+        }
+    }
     nvs_close(handle);
 
     if (error == ESP_OK && migrate_user_store) {
@@ -1020,6 +1062,8 @@ esp_err_t web_auth_init(void)
         s_initialized = true;
     } else {
         memset(&s_credential, 0, sizeof(s_credential));
+        memset(&s_nvs_pin_credential, 0, sizeof(s_nvs_pin_credential));
+        s_nvs_pin_configured = false;
         memset(s_username, 0, sizeof(s_username));
         memset(&s_user_store, 0, sizeof(s_user_store));
         memset(&s_remember_store, 0, sizeof(s_remember_store));
@@ -1035,6 +1079,14 @@ bool web_auth_is_configured(void)
         return false;
     }
     return s_configured;
+}
+
+bool web_auth_nvs_pin_is_configured(void)
+{
+    if (!s_initialized && web_auth_init() != ESP_OK) {
+        return false;
+    }
+    return s_configured && s_nvs_pin_configured;
 }
 
 static bool web_auth_request_ip_address(httpd_req_t *request,
@@ -1218,12 +1270,12 @@ static esp_err_t send_login_rate_limit_response(httpd_req_t *request,
     return send_json(request, response);
 }
 
-bool web_auth_verify_admin_password(const char *password)
+bool web_auth_verify_nvs_pin(const char *pin)
 {
     if (!s_initialized && web_auth_init() != ESP_OK) {
         return false;
     }
-    if (!s_configured || !password_is_valid(password)) {
+    if (!s_configured || !s_nvs_pin_configured) {
         return false;
     }
 
@@ -1233,11 +1285,12 @@ bool web_auth_verify_admin_password(const char *password)
     }
 
     uint8_t calculated_hash[WEB_AUTH_HASH_SIZE] = {0};
-    const bool hash_ok = password_hash(
-        password, s_credential.salt, s_credential.iterations,
-        calculated_hash);
+    const bool pin_format_valid = nvs_pin_is_valid(pin);
+    const bool hash_ok = pin_format_valid && password_hash(
+        pin, s_nvs_pin_credential.salt,
+        s_nvs_pin_credential.iterations, calculated_hash);
     const bool valid = hash_ok &&
-        constant_time_equal(calculated_hash, s_credential.hash,
+        constant_time_equal(calculated_hash, s_nvs_pin_credential.hash,
                             sizeof(calculated_hash));
     memset(calculated_hash, 0, sizeof(calculated_hash));
 
@@ -2949,6 +3002,81 @@ esp_err_t web_auth_admin_credentials_handler(httpd_req_t *request)
     return send_json(request, response);
 }
 
+esp_err_t web_auth_nvs_pin_handler(httpd_req_t *request)
+{
+    if (!web_auth_origin_is_same_site(request)) {
+        return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN,
+                                   "Same-origin HTTP request required.");
+    }
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+
+    const char *actor_role = web_auth_peek_role_name(request);
+    if (strcmp(actor_role, "owner") != 0 &&
+        strcmp(actor_role, "co-owner") != 0) {
+        return send_management_error(request, "403 Forbidden",
+                                     "owner_or_coowner_required");
+    }
+
+    char body[WEB_AUTH_FORM_MAX] = {0};
+    char pin[WEB_AUTH_NVS_PIN_LENGTH + 1U] = {0};
+    char confirmation[WEB_AUTH_NVS_PIN_LENGTH + 1U] = {0};
+    esp_err_t error = read_management_form(request, body);
+    if (error == ESP_OK) {
+        error = read_management_field(body, "pin", pin, sizeof(pin), true);
+    }
+    if (error == ESP_OK) {
+        error = read_management_field(body, "confirm", confirmation,
+                                      sizeof(confirmation), true);
+    }
+    memset(body, 0, sizeof(body));
+
+    if (error != ESP_OK || !nvs_pin_is_valid(pin) ||
+        strcmp(pin, confirmation) != 0) {
+        memset(pin, 0, sizeof(pin));
+        memset(confirmation, 0, sizeof(confirmation));
+        return send_management_error(request, "400 Bad Request",
+                                     "invalid_nvs_pin");
+    }
+    memset(confirmation, 0, sizeof(confirmation));
+
+    web_auth_credential_t next_pin = {0};
+    esp_fill_random(next_pin.salt, sizeof(next_pin.salt));
+    next_pin.iterations = WEB_AUTH_KDF_ITERATIONS;
+    const bool hash_ok = password_hash(
+        pin, next_pin.salt, next_pin.iterations, next_pin.hash);
+    memset(pin, 0, sizeof(pin));
+    if (!hash_ok) {
+        memset(&next_pin, 0, sizeof(next_pin));
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "NVS PIN hashing failed.");
+    }
+
+    nvs_handle_t handle = 0;
+    error = nvs_open(WEB_AUTH_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (error == ESP_OK) {
+        error = nvs_set_blob(handle, WEB_AUTH_NVS_PIN_KEY,
+                             &next_pin, sizeof(next_pin));
+        if (error == ESP_OK) error = nvs_commit(handle);
+        nvs_close(handle);
+    }
+    if (error != ESP_OK) {
+        memset(&next_pin, 0, sizeof(next_pin));
+        ESP_LOGE("web_auth", "Could not persist NVS PIN verifier: %s",
+                 esp_err_to_name(error));
+        return send_management_error(request, "500 Internal Server Error",
+                                     "nvs_pin_update_failed");
+    }
+
+    s_nvs_pin_credential = next_pin;
+    s_nvs_pin_configured = true;
+    s_local_unlock_failed_logins = 0U;
+    s_local_unlock_lockout_until_us = 0;
+    memset(&next_pin, 0, sizeof(next_pin));
+    ESP_LOGI("web_auth", "NVS touchscreen PIN updated by %s account",
+             actor_role);
+    return send_json(request, "{\"ok\":true}");
+}
+
 esp_err_t web_auth_login_handler(httpd_req_t *request)
 {
     if (!web_auth_origin_is_same_site(request)) {
@@ -3014,13 +3142,11 @@ esp_err_t web_auth_login_handler(httpd_req_t *request)
             }
         }
     }
-    const bool is_admin = web_auth_role_is_admin(role);
-
     ESP_LOGI("web_auth", "Login verification task: core=%d priority=%u",
              xPortGetCoreID(), (unsigned)uxTaskPriorityGet(NULL));
 
     /* Notify the display before the intentionally expensive password check. */
-    queue_login_event(username, is_admin, WEB_AUTH_LOGIN_EVENT_STARTED);
+    queue_login_event(username, role, WEB_AUTH_LOGIN_EVENT_STARTED);
 
     uint8_t calculated_hash[WEB_AUTH_HASH_SIZE] = {0};
     const bool hash_ok = password_hash(
@@ -3035,7 +3161,7 @@ esp_err_t web_auth_login_handler(httpd_req_t *request)
     if (!valid) {
         login_rate_record_failure(source_ip, esp_timer_get_time(),
                                   &retry_after_seconds);
-        queue_login_event(username, is_admin, WEB_AUTH_LOGIN_EVENT_FAILED);
+        queue_login_event(username, role, WEB_AUTH_LOGIN_EVENT_FAILED);
         if (retry_after_seconds > 0U) {
             return send_login_rate_limit_response(
                 request, "login_temporarily_locked", retry_after_seconds);
@@ -3046,7 +3172,7 @@ esp_err_t web_auth_login_handler(httpd_req_t *request)
 
     login_rate_record_success(source_ip, esp_timer_get_time());
     if (remember_requested && !web_auth_role_can_remember(role)) {
-        queue_login_event(username, false, WEB_AUTH_LOGIN_EVENT_FAILED);
+        queue_login_event(username, role, WEB_AUTH_LOGIN_EVENT_FAILED);
         httpd_resp_set_status(request, "403 Forbidden");
         return send_json(request,
             "{\"ok\":false,\"error\":\"remember_not_allowed\"}");
@@ -3056,7 +3182,7 @@ esp_err_t web_auth_login_handler(httpd_req_t *request)
     const esp_err_t session_error = create_session(
         request, canonical_username, role, remember_session);
     if (session_error != ESP_OK) {
-        queue_login_event(username, is_admin, WEB_AUTH_LOGIN_EVENT_FAILED);
+        queue_login_event(username, role, WEB_AUTH_LOGIN_EVENT_FAILED);
         if (remember_session && session_error == ESP_ERR_INVALID_STATE) {
             httpd_resp_set_status(request, "503 Service Unavailable");
             return send_json(request,
@@ -3087,7 +3213,7 @@ esp_err_t web_auth_login_handler(httpd_req_t *request)
                    remember_session ? "true" : "false");
     const esp_err_t response_error = send_json(request, response);
     if (response_error == ESP_OK) {
-        queue_login_event(canonical_username, is_admin,
+        queue_login_event(canonical_username, role,
                           WEB_AUTH_LOGIN_EVENT_SUCCEEDED);
     }
     return response_error;

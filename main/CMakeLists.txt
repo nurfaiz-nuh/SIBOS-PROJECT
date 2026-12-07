@@ -13,6 +13,7 @@ idf_component_register(
         common
         control
         sensors
+        storage
         wifi_manager
         web_server
         graphics

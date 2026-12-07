@@ -19,6 +19,7 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 
 static const char *TAG = "lvgl_master";
 
@@ -364,7 +365,7 @@ void lvgl_master_set_logged_users(const lvgl_master_user_entry_t *users, size_t 
 
 void lvgl_master_show_login_notification(const char *username,
                                          lvgl_master_login_state_t state,
-                                         bool administrator)
+                                         const char *role)
 {
     if (s_root == NULL || username == NULL || username[0] == '\0') return;
 
@@ -376,7 +377,14 @@ void lvgl_master_show_login_notification(const char *username,
     }
 
     const char *title = "USER LOGIN";
-    const char *role = administrator ? "Administrator" : "Standard user";
+    const char *role_label = "Member";
+    if (role != NULL && strcmp(role, "owner") == 0) {
+        role_label = "Owner";
+    } else if (role != NULL && strcmp(role, "co-owner") == 0) {
+        role_label = "Co-owner";
+    } else if (role != NULL && strcmp(role, "admin") == 0) {
+        role_label = "Administrator";
+    }
     lv_color_t status_color = ui_theme_get_color(UI_THEME_COLOR_ACCENT);
     uint32_t duration_ms = LOGIN_NOTIFICATION_PENDING_MS;
 
@@ -399,7 +407,7 @@ void lvgl_master_show_login_notification(const char *username,
 
     char user_text[56];
     (void)snprintf(user_text, sizeof(user_text), "%s  -  %s",
-                   username, role);
+                   username, role_label);
 
     lv_label_set_text(s_login_notification_title, title);
     lv_obj_set_style_text_color(s_login_notification_title,

@@ -57,6 +57,10 @@ The firmware supports exactly one protected Owner account and up to eight additi
 
 CREATE USER always creates a Member. Owner can assign Co-owner; Owner and Co-owner can move accounts between Member and Admin. Only Owner can grant/remove Co-owner status. Role changes revoke every session and remembered token for the affected account. Existing version-1 accounts still migrate as Members without changing their password salts, hashes or PBKDF2 iteration counts.
 
+### Local NVS Flash PIN
+
+The LVGL NVS Flash inspection lock uses a separate six-digit numeric PIN, not the Owner account password. Its random-salt PBKDF2-HMAC-SHA256 verifier is stored under the web-auth NVS namespace; the raw PIN is never stored. Owner and Co-owner can set or replace it from the Web Clients account-management page. Admin cannot change the PIN, but retains authenticated access to the web NVS inspection endpoints. Members have neither web NVS access nor permission to change the PIN. The touchscreen verifier check runs outside the LVGL task and has a five-failure/30-second lockout. The PIN unlocks only local LVGL NVS inspection; it does not create an HTTP session or change account permissions.
+
 ## Sessions and protected routes
 
 After successful setup/login, the server issues a random session cookie. The fixed table has nine concurrent RAM sessions: **four shared by Owner and Co-owner**, **three reserved for Admin**, and the **remaining two available to Members**. The Owner/Co-owner allowance is one combined pool, not four each; sessions from both roles consume the same four slots. These are group-wide quotas, not per-account quotas. Tabs sharing one browser cookie use one session; separate browser profiles/devices create separate sessions.
@@ -79,14 +83,18 @@ After reboot, a request carrying a valid remembered cookie can recreate that rol
 - `POST /api/auth/users/password` — changes an additional account password. Admin may target Members; Co-owner may target Members/Admins; Owner may target any additional account.
 - `POST /api/auth/users/delete` — deletes an additional account. Admin may delete Members; Co-owner may delete Members/Admins; Owner may delete any additional account.
 - `POST /api/auth/admin/credentials` — renames Owner or changes Owner password; Owner-only.
+- `POST /api/auth/nvs-pin` — sets or replaces the six-digit local touchscreen NVS PIN; Owner/Co-owner-only. Admin can still inspect NVS through the web NVS routes but cannot change this PIN.
 - `GET /api/status, GET /api/telemetry, GET /api/files` — require any authenticated session.
+- `GET /api/files/read?path=<relative-path>` — returns a printable-text preview of at most 1 KiB, only for files up to 64 KiB; larger previews return HTTP 413. Binary content is replaced with a fixed message.
+- `GET /api/files/download?path=<relative-path>` — streams an SD-card regular file in 1 KiB chunks for any authenticated session; files larger than 8 MiB are rejected. The path is validated as a safe relative path and the response is sent as an attachment.
+- `POST /api/files/upload?path=<relative-path>` — uploads one raw `application/octet-stream` request body to a new SD-card file. Owner/Co-owner/Admin-only and same-origin; Member sessions are rejected. The path must be a safe relative path inside an existing directory. Request bodies are capped at 8 MiB and received/written in 1 KiB chunks. Data is written to a temporary file in the same directory, flushed and closed, then renamed into place. Existing destination files return HTTP 409 and are never intentionally overwritten.
 - `GET /api/clients` — returns recent HTTP clients; Owner/Co-owner/Admin-only. Entries include role and session ID for selective revocation.
 - `POST /api/clients/revoke` — Owner may revoke any session including its own; Co-owner may revoke any other session including Owner; Admin may revoke other Admin/Member sessions only. Co-owner/Admin cannot revoke their own current session.
 - `POST /api/clients/nudge` — notifies an active visitor; Owner/Co-owner/Admin-only.
 - `GET /api/visitor/nudge-status` — unauthenticated login-page notification polling.
 - `POST /api/output` — requires an authenticated session and same-origin request.
 
-HTTP login failures are rate-limited per source IP. Five consecutive failures within a ten-minute window trigger a 30-second cooldown for that source; repeated lockouts increase progressively up to four minutes. Login attempts from a different source are not blocked by another visitor's failures. Requests from one source are also paced to at most one password-verification attempt per second. The local touchscreen Owner password check has a separate cooldown and cannot block HTTP logins. Static HTML/CSS/JS files are public so the login page can load before authentication; device data and control endpoints are protected.
+HTTP login failures are rate-limited per source IP. Five consecutive failures within a ten-minute window trigger a 30-second cooldown for that source; repeated lockouts increase progressively up to four minutes. Login attempts from a different source are not blocked by another visitor's failures. Requests from one source are also paced to at most one password-verification attempt per second. The local touchscreen NVS PIN check has its own five-failure/30-second cooldown and cannot block HTTP logins. Static HTML/CSS/JS files are public so the login page can load before authentication; device data and control endpoints are protected.
 
 ## HTTP client tracking
 
@@ -140,8 +148,9 @@ The `actual_last` preset uses HTTP port 80. Build with Ninja using its existing 
 
 ## Scope
 
-Sensor data comes from the shared Core 0 `device_data_snapshot_t`; HTTP handlers do not access I²C/UART drivers directly. Charging remains unavailable until a dedicated input source is added. Battery state-of-charge still needs a configured battery-capacity model. SD-card browsing remains read-only and requires support enabled plus an already-mounted card. The Users pages display recently observed HTTP clients and whether each browser has an authenticated Owner, Co-owner, Admin or Member session.
+Sensor data comes from the shared Core 0 `device_data_snapshot_t`; HTTP handlers do not access I²C/UART drivers directly. Charging remains unavailable until a dedicated input source is added. Battery state-of-charge still needs a configured battery-capacity model. SD-card browsing, download, and upload require support enabled plus an already-mounted card. Only upload is currently exposed as a file mutation; overwrite, rename, and delete are not implemented. The Users pages display recently observed HTTP clients and whether each browser has an authenticated Owner, Co-owner, Admin or Member session.
 
+- SD previews are limited to 64 KiB source files and return at most 1 KiB of text. Downloads and uploads are capped at 8 MiB and stream in 1 KiB chunks. Upload is Owner/Co-owner/Admin-only, requires a same-origin request and a safe relative path, and is create-only: existing targets are rejected. The request body is written to a temporary file in the target directory, flushed and closed, then renamed into place. The Member role can browse and download but cannot upload. No overwrite, rename, or delete route is provided.
 - Client monitoring uses separate fixed pools: up to 9 authenticated session observations (matching the total role quotas) and 4 grouped visitor observations. Multiple devices using the same account are tracked as separate authenticated sessions. Visitor overflow replaces the least-recently-seen visitor rather than displacing authenticated clients.
 - Authentication uses nine static slots: four shared by Owner/Co-owner, three for Admin, and two for Members. Owner and Co-owner consume one shared pool; Admin is independent. When both Member slots are full, the least-recently-used Member idle for at least five minutes may be recycled for a new Member login. More recently active Members and every privileged session are protected. New Member admission is paused below 6 KiB current internal free heap or a 4 KiB largest-free-block threshold; this does not forcibly log out current sessions because clearing a static session record does not recover heap. A full Member pool with no eligible LRU victim returns `session_limit_reached`.
 

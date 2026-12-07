@@ -3,6 +3,13 @@
 
 #include "esp_log.h"
 #include "project_config.h"
+#if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
+#include "esp_heap_caps.h"
+#include "storage_manager.h"
+#endif
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+#include "sd_card.h"
+#endif
 #include "sys_mon.h"
 #include "terminal_log.h"
 #include "freertos/FreeRTOS.h"
@@ -10,12 +17,60 @@
 
 static const char *TAG = "main";
 
+#if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
+static void log_sd_early_diag_heap(const char *stage)
+{
+    const uint32_t dma_caps = MALLOC_CAP_DMA;
+    const uint32_t internal_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    ESP_LOGI(TAG,
+             "SD EARLY DIAG %s: DMA free=%u largest=%u minimum=%u; "
+             "internal free=%u largest=%u",
+             stage,
+             (unsigned)heap_caps_get_free_size(dma_caps),
+             (unsigned)heap_caps_get_largest_free_block(dma_caps),
+             (unsigned)heap_caps_get_minimum_free_size(dma_caps),
+             (unsigned)heap_caps_get_free_size(internal_caps),
+             (unsigned)heap_caps_get_largest_free_block(internal_caps));
+}
+
+static void enable_sd_early_diag_logs(void)
+{
+    /* These component logs expose the exact command that times out. */
+    esp_log_level_set("sdmmc_init", ESP_LOG_DEBUG);
+    esp_log_level_set("sdmmc_cmd", ESP_LOG_VERBOSE);
+    esp_log_level_set("sdspi_host", ESP_LOG_VERBOSE);
+    esp_log_level_set("sdmmc_req", ESP_LOG_DEBUG);
+    esp_log_level_set("vfs_fat_sdmmc", ESP_LOG_DEBUG);
+}
+#endif
+
 extern "C" void app_main(void)
 {
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    /* Reserve a DMA-capable SD sector buffer before Wi-Fi/HTTP/LVGL use SRAM. */
+    const esp_err_t sd_dma_prepare_error = sd_card_prepare();
+#endif
+
     /* Start the normal ESP_LOG capture before application startup messages.
      * ROM and bootloader output remains outside the browser log stream. */
     (void)terminal_log_capture_init();
     ESP_LOGI(TAG, "Starting lvgl_wifi");
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (sd_dma_prepare_error != ESP_OK) {
+        ESP_LOGE(TAG, "Early SD DMA buffer reservation failed: %s",
+                 esp_err_to_name(sd_dma_prepare_error));
+    }
+#endif
+
+#if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
+    enable_sd_early_diag_logs();
+    log_sd_early_diag_heap("before mount (Wi-Fi/HTTP/LVGL/device monitor not started)");
+    const esp_err_t sd_early_mount_error = storage_manager_sd_early_mount();
+    ESP_LOGI(TAG, "SD EARLY DIAG RESULT: %s; mounted=%s",
+             esp_err_to_name(sd_early_mount_error),
+             storage_manager_sd_is_mounted() ? "yes" : "no");
+    log_sd_early_diag_heap("after early mount attempt");
+#endif
 
 #if defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY
     ESP_LOGW(TAG, "Starting diagnostic: Core 0 Wi-Fi manager + HTTP server only");

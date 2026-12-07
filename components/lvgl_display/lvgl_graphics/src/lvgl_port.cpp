@@ -311,6 +311,23 @@ static void lvgl_port_invalidation_diag_cb(lv_event_t *event)
         lvgl_port_finish_invalidation_frame();
     }
 }
+
+static void lvgl_port_refresh_diag_cb(lv_event_t *event)
+{
+    if (event == nullptr) return;
+
+    static bool first_refresh_start_logged;
+    static bool first_refresh_ready_logged;
+
+    const lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_REFR_START && !first_refresh_start_logged) {
+        first_refresh_start_logged = true;
+        ESP_LOGI(TAG, "First LVGL display refresh started");
+    } else if (code == LV_EVENT_REFR_READY && !first_refresh_ready_logged) {
+        first_refresh_ready_logged = true;
+        ESP_LOGI(TAG, "First LVGL display refresh completed");
+    }
+}
 #if CONFIG_LV_USE_PROFILER
 namespace {
 
@@ -1155,6 +1172,8 @@ static uint32_t s_last_flush_time = 0;
 static const uint32_t LEGACY_MIN_FLUSH_INTERVAL_MS = 77;  // ~13 FPS
 #endif
 
+static bool s_first_flush_logged;
+
 // Flush callback: transfer the LVGL draw buffer through LovyanGFX.
 static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
@@ -1162,6 +1181,15 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     const uint32_t h = static_cast<uint32_t>(area->y2 - area->y1 + 1);
     const uint32_t pixel_count = w * h;
     const int64_t flush_started_us = esp_timer_get_time();
+
+    if (!s_first_flush_logged) {
+        s_first_flush_logged = true;
+        ESP_LOGI(TAG,
+                 "First LVGL flush reached LovyanGFX: area=(%d,%d %ux%u), pixels=%lu",
+                 (int)area->x1, (int)area->y1,
+                 (unsigned)w, (unsigned)h,
+                 (unsigned long)pixel_count);
+    }
     int64_t convert_elapsed_us = 0;
     int64_t write_elapsed_us = 0;
 
@@ -1298,11 +1326,25 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 static void my_touchpad_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
+    static bool first_touch_entry_logged;
+    static bool first_touch_return_logged;
+
     uint_fast16_t touchX, touchY;
     const int64_t touch_started_us = esp_timer_get_time();
+    if (!first_touch_entry_logged) {
+        first_touch_entry_logged = true;
+        ESP_LOGI(TAG, "First LVGL touch read entered; calling LovyanGFX lcd.getTouch()");
+    }
     bool touched = lcd.getTouch(&touchX, &touchY);
     const int64_t touch_elapsed_us =
         esp_timer_get_time() - touch_started_us;
+    if (!first_touch_return_logged) {
+        first_touch_return_logged = true;
+        ESP_LOGI(TAG,
+                 "First LVGL touch read returned after %lld us (touched=%s)",
+                 (long long)touch_elapsed_us,
+                 touched ? "yes" : "no");
+    }
 
     s_perf_stats.touch_read_count++;
     s_perf_stats.touch_total_us += (uint64_t)touch_elapsed_us;
@@ -1337,6 +1379,10 @@ void lvgl_port_register_disp_flush(lv_display_t *disp)
     lv_display_add_event_cb(disp, lvgl_port_invalidation_diag_cb,
                             LV_EVENT_INVALIDATE_AREA, nullptr);
     lv_display_add_event_cb(disp, lvgl_port_invalidation_diag_cb,
+                            LV_EVENT_REFR_READY, nullptr);
+    lv_display_add_event_cb(disp, lvgl_port_refresh_diag_cb,
+                            LV_EVENT_REFR_START, nullptr);
+    lv_display_add_event_cb(disp, lvgl_port_refresh_diag_cb,
                             LV_EVENT_REFR_READY, nullptr);
 }
 

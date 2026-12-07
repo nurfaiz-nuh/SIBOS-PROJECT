@@ -1,0 +1,18 @@
+menu "Storage diagnostics"
+    depends on SIBOS_APPLICATION_FEATURES_ENABLE
+
+    config STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
+        bool "Diagnostic: mount SD card before other startup workloads"
+        depends on DEVICES_ENABLE && DEVICES_ENABLE_SD_CARD
+        default n
+        help
+            Attempt one SD-card/SDSPI/FATFS mount from app_main immediately
+            after the early DMA-buffer reservation, before Wi-Fi, HTTP, LVGL,
+            and the device monitor are started.
+
+            The first mount result is retained. If it fails, later File Manager
+            refreshes do not retry the mount, so the test remains an isolated
+            early-startup measurement. Existing media is never formatted.
+            Disable this option after the diagnostic is complete.
+
+endmenu
