@@ -256,7 +256,7 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_textarea_set_password_show_time(password_textarea, 1500);
     lv_obj_add_event_cb(password_textarea, textarea_event_cb, LV_EVENT_ALL, NULL);
 
-    password_eye = lv_button_create(parent);
+    password_eye = ui_button_create_cancelable(parent);
     lv_obj_set_size(password_eye, WIFI_PASSWORD_EYE_SIZE, WIFI_PASSWORD_EYE_SIZE);
     lv_obj_set_style_pad_all(password_eye, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(password_eye, 0, LV_PART_MAIN);

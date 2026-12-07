@@ -14,6 +14,19 @@
 
 static const char *TAG = "display_port";
 
+esp_err_t display_port_set_power_save(bool enabled)
+{
+#if CONFIG_DISPLAY_PORT_BACKEND_QEMU
+    return qemu_disp_driver_set_power_save(enabled);
+#elif CONFIG_DISPLAY_PORT_BACKEND_LGFX
+    lvgl_port_set_power_save(enabled);
+    return ESP_OK;
+#else
+    (void)enabled;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
 lv_display_t *display_port_init(const display_port_config_t *config)
 {
     if (config == NULL) {

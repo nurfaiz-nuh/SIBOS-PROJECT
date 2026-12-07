@@ -59,7 +59,7 @@ Display initialization and LVGL execution are performed by `core1_task` on Core 
 
 ## Board-specific notes
 
-The board pin map is maintained in `components/common/include/board_config.h`. Check the actual wiring and the current board configuration before enabling a physical signal. In particular, the former LCD backlight signal is currently marked not connected because its GPIO is assigned to the DS18B20 data line.
+The board pin map is maintained in `components/common/include/board_config.h`. The ILI9341 backlight is mapped to `BOARD_LCD_BL` (GPIO3) and is driven directly as an active-high output: HIGH enables the backlight and LOW disables it during display sleep. The DS18B20 data line is mapped separately to `BOARD_DALLAS_SENSE` (GPIO0).
 
 ## Validation
 

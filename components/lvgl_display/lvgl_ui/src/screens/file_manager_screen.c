@@ -178,7 +178,7 @@ static lv_obj_t *file_manager_create_button(lv_obj_t *parent,
                                             lv_event_cb_t callback,
                                             void *user_data)
 {
-    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_t *button = ui_button_create_cancelable(parent);
     lv_obj_set_style_bg_color(button, ui_theme_get_color(UI_THEME_COLOR_CARD),
                               LV_PART_MAIN);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN);
@@ -222,7 +222,7 @@ static void file_manager_render_entries(void)
 
     for (size_t index = 0U; index < s_entry_count; ++index) {
         const storage_manager_entry_t *entry = &s_entries[index];
-        lv_obj_t *row = lv_button_create(s_entries_container);
+        lv_obj_t *row = ui_button_create_cancelable(s_entries_container);
         lv_obj_set_size(row, lv_pct(100), FILE_MANAGER_ROW_HEIGHT);
         lv_obj_set_style_bg_color(row, ui_theme_get_color(UI_THEME_COLOR_CARD),
                                   LV_PART_MAIN);
@@ -1087,7 +1087,7 @@ static void file_manager_open_unlock_popup(void)
                     LV_ALIGN_LEFT_MID, 9, 0);
     lv_obj_set_clickable(prefix_label, false);
 
-    s_unlock_eye_button = lv_button_create(dialog);
+    s_unlock_eye_button = ui_button_create_cancelable(dialog);
     lv_obj_set_size(s_unlock_eye_button, 26, 26);
     lv_obj_set_style_pad_all(s_unlock_eye_button, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_unlock_eye_button, 0, LV_PART_MAIN);

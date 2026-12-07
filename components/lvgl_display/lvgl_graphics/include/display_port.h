@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "lvgl.h"
+#include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -54,6 +55,14 @@ typedef struct {
  * @return LVGL display handle, or NULL on failure.
  */
 lv_display_t *display_port_init(const display_port_config_t *config);
+
+/**
+ * @brief Put the physical/virtual panel into or out of its display-off state.
+ *
+ * The LVGL draw buffers remain allocated. The UI invalidates its root screen
+ * after wake so the panel is repainted from the current widget tree.
+ */
+esp_err_t display_port_set_power_save(bool enabled);
 
 #ifdef __cplusplus
 }

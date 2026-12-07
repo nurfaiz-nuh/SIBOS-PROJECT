@@ -3,6 +3,7 @@
 #include "lgfx_config.hpp"
 #include "core/lv_obj_class_private.h"
 
+#include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -16,6 +17,40 @@ static const char *TAG = "lvgl_port";
 LGFX lcd;
 
 static lvgl_port_perf_stats_t s_perf_stats;
+
+static bool s_display_power_save;
+static bool s_lcd_backlight_gpio_ready;
+
+/* BOARD_LCD_BL is active-high on the current board: HIGH = backlight ON. */
+static esp_err_t lcd_backlight_gpio_init(void)
+{
+    gpio_config_t config = {};
+    config.pin_bit_mask = 1ULL << static_cast<uint32_t>(BOARD_LCD_BL);
+    config.mode = GPIO_MODE_OUTPUT;
+    config.pull_up_en = GPIO_PULLUP_DISABLE;
+    config.pull_down_en = GPIO_PULLDOWN_DISABLE;
+    config.intr_type = GPIO_INTR_DISABLE;
+
+    esp_err_t error = gpio_config(&config);
+    if (error != ESP_OK) {
+        return error;
+    }
+
+    s_lcd_backlight_gpio_ready = true;
+    error = gpio_set_level(BOARD_LCD_BL, 0);
+    if (error != ESP_OK) {
+        s_lcd_backlight_gpio_ready = false;
+    }
+    return error;
+}
+
+static esp_err_t lcd_backlight_set(bool enabled)
+{
+    if (!s_lcd_backlight_gpio_ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return gpio_set_level(BOARD_LCD_BL, enabled ? 1 : 0);
+}
 
 /*
  * LVGL 9.6 keeps 32 invalid areas and replaces them with a full-screen area
@@ -1177,6 +1212,12 @@ static bool s_first_flush_logged;
 // Flush callback: transfer the LVGL draw buffer through LovyanGFX.
 static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
+    if (s_display_power_save) {
+        /* Keep LVGL's refresh pipeline moving while the controller sleeps. */
+        lv_display_flush_ready(disp);
+        return;
+    }
+
     const uint32_t w = static_cast<uint32_t>(area->x2 - area->x1 + 1);
     const uint32_t h = static_cast<uint32_t>(area->y2 - area->y1 + 1);
     const uint32_t pixel_count = w * h;
@@ -1386,8 +1427,45 @@ void lvgl_port_register_disp_flush(lv_display_t *disp)
                             LV_EVENT_REFR_READY, nullptr);
 }
 
+void lvgl_port_set_power_save(bool enabled)
+{
+    if (s_display_power_save == enabled) {
+        return;
+    }
+
+    if (enabled) {
+        /* Stop panel updates, then cut backlight power through BOARD_LCD_BL. */
+        s_display_power_save = true;
+        const esp_err_t backlight_error = lcd_backlight_set(false);
+        if (backlight_error != ESP_OK) {
+            ESP_LOGW(TAG, "Could not switch LCD backlight OFF: %s",
+                     esp_err_to_name(backlight_error));
+        }
+        lcd.sleep();
+        ESP_LOGI(TAG, "ILI9341 entered display sleep (backlight OFF)");
+    } else {
+        /* Bring the controller out of sleep before restoring its backlight. */
+        lcd.wakeup();
+        s_display_power_save = false;
+        const esp_err_t backlight_error = lcd_backlight_set(true);
+        if (backlight_error != ESP_OK) {
+            ESP_LOGW(TAG, "Could not switch LCD backlight ON: %s",
+                     esp_err_to_name(backlight_error));
+        }
+        ESP_LOGI(TAG, "ILI9341 left display sleep (backlight ON)");
+    }
+}
+
 void lcd_init(void)
 {
+    /* Keep the backlight off while the controller is being initialized. */
+    const esp_err_t backlight_init_error = lcd_backlight_gpio_init();
+    if (backlight_init_error != ESP_OK) {
+        ESP_LOGE(TAG, "Could not initialize LCD backlight GPIO%u: %s",
+                 static_cast<unsigned>(BOARD_LCD_BL),
+                 esp_err_to_name(backlight_init_error));
+    }
+
     lcd.init();
 
 #if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
@@ -1420,6 +1498,15 @@ void lcd_init(void)
 #if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
     ESP_LOGI(TAG, "ILI9341 pixel output: RGB666 (3 bytes/pixel), direct RGB byte order");
 #endif
+
+    const esp_err_t backlight_error = lcd_backlight_set(true);
+    if (backlight_error != ESP_OK) {
+        ESP_LOGW(TAG, "Could not switch LCD backlight ON after initialization: %s",
+                 esp_err_to_name(backlight_error));
+    } else {
+        ESP_LOGI(TAG, "LCD backlight enabled on GPIO%u (active-high)",
+                 static_cast<unsigned>(BOARD_LCD_BL));
+    }
 }
 
 lv_indev_t *lvgl_port_register_touchpad(void)

@@ -155,7 +155,7 @@ static void create_sidebar_item(navigation_sidebar_t *sidebar, lv_obj_t *parent,
     item->custom_icon = NULL;
     item->text_label = NULL;
 
-    item->button = lv_button_create(parent);
+    item->button = ui_button_create_cancelable(parent);
     lv_obj_set_size(item->button, lv_pct(100), SIDEBAR_BUTTON_HEIGHT);
     lv_obj_set_style_bg_opa(item->button, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(item->button, LV_OPA_TRANSP, LV_PART_MAIN | LV_STATE_PRESSED);
@@ -215,7 +215,7 @@ void navigation_sidebar_create(navigation_sidebar_t *sidebar,
     lv_obj_set_scrollable(sidebar->root, false);
 
     /* The expander is intentionally the only filled button in the sidebar. */
-    sidebar->toggle_button = lv_button_create(sidebar->root);
+    sidebar->toggle_button = ui_button_create_cancelable(sidebar->root);
     lv_obj_set_size(sidebar->toggle_button, lv_pct(100), 29);
     ui_theme_apply_gradient(sidebar->toggle_button,
                             UI_THEME_GRADIENT_SIDEBAR_TOGGLE,

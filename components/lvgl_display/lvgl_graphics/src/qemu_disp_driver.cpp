@@ -7,8 +7,14 @@
 #include "esp_lcd_panel_ops.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <string.h>
 
 static const char *TAG = "qemu_disp";
+
+static esp_lcd_panel_handle_t s_qemu_panel;
+static void *s_qemu_framebuffer;
+static size_t s_qemu_framebuffer_size;
+static bool s_display_power_save;
 
 #if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 static constexpr esp_lcd_rgb_qemu_bpp_t QEMU_PANEL_BPP = RGB_QEMU_BPP_32;
@@ -31,6 +37,12 @@ static const uint32_t LEGACY_MIN_FLUSH_INTERVAL_MS = 77;  // ~13 FPS
 
 static void qemu_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
+    if (s_display_power_save) {
+        /* Do not allow clock/status redraws to illuminate the sleeping window. */
+        lv_display_flush_ready(disp);
+        return;
+    }
+
     esp_lcd_panel_handle_t panel = (esp_lcd_panel_handle_t)lv_display_get_driver_data(disp);
 
     /* The esp_lcd panel API uses exclusive end coordinates. */
@@ -53,6 +65,34 @@ static void qemu_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 void lcd_init(void)
 {
     /* No hardware initialization needed for QEMU */
+}
+
+esp_err_t qemu_disp_driver_set_power_save(bool enabled)
+{
+    if (s_qemu_panel == NULL || s_qemu_framebuffer == NULL ||
+        s_qemu_framebuffer_size == 0U) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (s_display_power_save == enabled) {
+        return ESP_OK;
+    }
+
+    if (enabled) {
+        /* QEMU's panel driver does not implement disp_on_off. Clear only its
+         * shared host framebuffer, retaining LVGL's own draw buffers intact. */
+        s_display_power_save = true;
+        memset(s_qemu_framebuffer, 0, s_qemu_framebuffer_size);
+        const esp_err_t error = esp_lcd_rgb_qemu_refresh(s_qemu_panel);
+        if (error != ESP_OK) {
+            s_display_power_save = false;
+            return error;
+        }
+        ESP_LOGI(TAG, "QEMU display window blanked for inactivity");
+    } else {
+        s_display_power_save = false;
+        ESP_LOGI(TAG, "QEMU display window resumed");
+    }
+    return ESP_OK;
 }
 
 lv_display_t *qemu_disp_driver_init(uint16_t h_res, uint16_t v_res)
@@ -88,6 +128,21 @@ lv_display_t *qemu_disp_driver_init(uint16_t h_res, uint16_t v_res)
         ESP_LOGE(TAG, "Panel initialization failed: %s", esp_err_to_name(err));
         return NULL;
     }
+
+    s_qemu_panel = panel_handle;
+    s_qemu_framebuffer_size =
+        static_cast<size_t>(h_res) * static_cast<size_t>(v_res) *
+        static_cast<size_t>(QEMU_PANEL_BPP) / 8U;
+    err = esp_lcd_rgb_qemu_get_frame_buffer(
+        panel_handle, &s_qemu_framebuffer);
+    if (err != ESP_OK || s_qemu_framebuffer == NULL) {
+        ESP_LOGE(TAG, "Could not access QEMU host framebuffer: %s",
+                 esp_err_to_name(err));
+        s_qemu_panel = NULL;
+        s_qemu_framebuffer_size = 0U;
+        return NULL;
+    }
+    s_display_power_save = false;
 
     // Create LVGL display
     lv_display_t *disp = lv_display_create(h_res, v_res);

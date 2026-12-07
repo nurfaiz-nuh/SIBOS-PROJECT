@@ -107,7 +107,7 @@ lv_obj_t *ui_pull_tab_create(lv_obj_t *parent)
         return NULL;
     }
 
-    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_t *button = ui_pull_action_button_create(parent);
     lv_obj_set_size(button, PULL_TAB_WIDTH, PULL_TAB_HEIGHT);
     lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP,

@@ -1,4 +1,6 @@
 #include "lvgl_master.h"
+#include "display_port.h"
+#include "project_config.h"
 #include "esp_log.h"
 
 #include "screens/dashboard_screen.h"
@@ -38,6 +40,99 @@ static lv_timer_t *s_login_notification_timer;
 
 #define LOGIN_NOTIFICATION_PENDING_MS   5000U
 #define LOGIN_NOTIFICATION_RESULT_MS     2400U
+#define DISPLAY_POWER_IDLE_CHECK_MS       500U
+
+static bool s_display_asleep;
+static lv_timer_t *s_display_power_timer;
+
+static void master_display_set_asleep(bool asleep)
+{
+    if (s_display_asleep == asleep) {
+        return;
+    }
+
+    const esp_err_t error = display_port_set_power_save(asleep);
+    if (error != ESP_OK) {
+        ESP_LOGW(TAG, "Could not %s display: %s",
+                 asleep ? "sleep" : "wake", esp_err_to_name(error));
+        return;
+    }
+
+    s_display_asleep = asleep;
+    if (!asleep && s_root != NULL) {
+        /* Repaint every layer from LVGL's retained widget tree after wake. */
+        lv_obj_invalidate(s_root);
+        lv_display_t *display = lv_display_get_default();
+        if (display != NULL) {
+            lv_obj_invalidate(lv_display_get_layer_top(display));
+        }
+    }
+
+    ESP_LOGI(TAG, "Display %s", asleep ? "asleep (inactivity timeout)" : "awake");
+}
+
+static void master_display_power_timer_cb(lv_timer_t *timer)
+{
+    lv_display_t *display = (lv_display_t *)lv_timer_get_user_data(timer);
+    if (display == NULL || s_display_asleep) {
+        return;
+    }
+
+    const uint32_t timeout_ms = (uint32_t)SIBOS_CFG_DISPLAY_INACTIVITY_TIMEOUT_MS;
+    if (timeout_ms > 0U && lv_display_get_inactive_time(display) >= timeout_ms) {
+        master_display_set_asleep(true);
+    }
+}
+
+static void master_display_wake_input_cb(lv_event_t *event)
+{
+    if (event == NULL || lv_event_get_code(event) != LV_EVENT_PRESSED ||
+        !s_display_asleep) {
+        return;
+    }
+
+    lv_indev_t *indev = (lv_indev_t *)lv_event_get_user_data(event);
+    if (indev != NULL) {
+        /* A wake touch only wakes the panel; it must not click through. */
+        lv_indev_wait_release(indev);
+    }
+    master_display_set_asleep(false);
+}
+
+static void master_display_power_save_init(lv_display_t *display)
+{
+    if (display == NULL ||
+        SIBOS_CFG_DISPLAY_INACTIVITY_TIMEOUT_MS <= 0 ||
+        s_display_power_timer != NULL) {
+        return;
+    }
+
+    /* A blank part of the screen must still be able to wake the display. */
+    lv_obj_set_clickable(s_root, true);
+
+    /* LVGL sends touch/key events to the input device before the target
+     * widget. Register there so even the first press is consumed on wake. */
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL;
+         indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER) {
+            (void)lv_indev_add_event_cb(
+                indev, master_display_wake_input_cb, LV_EVENT_PRESSED, indev);
+        }
+    }
+
+    lv_display_trigger_activity(display);
+    s_display_asleep = false;
+    s_display_power_timer = lv_timer_create(
+        master_display_power_timer_cb, DISPLAY_POWER_IDLE_CHECK_MS, display);
+    if (s_display_power_timer == NULL) {
+        ESP_LOGW(TAG, "Could not create display inactivity timer");
+        return;
+    }
+
+    ESP_LOGI(TAG, "Display inactivity sleep enabled: timeout=%lu ms, poll=%u ms",
+             (unsigned long)SIBOS_CFG_DISPLAY_INACTIVITY_TIMEOUT_MS,
+             (unsigned)DISPLAY_POWER_IDLE_CHECK_MS);
+}
 
 static void login_notification_timeout_cb(lv_timer_t *timer)
 {
@@ -185,6 +280,8 @@ void lvgl_master_create(void)
     ui_theme_refresh();
     ui_language_refresh();
     ui_language_start_refresh();
+
+    master_display_power_save_init(display);
 }
 
 void lvgl_master_show_page(lvgl_master_page_t page)

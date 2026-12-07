@@ -114,6 +114,17 @@ menu "Display port"
             Vertical resolution passed to display_port_init(). Graphics tests
             query the initialized LVGL display so they always use this value.
 
+    config DISPLAY_INACTIVITY_TIMEOUT_MS
+        int "Display sleep timeout after inactivity (ms)"
+        depends on DISPLAY_PORT_BACKEND_QEMU || DISPLAY_PORT_BACKEND_LGFX
+        range 0 3600000
+        default 60000
+        help
+            Put the display panel into its low-power/off state after this many
+            milliseconds without pointer/touch activity. The first touch wakes
+            the display and is consumed rather than activating a UI control.
+            Set to 0 to disable automatic display sleep.
+
     config DISPLAY_PORT_LEGACY_FPS_CAP
         bool "Cap legacy FPS to ~13 (mimic initial baseline)"
         depends on DISPLAY_PORT_BUFFERING_LEGACY

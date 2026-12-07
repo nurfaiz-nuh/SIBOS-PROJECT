@@ -199,7 +199,7 @@ static lv_obj_t *config_create_text_button(lv_obj_t *parent,
                                             lv_event_cb_t callback,
                                             void *user_data)
 {
-    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_t *button = ui_button_create_cancelable(parent);
     lv_obj_set_size(button, width, height);
     lv_obj_set_pos(button, x, y);
     config_style_button(button);
@@ -322,7 +322,7 @@ static lv_obj_t *config_create_menu_row(lv_obj_t *parent,
 {
     const int32_t y = CONFIG_MENU_ROW_Y +
                       row_index * (CONFIG_MENU_ROW_HEIGHT + CONFIG_MENU_ROW_GAP);
-    lv_obj_t *row = lv_button_create(parent);
+    lv_obj_t *row = ui_button_create_cancelable(parent);
     lv_obj_set_size(row, CONFIG_MENU_ROW_WIDTH, CONFIG_MENU_ROW_HEIGHT);
     lv_obj_set_pos(row, CONFIG_MENU_ROW_X, y);
     config_style_button(row);
@@ -485,7 +485,7 @@ static void config_create_temperature_option(lv_obj_t *parent,
                                               lv_obj_t **state_label_out,
                                               lv_obj_t **temperature_label_out)
 {
-    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_t *button = ui_button_create_cancelable(parent);
     lv_obj_set_size(button, 292, 44);
     lv_obj_set_pos(button, 14, y);
     config_style_button(button);

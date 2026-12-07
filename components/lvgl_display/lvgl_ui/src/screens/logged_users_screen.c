@@ -83,7 +83,7 @@ static lv_obj_t *create_dialog_button(lv_obj_t *parent,
                                       lv_event_cb_t callback,
                                       lv_obj_t **label_out)
 {
-    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_t *button = ui_button_create_cancelable(parent);
     if (button == NULL) return NULL;
 
     lv_obj_set_size(button, width, height);
@@ -547,7 +547,7 @@ static void add_user_row(const lvgl_master_user_entry_t *user)
                       user->ip_address != NULL ? user->ip_address : "",
                       sizeof(context->ip_address));
 
-        lv_obj_t *edit = lv_button_create(row);
+        lv_obj_t *edit = ui_button_create_cancelable(row);
         lv_obj_set_size(edit, 28, 28);
         lv_obj_align(edit, LV_ALIGN_RIGHT_MID, -2, 0);
         lv_obj_set_style_bg_color(edit, ui_theme_get_color(UI_THEME_COLOR_PANEL),

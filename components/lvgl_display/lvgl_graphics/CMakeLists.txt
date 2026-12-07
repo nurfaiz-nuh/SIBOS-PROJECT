@@ -21,7 +21,7 @@ idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "include"
     REQUIRES LVGL_copy common
-    PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb esp_driver_uart LovyanGFX
+    PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb esp_driver_uart esp_driver_gpio LovyanGFX
 )
 
 # During login profiling, wrap LVGL invalidation entry points so the display

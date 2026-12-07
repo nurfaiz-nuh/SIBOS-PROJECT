@@ -56,6 +56,35 @@ static lv_color_t device_status_to_color(ui_device_status_t status)
     }
 }
 
+/* Centralize LVGL press-lock policy for every button in lvgl_ui. A normal
+ * button must lose its pressed target on drag-out so LVGL emits PRESS_LOST
+ * and does not emit CLICKED when the finger is released elsewhere. */
+static lv_obj_t *ui_button_create_with_press_policy(lv_obj_t *parent,
+                                                     bool press_lock)
+{
+    if (parent == NULL) {
+        return NULL;
+    }
+
+    lv_obj_t *button = lv_button_create(parent);
+    if (button != NULL) {
+        lv_obj_set_press_lock(button, press_lock);
+    }
+    return button;
+}
+
+lv_obj_t *ui_button_create_cancelable(lv_obj_t *parent)
+{
+    return ui_button_create_with_press_policy(parent, false);
+}
+
+lv_obj_t *ui_pull_action_button_create(lv_obj_t *parent)
+{
+    /* The settings handle is the sole button that stays captured while a
+     * drag travels beyond its bounds to trigger the top-panel gesture. */
+    return ui_button_create_with_press_policy(parent, true);
+}
+
 lv_obj_t *ui_page_create(lv_obj_t *parent)
 {
     lv_obj_t *page = lv_obj_create(parent);

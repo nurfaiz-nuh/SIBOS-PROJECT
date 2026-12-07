@@ -17,6 +17,9 @@ extern "C" {
  */
 void lcd_init(void);
 
+/** Put the ILI9341 controller into/out of sleep without releasing touch input. */
+void lvgl_port_set_power_save(bool enabled);
+
 /**
  * @brief Register the display flush callback to the LVGL display instance.
  *

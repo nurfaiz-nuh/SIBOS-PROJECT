@@ -595,7 +595,7 @@ static lv_obj_t *rtc_editor_create_action_button(lv_obj_t *parent,
                                                   const char *text,
                                                   lv_event_cb_t callback)
 {
-    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_t *button = ui_button_create_cancelable(parent);
     lv_obj_set_size(button, width, 24);
     lv_obj_set_pos(button, x, y);
     rtc_editor_style_button(button);
@@ -897,7 +897,7 @@ static void rtc_editor_create_date_tabs(lv_obj_t *dialog)
     static const char *initial_labels[] = {"YEAR", "MONTH", "DAY"};
 
     for (int i = 0; i < 3; ++i) {
-        s_date_tabs[i] = lv_button_create(dialog);
+        s_date_tabs[i] = ui_button_create_cancelable(dialog);
         lv_obj_set_size(s_date_tabs[i], 92, 24);
         const int32_t tab_x = (i == RTC_DATE_VIEW_DAY) ? 8
                               : (i == RTC_DATE_VIEW_MONTH) ? 106 : 204;
@@ -921,7 +921,7 @@ static lv_obj_t *rtc_editor_create_year_nav_button(lv_obj_t *parent,
                                                        const char *text,
                                                        intptr_t direction)
 {
-    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_t *button = ui_button_create_cancelable(parent);
     lv_obj_set_size(button, 52, 23);
     lv_obj_set_pos(button, x, 5);
     rtc_editor_style_button(button);
@@ -955,7 +955,7 @@ static void rtc_editor_create_year_view(lv_obj_t *dialog)
     for (int i = 0; i < 12; ++i) {
         const int32_t column = i % 4;
         const int32_t row = i / 4;
-        lv_obj_t *button = lv_button_create(s_date_year_view);
+        lv_obj_t *button = ui_button_create_cancelable(s_date_year_view);
         lv_obj_set_size(button, 64, 30);
         lv_obj_set_pos(button, 7 + column * 68, 36 + row * 34);
         rtc_editor_style_button(button);
@@ -982,7 +982,7 @@ static void rtc_editor_create_month_view(lv_obj_t *dialog)
         const int32_t index = month - 1;
         const int32_t column = index % 3;
         const int32_t row = index / 3;
-        lv_obj_t *button = lv_button_create(s_date_month_view);
+        lv_obj_t *button = ui_button_create_cancelable(s_date_month_view);
         /* Three columns and four rows fit within the padded picker view. */
         lv_obj_set_size(button, 84, 29);
         lv_obj_set_pos(button, 6 + column * 90, 6 + row * 33);
@@ -1084,7 +1084,7 @@ static void rtc_editor_open_time_popup_event_cb(lv_event_t *event)
     lv_obj_add_event_cb(s_modal_overlay, rtc_editor_overlay_event_cb,
                         LV_EVENT_CLICKED, NULL);
 
-    s_time_format_button = lv_button_create(dialog);
+    s_time_format_button = ui_button_create_cancelable(dialog);
     lv_obj_set_size(s_time_format_button, 78, 22);
     lv_obj_set_pos(s_time_format_button, 10, 188);
     rtc_editor_style_button(s_time_format_button);
@@ -1121,7 +1121,7 @@ static void rtc_editor_open_time_popup_event_cb(lv_event_t *event)
     s_second_roller = rtc_editor_create_roller(dialog, 208, 24, 0, 59,
                                                  s_initial_time.tm_sec);
 
-    s_ampm_button = lv_button_create(dialog);
+    s_ampm_button = ui_button_create_cancelable(dialog);
     lv_obj_set_size(s_ampm_button, 72, 22);
     lv_obj_set_pos(s_ampm_button, 116, 144);
     rtc_editor_style_button(s_ampm_button);
@@ -1155,7 +1155,7 @@ static lv_obj_t *rtc_editor_create_overview_card(lv_obj_t *parent,
                                                   lv_obj_t **value_label,
                                                   lv_event_cb_t callback)
 {
-    lv_obj_t *card = lv_button_create(parent);
+    lv_obj_t *card = ui_button_create_cancelable(parent);
     lv_obj_set_size(card, 140, RTC_CARD_HEIGHT);
     lv_obj_set_pos(card, x, RTC_CARD_Y);
     rtc_editor_style_button(card);
@@ -1216,7 +1216,7 @@ lv_obj_t *rtc_editor_create(lv_obj_t *parent,
     lv_obj_set_style_pad_all(s_page, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(s_page, false);
 
-    lv_obj_t *back_button = lv_button_create(s_page);
+    lv_obj_t *back_button = ui_button_create_cancelable(s_page);
     lv_obj_set_size(back_button, 56, 24);
     lv_obj_set_pos(back_button, 8, 4);
     lv_obj_set_style_bg_color(back_button, ui_theme_get_color(UI_THEME_COLOR_CARD), LV_PART_MAIN);
@@ -1251,7 +1251,7 @@ lv_obj_t *rtc_editor_create(lv_obj_t *parent,
     lv_obj_set_style_text_font(s_overview_status_label, &lv_font_montserrat_8, LV_PART_MAIN);
     lv_obj_set_pos(s_overview_status_label, 12, 164);
 
-    s_network_time_button = lv_button_create(s_page);
+    s_network_time_button = ui_button_create_cancelable(s_page);
     lv_obj_set_size(s_network_time_button,
                     RTC_NETWORK_TIME_BUTTON_WIDTH,
                     RTC_NETWORK_TIME_BUTTON_HEIGHT);

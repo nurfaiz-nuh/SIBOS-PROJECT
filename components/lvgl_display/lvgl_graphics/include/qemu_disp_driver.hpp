@@ -1,6 +1,7 @@
 #ifndef QEMU_DISP_DRIVER_HPP
 #define QEMU_DISP_DRIVER_HPP
 
+#include "esp_err.h"
 #include "lvgl.h"
 
 #ifdef __cplusplus
@@ -26,6 +27,8 @@ void lcd_init(void);
  * @return LVGL display handle, or NULL on failure.
  */
 lv_display_t *qemu_disp_driver_init(uint16_t h_res, uint16_t v_res);
+
+esp_err_t qemu_disp_driver_set_power_save(bool enabled);
 
 #ifdef __cplusplus
 }

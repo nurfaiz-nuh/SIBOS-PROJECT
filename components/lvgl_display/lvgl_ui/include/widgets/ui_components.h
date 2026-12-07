@@ -63,6 +63,11 @@ typedef enum {
     UI_DEVICE_STATUS_MUTED      /* No device binding / status not applicable */
 } ui_device_status_t;
 
+/* Standard action buttons cancel when the pointer/finger slides outside.
+ * The pull-action button intentionally keeps its press for drawer gestures. */
+lv_obj_t *ui_button_create_cancelable(lv_obj_t *parent);
+lv_obj_t *ui_pull_action_button_create(lv_obj_t *parent);
+
 lv_obj_t *ui_page_create(lv_obj_t *parent);
 lv_obj_t *ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
                              ui_device_source_t source);
