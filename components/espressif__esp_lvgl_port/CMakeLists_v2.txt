@@ -34,10 +34,10 @@ endfunction()
 # and the LVGL_VERSION env var) before we decide on PORT_PATH. Capture the
 # interface target into lvgl_iface so we can link to it without caring whether
 # the install is local (idf::lvgl) or managed (idf::lvgl__lvgl).
-idf_component_include(lvgl_copy INTERFACE lvgl_iface)
+idf_component_include(LVGL_copy INTERFACE lvgl_iface)
 
 # LVGL version comes from the project-owned component manifest.
-idf_component_get_property(lvgl_ver lvgl_copy COMPONENT_VERSION)
+idf_component_get_property(lvgl_ver LVGL_copy COMPONENT_VERSION)
 if(NOT lvgl_ver)
     set(lvgl_ver $ENV{LVGL_VERSION})
 endif()

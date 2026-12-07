@@ -27,13 +27,13 @@ endif()
 idf_component_register(
         INCLUDE_DIRS "include"
         PRIV_INCLUDE_DIRS "priv_include"
-        REQUIRES "esp_lcd"
+        REQUIRES "esp_lcd" "LVGL_copy"
         PRIV_REQUIRES "${PRIV_REQ}")
 
 # Get LVGL version
 idf_build_get_property(build_components BUILD_COMPONENTS)
-if(lvgl_copy IN_LIST build_components)
-    set(lvgl_name lvgl_copy) # Project-owned component
+if(LVGL_copy IN_LIST build_components)
+    set(lvgl_name LVGL_copy) # Project-owned component
     idf_component_get_property(lvgl_ver ${lvgl_name} COMPONENT_VERSION)
 elseif(lvgl IN_LIST build_components)
     set(lvgl_name lvgl) # Local component
