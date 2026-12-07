@@ -61,6 +61,8 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 .file-toolbar-actions{display:flex;align-items:center;gap:14px}
 .file-toolbar-actions .text-button:disabled{opacity:.5;cursor:wait}
 .file-rows{display:flex;flex-direction:column}
+/* Explicitly honor hidden on the storage browser states despite their flex layouts. */
+.file-empty[hidden],.file-rows[hidden]{display:none!important}
 .file-row{display:grid;grid-template-columns:minmax(0,1fr) 150px 100px;align-items:center;gap:12px;min-height:42px;padding:9px 17px;color:var(--muted);border-bottom:1px solid color-mix(in srgb,var(--border) 72%,transparent);font-size:10px}
 .file-row:last-child{border-bottom:0}
 .file-row-name{overflow:hidden;color:var(--text);font-weight:650;text-overflow:ellipsis;white-space:nowrap}
@@ -160,7 +162,7 @@ body,.sidebar,.topbar,.panel,.info-card,.metric-card,.nav-link,.icon-button,.sta
 
 /* Storage source selector and safe NVS value preview. */
 .file-source-tabs{display:flex;gap:8px;padding:12px 17px 0}
-.storage-source{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:32px;padding:0 13px;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:8px;font-size:9px;font-weight:850;letter-spacing:.08em;cursor:pointer}
+.storage-source{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:32px;padding:0 13px;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:8px;font-size:9px;font-weight:850;letter-spacing:.08em;cursor:pointer}
 .storage-source small{color:var(--muted);font-size:7px;letter-spacing:.1em}
 .storage-source.active{color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--card));border-color:color-mix(in srgb,var(--accent) 42%,var(--border))}
 .file-row-key{width:100%;font:inherit;text-align:left;background:transparent;border-top:0;border-left:0;border-right:0;cursor:pointer}
@@ -734,6 +736,8 @@ html[data-theme="light"] .capacity-model-notice {
 .file-action svg{width:14px;height:14px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .file-action:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 8%,transparent);border-color:color-mix(in srgb,var(--accent) 16%,transparent)}
 .file-action:disabled{opacity:.45;cursor:not-allowed}
+.file-action-format{color:var(--red);border-color:color-mix(in srgb,var(--red) 25%,var(--border))}
+.file-action-format:hover:not(:disabled){background:color-mix(in srgb,var(--red) 8%,transparent);border-color:color-mix(in srgb,var(--red) 42%,var(--border))}
 .file-action-delete.has-selection{color:var(--red);background:color-mix(in srgb,var(--red) 7%,transparent);border-color:color-mix(in srgb,var(--red) 24%,transparent)}
 .file-action-delete.has-selection:hover:not(:disabled){background:color-mix(in srgb,var(--red) 13%,transparent);border-color:color-mix(in srgb,var(--red) 42%,transparent)}
 .file-action-delete:disabled{color:var(--muted);background:transparent;border-color:transparent}
@@ -773,7 +777,9 @@ html[data-theme="light"] .capacity-model-notice {
   .file-toolbar-actions .file-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:5px 2px;font-size:8px;line-height:1.15;white-space:normal}
   .file-toolbar-actions .file-action svg{width:13px;height:13px}
   .file-toolbar-actions .file-action>span{padding-left:0;text-align:center;overflow-wrap:anywhere}
-  .file-toolbar-actions .file-action-delete.has-selection{color:var(--red)}
+  .file-toolbar-actions .file-action-format{color:var(--red);border-color:color-mix(in srgb,var(--red) 25%,var(--border))}
+.file-action-format:hover:not(:disabled){background:color-mix(in srgb,var(--red) 8%,transparent);border-color:color-mix(in srgb,var(--red) 42%,var(--border))}
+.file-action-delete.has-selection{color:var(--red)}
 }
 /* Binary file previews are aligned hex tables; keep their rows horizontally scrollable. */
 .storage-dialog-content.storage-hex-preview{white-space:pre;overflow-wrap:normal;word-break:normal;font-size:10px;line-height:1.55}

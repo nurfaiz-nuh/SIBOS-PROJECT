@@ -1,5 +1,6 @@
 #include "web_server.h"
 #include "web_auth.h"
+#include "web_flash_files.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -982,7 +983,7 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         "\"storage\":{"
         "\"nvs\":{\"valid\":%s,\"partition_size_bytes\":%llu,\"used_entries\":%lu,\"free_entries\":%lu,\"available_entries\":%lu,\"total_entries\":%lu,\"namespace_count\":%lu},"
         "\"sd\":{\"enabled\":%s,\"mounted\":%s,\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu},"
-        "\"spiffs\":{\"partition_present\":%s,\"mounted\":%s,\"valid\":%s,"
+        "\"littlefs\":{\"partition_present\":%s,\"mounted\":%s,\"valid\":%s,"
         "\"partition_size_bytes\":%llu,\"total_bytes\":%llu,\"used_bytes\":%llu,\"free_bytes\":%llu}}}}",
         (unsigned long)snapshot.sequence,
         (long long)snapshot.sampled_at_us,
@@ -1056,13 +1057,13 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         snapshot.system.sd.valid ? "true" : "false",
         (unsigned long long)snapshot.system.sd.total_bytes,
         (unsigned long long)snapshot.system.sd.free_bytes,
-        snapshot.system.spiffs.partition_present ? "true" : "false",
-        snapshot.system.spiffs.mounted ? "true" : "false",
-        snapshot.system.spiffs.valid ? "true" : "false",
-        (unsigned long long)snapshot.system.spiffs.partition_size_bytes,
-        (unsigned long long)snapshot.system.spiffs.total_bytes,
-        (unsigned long long)snapshot.system.spiffs.used_bytes,
-        (unsigned long long)snapshot.system.spiffs.free_bytes);
+        snapshot.system.littlefs.partition_present ? "true" : "false",
+        snapshot.system.littlefs.mounted ? "true" : "false",
+        snapshot.system.littlefs.valid ? "true" : "false",
+        (unsigned long long)snapshot.system.littlefs.partition_size_bytes,
+        (unsigned long long)snapshot.system.littlefs.total_bytes,
+        (unsigned long long)snapshot.system.littlefs.used_bytes,
+        (unsigned long long)snapshot.system.littlefs.free_bytes);
 
     if (length < 0 || (size_t)length >= response_size) {
         ESP_LOGE(TAG, "Sensor telemetry JSON exceeded response buffer");
@@ -3368,8 +3369,8 @@ static esp_err_t http_server_start(void)
     config.server_port = SIBOS_CFG_WEB_SERVER_PORT;
     config.stack_size = SIBOS_CFG_WEB_SERVER_HTTPD_STACK_SIZE;
     config.task_priority = 2U;
-    /* One additional route exposes privileged SD folder/delete actions. */
-    config.max_uri_handlers = 33;
+    /* Includes SD, LittleFS, NVS, account, telemetry and terminal routes. */
+    config.max_uri_handlers = 40;
     config.lru_purge_enable = true;
     /* Keep HTTP request handling on Core 0 and below LVGL's swdraw priority. */
     config.core_id = 0;
@@ -3613,6 +3614,7 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_download_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_upload_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_manage_uri);
+    if (error == ESP_OK) error = web_flash_files_register(server);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &nvs_namespaces_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &nvs_keys_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &nvs_value_uri);

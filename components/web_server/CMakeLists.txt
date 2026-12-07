@@ -6,6 +6,7 @@ if(SIBOS_CFG_WEB_SERVER_ENABLE)
     set(web_server_source
         "src/web_server.c"
         "src/web_auth.c"
+        "src/web_flash_files.c"
     )
 
     set(web_server_embedded_assets

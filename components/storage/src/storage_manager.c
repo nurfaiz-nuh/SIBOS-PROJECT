@@ -14,10 +14,13 @@
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "nvs_flash.h"
+#include "esp_littlefs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
 static volatile bool s_nvs_unlocked;
+static SemaphoreHandle_t s_flash_io_mutex;
+static bool s_flash_mounted;
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 static SemaphoreHandle_t s_sd_io_mutex;
 #define STORAGE_SD_MOUNT_MIN_INTERNAL_DMA_FREE_BYTES       4096U
@@ -45,14 +48,108 @@ static const char *TAG = "storage_manager";
 esp_err_t storage_manager_init(void)
 {
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
-    if (s_sd_io_mutex != NULL) {
+    if (s_sd_io_mutex == NULL) {
+        s_sd_io_mutex = xSemaphoreCreateMutex();
+        if (s_sd_io_mutex == NULL) return ESP_ERR_NO_MEM;
+    }
+#endif
+    if (s_flash_io_mutex == NULL) {
+        s_flash_io_mutex = xSemaphoreCreateMutex();
+        if (s_flash_io_mutex == NULL) return ESP_ERR_NO_MEM;
+    }
+
+    if (s_flash_mounted || esp_littlefs_mounted(STORAGE_MANAGER_FLASH_PARTITION)) {
+        s_flash_mounted = true;
         return ESP_OK;
     }
-    s_sd_io_mutex = xSemaphoreCreateMutex();
-    return s_sd_io_mutex != NULL ? ESP_OK : ESP_ERR_NO_MEM;
-#else
-    return ESP_ERR_NOT_SUPPORTED;
-#endif
+
+    const esp_vfs_littlefs_conf_t flash_config = {
+        .base_path = STORAGE_MANAGER_FLASH_MOUNT_POINT,
+        .partition_label = STORAGE_MANAGER_FLASH_PARTITION,
+        .format_if_mount_failed = false,
+        .read_only = false,
+        .dont_mount = false,
+        .grow_on_mount = false,
+    };
+    const esp_err_t flash_error = esp_vfs_littlefs_register(&flash_config);
+    if (flash_error == ESP_OK) {
+        s_flash_mounted = true;
+        size_t total_bytes = 0U;
+        size_t used_bytes = 0U;
+        if (esp_littlefs_info(STORAGE_MANAGER_FLASH_PARTITION,
+                              &total_bytes, &used_bytes) == ESP_OK) {
+            ESP_LOGI("storage_manager",
+                     "Internal LittleFS mounted at %s: %u/%u bytes used",
+                     STORAGE_MANAGER_FLASH_MOUNT_POINT,
+                     (unsigned)used_bytes, (unsigned)total_bytes);
+        } else {
+            ESP_LOGI("storage_manager", "Internal LittleFS mounted at %s",
+                     STORAGE_MANAGER_FLASH_MOUNT_POINT);
+        }
+    } else {
+        s_flash_mounted = false;
+        ESP_LOGW("storage_manager",
+                 "Internal LittleFS mount failed (%s); partition was NOT formatted. "
+                 "Existing SPIFFS data, if any, remains untouched.",
+                 esp_err_to_name(flash_error));
+    }
+    return ESP_OK;
+}
+
+bool storage_manager_flash_is_mounted(void)
+{
+    s_flash_mounted = esp_littlefs_mounted(STORAGE_MANAGER_FLASH_PARTITION);
+    return s_flash_mounted;
+}
+
+esp_err_t storage_manager_flash_io_lock(TickType_t timeout_ticks)
+{
+    if (!storage_manager_flash_is_mounted() || s_flash_io_mutex == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return xSemaphoreTake(s_flash_io_mutex, timeout_ticks) == pdTRUE
+               ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
+void storage_manager_flash_io_unlock(void)
+{
+    if (s_flash_io_mutex != NULL) {
+        (void)xSemaphoreGive(s_flash_io_mutex);
+    }
+}
+
+esp_err_t storage_manager_flash_format(void)
+{
+    if (s_flash_io_mutex == NULL) return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(s_flash_io_mutex, pdMS_TO_TICKS(10000)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    if (storage_manager_flash_is_mounted()) {
+        (void)xSemaphoreGive(s_flash_io_mutex);
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    /* This is deliberately a separate, explicit operation. Mounting never formats. */
+    esp_err_t error = esp_littlefs_format(STORAGE_MANAGER_FLASH_PARTITION);
+    if (error == ESP_OK) {
+        const esp_vfs_littlefs_conf_t flash_config = {
+            .base_path = STORAGE_MANAGER_FLASH_MOUNT_POINT,
+            .partition_label = STORAGE_MANAGER_FLASH_PARTITION,
+            .format_if_mount_failed = false,
+            .read_only = false,
+            .dont_mount = false,
+            .grow_on_mount = false,
+        };
+        error = esp_vfs_littlefs_register(&flash_config);
+    }
+    s_flash_mounted = error == ESP_OK;
+    (void)xSemaphoreGive(s_flash_io_mutex);
+    if (error == ESP_OK) {
+        ESP_LOGW("storage_manager",
+                 "Internal flash partition '%s' was explicitly formatted as LittleFS",
+                 STORAGE_MANAGER_FLASH_PARTITION);
+    }
+    return error;
 }
 
 esp_err_t storage_manager_sd_io_lock(TickType_t timeout_ticks)
@@ -127,8 +224,10 @@ static int entry_compare(const void *left, const void *right)
     const storage_manager_entry_t *a = (const storage_manager_entry_t *)left;
     const storage_manager_entry_t *b = (const storage_manager_entry_t *)right;
     const bool a_group = a->type == STORAGE_ENTRY_SD_DIRECTORY ||
+                         a->type == STORAGE_ENTRY_FLASH_DIRECTORY ||
                          a->type == STORAGE_ENTRY_NVS_NAMESPACE;
     const bool b_group = b->type == STORAGE_ENTRY_SD_DIRECTORY ||
+                         b->type == STORAGE_ENTRY_FLASH_DIRECTORY ||
                          b->type == STORAGE_ENTRY_NVS_NAMESPACE;
     if (a_group != b_group) {
         return a_group ? -1 : 1;
@@ -618,6 +717,158 @@ esp_err_t storage_manager_sd_append_text(const char *relative_path,
     (void)written_bytes;
     return ESP_ERR_NOT_SUPPORTED;
 #endif
+}
+
+static bool flash_relative_path_is_safe(const char *path)
+{
+    if (path == NULL || path[0] == '/') return false;
+    const size_t length = strlen(path);
+    if (length >= STORAGE_MANAGER_FLASH_PATH_MAX) return false;
+    if (length == 0U) return true;
+
+    const char *component = path;
+    for (const unsigned char *cursor = (const unsigned char *)path; ; ++cursor) {
+        const unsigned char value = *cursor;
+        if (value == '\\' || value == ':' || value == '?' || value == '#' ||
+            value == '*' || value == '"' || value == '<' || value == '>' ||
+            value == '|' || (value != '\0' && value < 0x20U) || value == 0x7fU) {
+            return false;
+        }
+        if (value == '/' || value == '\0') {
+            const size_t component_length =
+                (size_t)((const char *)cursor - component);
+            if (component_length == 0U ||
+                (component_length == 1U && component[0] == '.') ||
+                (component_length == 2U && component[0] == '.' && component[1] == '.')) {
+                return false;
+            }
+            if (value == '\0') break;
+            component = (const char *)cursor + 1;
+        }
+    }
+    return true;
+}
+
+esp_err_t storage_manager_flash_list(const char *relative_path,
+                                     storage_manager_entry_t *entries,
+                                     size_t capacity,
+                                     size_t *count,
+                                     bool *truncated)
+{
+    if (count == NULL || (capacity > 0U && entries == NULL)) return ESP_ERR_INVALID_ARG;
+    *count = 0U;
+    if (truncated != NULL) *truncated = false;
+    if (!flash_relative_path_is_safe(relative_path)) return ESP_ERR_INVALID_ARG;
+    if (!storage_manager_flash_is_mounted()) return ESP_ERR_INVALID_STATE;
+
+    char directory_path[STORAGE_MANAGER_FLASH_PATH_MAX + 16U] = {0};
+    const int path_length = snprintf(directory_path, sizeof(directory_path),
+                                     "%s%s%s", STORAGE_MANAGER_FLASH_MOUNT_POINT,
+                                     relative_path[0] == '\0' ? "" : "/", relative_path);
+    if (path_length < 0 || (size_t)path_length >= sizeof(directory_path)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    esp_err_t error = storage_manager_flash_io_lock(pdMS_TO_TICKS(10000));
+    if (error != ESP_OK) return error;
+
+    DIR *directory = opendir(directory_path);
+    if (directory == NULL) {
+        storage_manager_flash_io_unlock();
+        return ESP_ERR_NOT_FOUND;
+    }
+    while (true) {
+        struct dirent *item = readdir(directory);
+        if (item == NULL) break;
+        if (strcmp(item->d_name, ".") == 0 || strcmp(item->d_name, "..") == 0) continue;
+        if (*count >= capacity) {
+            if (truncated != NULL) *truncated = true;
+            break;
+        }
+        char full_path[STORAGE_MANAGER_FLASH_PATH_MAX + STORAGE_MANAGER_ENTRY_NAME_MAX + 20U] = {0};
+        const int full_length = snprintf(full_path, sizeof(full_path), "%s/%s",
+                                         directory_path, item->d_name);
+        if (full_length < 0 || (size_t)full_length >= sizeof(full_path)) continue;
+        struct stat info = {0};
+        if (stat(full_path, &info) != 0) continue;
+
+        storage_manager_entry_t *entry = &entries[*count];
+        memset(entry, 0, sizeof(*entry));
+        (void)strlcpy(entry->name, item->d_name, sizeof(entry->name));
+        entry->type = S_ISDIR(info.st_mode) ? STORAGE_ENTRY_FLASH_DIRECTORY
+                                            : STORAGE_ENTRY_FLASH_FILE;
+        entry->size_bytes = S_ISDIR(info.st_mode) ? 0U : (uint64_t)info.st_size;
+        (*count)++;
+    }
+    closedir(directory);
+    storage_manager_flash_io_unlock();
+    if (*count > 1U) qsort(entries, *count, sizeof(entries[0]), entry_compare);
+    return ESP_OK;
+}
+
+esp_err_t storage_manager_flash_read_preview(const char *relative_path,
+                                              char *preview,
+                                              size_t preview_size,
+                                              uint64_t *file_size)
+{
+    if (preview == NULL || preview_size < 2U || file_size == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    preview[0] = '\0';
+    *file_size = 0U;
+    if (!flash_relative_path_is_safe(relative_path) || relative_path[0] == '\0') {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!storage_manager_flash_is_mounted()) return ESP_ERR_INVALID_STATE;
+
+    char full_path[STORAGE_MANAGER_FLASH_PATH_MAX + 16U] = {0};
+    const int path_length = snprintf(full_path, sizeof(full_path), "%s/%s",
+                                     STORAGE_MANAGER_FLASH_MOUNT_POINT, relative_path);
+    if (path_length < 0 || (size_t)path_length >= sizeof(full_path)) return ESP_ERR_INVALID_SIZE;
+
+    esp_err_t error = storage_manager_flash_io_lock(pdMS_TO_TICKS(10000));
+    if (error != ESP_OK) return error;
+    struct stat info = {0};
+    if (stat(full_path, &info) != 0 || !S_ISREG(info.st_mode)) {
+        storage_manager_flash_io_unlock();
+        return ESP_ERR_NOT_FOUND;
+    }
+    *file_size = (uint64_t)info.st_size;
+    if (*file_size > STORAGE_MANAGER_FLASH_PREVIEW_MAX_FILE_BYTES) {
+        storage_manager_flash_io_unlock();
+        return ESP_ERR_INVALID_SIZE;
+    }
+    FILE *file = fopen(full_path, "rb");
+    if (file == NULL) {
+        storage_manager_flash_io_unlock();
+        return ESP_FAIL;
+    }
+    const size_t bytes_read = fread(preview, 1U, preview_size - 1U, file);
+    const bool read_failed = ferror(file) != 0;
+    const int close_result = fclose(file);
+    storage_manager_flash_io_unlock();
+    if (read_failed || close_result != 0) {
+        preview[0] = '\0';
+        return ESP_FAIL;
+    }
+
+    /* Never pass binary bytes through the JSON text-preview endpoint. */
+    for (size_t index = 0U; index < bytes_read; ++index) {
+        const unsigned char value = (unsigned char)preview[index];
+        if (value == 0U ||
+            (value < 0x20U && value != '\n' && value != '\r' && value != '\t') ||
+            value == 0x7fU) {
+            (void)snprintf(preview, preview_size,
+                           "Binary file (%llu bytes); preview not shown.",
+                           (unsigned long long)*file_size);
+            return ESP_OK;
+        }
+    }
+
+    preview[bytes_read] = '\0';
+    if ((uint64_t)bytes_read < *file_size && bytes_read + 4U < preview_size) {
+        (void)strlcat(preview, "\n...", preview_size);
+    }
+    return ESP_OK;
 }
 
 esp_err_t storage_manager_nvs_unlock(bool pin_verified)

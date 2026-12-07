@@ -271,6 +271,12 @@ void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot)
             : (snapshot->system.sd.valid ? UI_DEVICE_STATUS_GREEN
                                          : UI_DEVICE_STATUS_BLUE));
     ui_page_set_device_status(
+        UI_DEVICE_SOURCE_LITTLEFS,
+        !snapshot->system.littlefs.partition_present || !snapshot->system.littlefs.mounted
+            ? UI_DEVICE_STATUS_RED
+            : (snapshot->system.littlefs.valid ? UI_DEVICE_STATUS_GREEN
+                                               : UI_DEVICE_STATUS_BLUE));
+    ui_page_set_device_status(
         UI_DEVICE_SOURCE_NVS_FLASH,
         snapshot->system.nvs.valid ? UI_DEVICE_STATUS_GREEN
                                    : UI_DEVICE_STATUS_RED);

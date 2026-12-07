@@ -124,7 +124,7 @@
                 <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><path d="M8 3v18m8-18v18M8 8h8m-8 8h8M4 12h4m8 0h4"/></svg></span><span class="component-name"><strong>DS18B20</strong><small>External 1-Wire temperature probe</small></span><span class="component-state state-na" data-device-status="ds18b20"><i></i> WAITING</span></div>
                 <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 8h8v8H8z"/></svg></span><span class="component-name"><strong>NVS Flash</strong><small>Configuration partition</small></span><span class="component-state state-na" data-device-status="nvs"><i></i> WAITING</span></div>
                 <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 7h2m2 0h2m-6 4h2m2 0h2m-6 4h6"/></svg></span><span class="component-name"><strong>SD Card</strong><small>SPI3 · FAT filesystem</small></span><span class="component-state state-na" data-device-status="sd"><i></i> WAITING</span></div>
-                <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h4"/></svg></span><span class="component-name"><strong>SPIFFS Flash</strong><small>Reserved 8 MiB partition</small></span><span class="component-state state-na" data-device-status="spiffs"><i></i> WAITING</span></div>
+                <div class="component-row"><span class="component-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h6M7 16h4"/></svg></span><span class="component-name"><strong>LittleFS Flash</strong><small>Reserved 8 MiB partition</small></span><span class="component-state state-na" data-device-status="littlefs"><i></i> WAITING</span></div>
               </div>
             </section>
           </div>
@@ -144,7 +144,7 @@
               <article class="metric-card"><span class="metric-label">PSRAM HEAP · FREE</span><strong><span data-telemetry-value="system.memory.psram.free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Largest block <b data-telemetry-value="system.memory.psram.largest_free_block_bytes" data-telemetry-format="bytes">--</b> · total <span data-telemetry-value="system.memory.psram.total_bytes" data-telemetry-format="bytes">--</span></span></article>
               <article class="metric-card"><span class="metric-label">NVS FLASH · ENTRIES USED</span><strong><span data-telemetry-value="system.storage.nvs.used_entries">--</span> <small>/ <span data-telemetry-value="system.storage.nvs.total_entries">--</span></small></strong><span class="metric-foot">Available <b data-telemetry-value="system.storage.nvs.available_entries">--</b> · partition <span data-telemetry-value="system.storage.nvs.partition_size_bytes" data-telemetry-format="bytes">--</span></span></article>
               <article class="metric-card"><span class="metric-label">SD CARD STORAGE</span><strong id="system-sd-state">Waiting</strong><span class="metric-foot" id="system-sd-capacity">Capacity unavailable until mounted</span></article>
-              <article class="metric-card"><span class="metric-label">SPIFFS STORAGE</span><strong id="system-spiffs-state">Reserved</strong><span class="metric-foot" id="system-spiffs-capacity">Partition capacity unavailable</span></article>
+              <article class="metric-card"><span class="metric-label">LITTLEFS STORAGE</span><strong id="system-littlefs-state">Reserved</strong><span class="metric-foot" id="system-littlefs-capacity">Partition capacity unavailable</span></article>
               <article class="metric-card"><span class="metric-label">SYSTEM UPTIME</span><strong><span data-telemetry-value="system.uptime_seconds" data-telemetry-format="uptime">--</span></strong><span class="metric-foot">Since last reset</span></article>
               <article class="metric-card"><span class="metric-label">CORE 0 TASK STACK · MIN FREE</span><strong><span data-telemetry-value="system.task_stacks.core0_stack.minimum_free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Peak used <b data-telemetry-value="system.task_stacks.core0_stack.peak_used_bytes" data-telemetry-format="bytes">--</b> / <span data-telemetry-value="system.task_stacks.core0_stack.total_bytes" data-telemetry-format="bytes">--</span> allocated</span></article>
               <article class="metric-card"><span class="metric-label">CORE 1 TASK STACK · MIN FREE</span><strong><span data-telemetry-value="system.task_stacks.core1_stack.minimum_free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Peak used <b data-telemetry-value="system.task_stacks.core1_stack.peak_used_bytes" data-telemetry-format="bytes">--</b> / <span data-telemetry-value="system.task_stacks.core1_stack.total_bytes" data-telemetry-format="bytes">--</span> allocated</span></article>
@@ -189,18 +189,20 @@
         </section>
 
         <section class="page" data-page="files" aria-labelledby="files-heading" hidden>
-          <div class="page-intro"><div><div class="eyebrow">STORAGE / BROWSER</div><h2 id="files-heading">File Lists</h2><p>Browse files and directories available on the board.</p></div><span class="source-status status-na" id="files-state"><i></i> CHECKING STORAGE</span></div>
-          <section class="panel storage-summary"><div class="storage-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><div><span class="eyebrow">DEVICE STORAGE</span><h3 id="storage-summary-title">Checking storage</h3><p id="storage-summary-description">Browse the SD card and inspect NVS Flash with privileged account access.</p></div><div class="storage-indicator" id="storage-indicator"><i></i> CHECKING</div></section>
+          <div class="page-intro"><div><div class="eyebrow">STORAGE / BROWSER</div><h2 id="files-heading">File Lists</h2><p>Browse the SD card, internal flash and protected NVS entries.</p></div><span class="source-status status-na" id="files-state"><i></i> CHECKING STORAGE</span></div>
+          <section class="panel storage-summary"><div class="storage-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><div><span class="eyebrow">DEVICE STORAGE</span><h3 id="storage-summary-title">Checking storage</h3><p id="storage-summary-description">Browse SD Card and Internal Flash; inspect protected NVS entries with privileged access.</p></div><div class="storage-indicator" id="storage-indicator"><i></i> CHECKING</div></section>
           <section class="panel file-browser">
             <div class="file-source-tabs" role="group" aria-label="Storage source">
               <button class="storage-source active" id="storage-source-sd" data-storage-source="sd" type="button" aria-pressed="true">SD CARD</button>
+              <button class="storage-source" id="storage-source-flash" data-storage-source="flash" type="button" aria-pressed="false">INTERNAL FLASH</button>
               <button class="storage-source" id="storage-source-nvs" data-storage-source="nvs" type="button" aria-pressed="false">NVS FLASH <small>PRIVILEGED</small></button>
             </div>
             <div class="file-toolbar">
               <div class="file-path"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span id="file-source-label">SD CARD</span><b id="file-path-label" data-no-translate="true">/</b></div>
               <div class="file-toolbar-meta"><span class="muted-label" id="file-count">0 ITEMS</span><button class="text-button file-action file-action-refresh" id="file-refresh" type="button" title="Refresh directory" aria-label="Refresh"><span>Refresh</span><span class="file-action-refresh-symbol" aria-hidden="true">↻</span></button></div>
               <div class="file-toolbar-actions">
-                <button class="text-button file-action" id="file-new-folder-trigger" type="button" title="Create a folder in the current SD-card directory" aria-label="New Folder" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>New Folder</span></button>
+                <button class="text-button file-action file-action-format" id="file-format-flash-trigger" type="button" title="Format the internal flash storage partition as LittleFS" aria-label="Format internal flash" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 4h10M6 7l1 13h10l1-13M9 10v7m6-7v7"/></svg><span>FORMAT FLASH</span></button>
+                <button class="text-button file-action" id="file-new-folder-trigger" type="button" title="Create a folder in the current storage directory" aria-label="New Folder" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>New Folder</span></button>
                 <button class="text-button file-action" id="file-upload-trigger" type="button" title="Upload a file into the currently open directory (8 MiB maximum)" aria-label="Upload" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span>Upload</span></button>
                 <button class="text-button file-action" id="file-download-selected-trigger" type="button" title="Download selected files" aria-label="Download selected files" hidden disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span id="file-download-selected-label">Download (0)</span></button>
                 <button class="text-button file-action file-action-delete" id="file-delete-selected-trigger" type="button" title="Delete selected files and empty folders" aria-label="Delete selected files and empty folders" hidden disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m3 4v5m6-5v5"/></svg><span id="file-delete-selected-label">DELETE (0)</span></button>
@@ -208,7 +210,7 @@
               </div>
             </div>
             <div class="file-table-head" id="file-table-head"><span class="file-select-gutter" aria-hidden="true"></span><span>NAME</span><span>TYPE</span><span>SIZE</span><span class="file-select-end-gutter" aria-hidden="true"></span></div>
-            <div class="file-empty" id="file-empty"><div class="empty-file-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><strong id="file-empty-title">Waiting for storage data</strong><p id="file-empty-description">Choose SD Card or NVS Flash to browse device storage.</p></div>
+            <div class="file-empty" id="file-empty"><div class="empty-file-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><strong id="file-empty-title">Waiting for storage data</strong><p id="file-empty-description">Choose SD Card, Internal Flash or NVS Flash to browse device storage.</p></div>
             <div class="file-rows" id="file-rows" hidden></div>
           </section>
           <div class="storage-dialog-backdrop" id="storage-file-dialog" hidden>
@@ -218,10 +220,10 @@
                 <button class="icon-button" id="storage-dialog-close" type="button" aria-label="Close file preview">×</button>
               </div>
               <pre class="storage-dialog-content" id="storage-dialog-content"></pre>
-              <div class="storage-dialog-footer"><span>SD CARD · READ ONLY</span><a class="action-button action-on" id="storage-dialog-download" href="#" download hidden>DOWNLOAD</a><button class="action-button action-off" id="storage-dialog-done" type="button">CLOSE</button></div>
+              <div class="storage-dialog-footer"><span>STORAGE · READ ONLY</span><a class="action-button action-on" id="storage-dialog-download" href="#" download hidden>DOWNLOAD</a><button class="action-button action-off" id="storage-dialog-done" type="button">CLOSE</button></div>
             </section>
           </div>
-          <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>SD CARD · NVS FLASH · ADMIN STORAGE TOOLS</span></footer>
+          <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>SD CARD · INTERNAL FLASH · NVS FLASH · ADMIN STORAGE TOOLS</span></footer>
         </section>
 
         <section class="page" data-page="users" aria-labelledby="users-heading" hidden>

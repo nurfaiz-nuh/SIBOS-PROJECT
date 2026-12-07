@@ -98,21 +98,27 @@ void ui_page_add_header(lv_obj_t *page, const char *title, const char *subtitle,
         s_device_status_color_valid[source] = true;
     }
 
-    /* File Manager reports SD-card readiness and the protected NVS state
-     * through separate status indicators. */
+    /* File Manager reports SD, internal LittleFS, and protected NVS with separate dots. */
     if (source == UI_DEVICE_SOURCE_SD_CARD) {
-        lv_obj_t *nvs_dot = lv_obj_create(header);
-        lv_obj_set_size(nvs_dot, 8, 8);
-        lv_obj_set_style_bg_color(nvs_dot, lv_color_hex(UI_STATUS_RED), LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(nvs_dot, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_border_width(nvs_dot, 0, LV_PART_MAIN);
-        lv_obj_set_style_radius(nvs_dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(nvs_dot, 0, LV_PART_MAIN);
-        lv_obj_set_scrollable(nvs_dot, false);
-        lv_obj_align(nvs_dot, LV_ALIGN_TOP_RIGHT, -15, 4);
-        s_device_status_dots[UI_DEVICE_SOURCE_NVS_FLASH] = nvs_dot;
-        s_device_status_colors[UI_DEVICE_SOURCE_NVS_FLASH] = UI_STATUS_RED;
-        s_device_status_color_valid[UI_DEVICE_SOURCE_NVS_FLASH] = true;
+        const ui_device_source_t extra_sources[] = {
+            UI_DEVICE_SOURCE_LITTLEFS, UI_DEVICE_SOURCE_NVS_FLASH
+        };
+        const int16_t offsets[] = {-15, -29};
+        for (size_t index = 0U; index < sizeof(extra_sources) / sizeof(extra_sources[0]); ++index) {
+            const ui_device_source_t extra_source = extra_sources[index];
+            lv_obj_t *extra_dot = lv_obj_create(header);
+            lv_obj_set_size(extra_dot, 8, 8);
+            lv_obj_set_style_bg_color(extra_dot, lv_color_hex(UI_STATUS_RED), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(extra_dot, LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_border_width(extra_dot, 0, LV_PART_MAIN);
+            lv_obj_set_style_radius(extra_dot, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+            lv_obj_set_style_pad_all(extra_dot, 0, LV_PART_MAIN);
+            lv_obj_set_scrollable(extra_dot, false);
+            lv_obj_align(extra_dot, LV_ALIGN_TOP_RIGHT, offsets[index], 4);
+            s_device_status_dots[extra_source] = extra_dot;
+            s_device_status_colors[extra_source] = UI_STATUS_RED;
+            s_device_status_color_valid[extra_source] = true;
+        }
     }
 }
 

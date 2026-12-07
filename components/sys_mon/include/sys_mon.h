@@ -43,7 +43,7 @@ typedef struct {
     uint64_t total_bytes;
     uint64_t used_bytes;
     uint64_t free_bytes;
-} sys_mon_spiffs_stats_t;
+} sys_mon_littlefs_stats_t;
 
 /* Keep these values aligned with the task-creation arguments in main.cpp/core0_task.c. */
 #define SYS_MON_CORE0_TASK_STACK_SIZE_BYTES 8192U
@@ -72,8 +72,9 @@ typedef struct {
  *
  * SRAM values describe allocatable internal 8-bit heap, not total physical
  * SRAM. PSRAM values describe the allocatable SPIRAM heap. NVS usage is
- * measured in NVS entries, not bytes. SD capacity is valid only while the
- * filesystem is already mounted; collection never mounts or formats media.
+ * measured in NVS entries, not bytes. SD and LittleFS capacities are valid
+ * only while their filesystems are already mounted; collection never mounts
+ * or formats media.
  */
 typedef struct {
     uint32_t uptime_seconds;
@@ -81,15 +82,15 @@ typedef struct {
     sys_mon_heap_stats_t psram;
     sys_mon_nvs_stats_t nvs;
     sys_mon_sd_stats_t sd;
-    sys_mon_spiffs_stats_t spiffs;
+    sys_mon_littlefs_stats_t littlefs;
     sys_mon_task_stack_snapshot_t task_stacks;
 } sys_mon_snapshot_t;
 
 /**
- * @brief Collect memory, NVS, uptime, and optional SD filesystem statistics.
+ * @brief Collect memory, NVS, uptime, SD and internal LittleFS statistics.
  *
  * A failure in one subsystem only marks that subsystem invalid; other
- * statistics are still collected. This function never attempts an SD mount.
+ * statistics are still collected. This function never attempts a filesystem mount.
  */
 esp_err_t sys_mon_collect(sys_mon_snapshot_t *out,
                           bool sd_enabled,

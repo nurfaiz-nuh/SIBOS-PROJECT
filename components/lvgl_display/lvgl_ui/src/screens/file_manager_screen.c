@@ -19,11 +19,13 @@
 
 typedef enum {
     FILE_MANAGER_SOURCE_SD = 0,
+    FILE_MANAGER_SOURCE_FLASH,
     FILE_MANAGER_SOURCE_NVS
 } file_manager_source_t;
 
 static lv_obj_t *s_page;
 static lv_obj_t *s_sd_tab;
+static lv_obj_t *s_flash_tab;
 static lv_obj_t *s_nvs_tab;
 static lv_obj_t *s_breadcrumb_label;
 static lv_obj_t *s_status_label;
@@ -38,7 +40,7 @@ static lv_obj_t *s_preview_overlay;
 static lv_timer_t *s_unlock_timer;
 
 static file_manager_source_t s_source = FILE_MANAGER_SOURCE_SD;
-static char s_sd_path[STORAGE_MANAGER_SD_PATH_MAX];
+static char s_sd_path[STORAGE_MANAGER_FLASH_PATH_MAX];
 static char s_nvs_namespace[NVS_NS_NAME_MAX_SIZE];
 static storage_manager_entry_t s_entries[STORAGE_MANAGER_ENTRY_LIMIT];
 static size_t s_entry_count;
@@ -53,7 +55,7 @@ static unsigned s_unlock_failed_attempts;
 static bool s_unlock_local_lockout;
 static uint32_t s_unlock_lockout_started;
 
-static void file_manager_load_sd_directory(void);
+static void file_manager_load_directory(void);
 static void file_manager_load_nvs_namespaces(void);
 static void file_manager_load_nvs_keys(void);
 static void file_manager_entry_event_cb(lv_event_t *event);
@@ -96,14 +98,15 @@ static void file_manager_update_breadcrumb(void)
         return;
     }
 
-    char breadcrumb[STORAGE_MANAGER_SD_PATH_MAX + NVS_NS_NAME_MAX_SIZE + 24U];
-    if (s_source == FILE_MANAGER_SOURCE_SD) {
+    char breadcrumb[STORAGE_MANAGER_FLASH_PATH_MAX + NVS_NS_NAME_MAX_SIZE + 24U];
+    if (s_source == FILE_MANAGER_SOURCE_SD || s_source == FILE_MANAGER_SOURCE_FLASH) {
+        const char *symbol = s_source == FILE_MANAGER_SOURCE_FLASH
+                                 ? LV_SYMBOL_DRIVE "  INTERNAL FLASH"
+                                 : LV_SYMBOL_SD_CARD "  SD CARD";
         if (s_sd_path[0] == '\0') {
-            (void)snprintf(breadcrumb, sizeof(breadcrumb),
-                           LV_SYMBOL_SD_CARD "  /");
+            (void)snprintf(breadcrumb, sizeof(breadcrumb), "%s /", symbol);
         } else {
-            (void)snprintf(breadcrumb, sizeof(breadcrumb),
-                           LV_SYMBOL_SD_CARD "  /%s", s_sd_path);
+            (void)snprintf(breadcrumb, sizeof(breadcrumb), "%s /%s", symbol, s_sd_path);
         }
         lv_label_set_text(s_breadcrumb_label, breadcrumb);
         if (s_up_button != NULL) {
@@ -196,6 +199,7 @@ static void file_manager_render_entries(void)
 
         const bool is_directory =
             entry->type == STORAGE_ENTRY_SD_DIRECTORY ||
+            entry->type == STORAGE_ENTRY_FLASH_DIRECTORY ||
             entry->type == STORAGE_ENTRY_NVS_NAMESPACE;
         const char *symbol = is_directory
                                  ? LV_SYMBOL_DIRECTORY
@@ -222,7 +226,8 @@ static void file_manager_render_entries(void)
         if (entry->type == STORAGE_ENTRY_NVS_KEY) {
             (void)snprintf(detail, sizeof(detail), "%s",
                            storage_manager_nvs_type_name(entry->nvs_type));
-        } else if (entry->type == STORAGE_ENTRY_SD_FILE) {
+        } else if (entry->type == STORAGE_ENTRY_SD_FILE ||
+                   entry->type == STORAGE_ENTRY_FLASH_FILE) {
             if (entry->size_bytes < 1024ULL) {
                 (void)snprintf(detail, sizeof(detail), "%llu B",
                                (unsigned long long)entry->size_bytes);
@@ -369,8 +374,12 @@ static void file_manager_entry_event_cb(lv_event_t *event)
     }
 
     const storage_manager_entry_t *entry = &s_entries[index];
-    if (s_source == FILE_MANAGER_SOURCE_SD) {
-        if (entry->type == STORAGE_ENTRY_SD_DIRECTORY) {
+    if (s_source == FILE_MANAGER_SOURCE_SD || s_source == FILE_MANAGER_SOURCE_FLASH) {
+        const bool flash_source = s_source == FILE_MANAGER_SOURCE_FLASH;
+        const bool directory_entry = flash_source
+            ? entry->type == STORAGE_ENTRY_FLASH_DIRECTORY
+            : entry->type == STORAGE_ENTRY_SD_DIRECTORY;
+        if (directory_entry) {
             char next_path[sizeof(s_sd_path)];
             const int path_length = snprintf(
                 next_path, sizeof(next_path), "%s%s%s",
@@ -381,13 +390,13 @@ static void file_manager_entry_event_cb(lv_event_t *event)
                 return;
             }
             (void)strlcpy(s_sd_path, next_path, sizeof(s_sd_path));
-            file_manager_load_sd_directory();
+            file_manager_load_directory();
             return;
         }
 
         char preview[FILE_MANAGER_PREVIEW_SIZE] = {0};
         uint64_t file_size = 0U;
-        char relative_path[STORAGE_MANAGER_SD_PATH_MAX] = {0};
+        char relative_path[STORAGE_MANAGER_FLASH_PATH_MAX] = {0};
         const int path_length = snprintf(
             relative_path, sizeof(relative_path), "%s%s%s",
             s_sd_path, s_sd_path[0] == '\0' ? "" : "/",
@@ -397,8 +406,11 @@ static void file_manager_entry_event_cb(lv_event_t *event)
             return;
         }
 
-        const esp_err_t error = storage_manager_sd_read_preview(
-            relative_path, preview, sizeof(preview), &file_size);
+        const esp_err_t error = flash_source
+            ? storage_manager_flash_read_preview(relative_path, preview,
+                                                 sizeof(preview), &file_size)
+            : storage_manager_sd_read_preview(relative_path, preview,
+                                              sizeof(preview), &file_size);
         if (error == ESP_ERR_INVALID_SIZE) {
             char message[112];
             (void)snprintf(
@@ -454,24 +466,37 @@ static void file_manager_entry_event_cb(lv_event_t *event)
     }
 }
 
-static void file_manager_load_sd_directory(void)
+static void file_manager_load_directory(void)
 {
-    s_source = FILE_MANAGER_SOURCE_SD;
+    const bool flash_source = s_source == FILE_MANAGER_SOURCE_FLASH;
     file_manager_update_breadcrumb();
     file_manager_clear_entries();
 
     bool truncated = false;
-    esp_err_t error = storage_manager_sd_list(
-        s_sd_path, s_entries, STORAGE_MANAGER_ENTRY_LIMIT,
-        &s_entry_count, &truncated);
+    esp_err_t error = flash_source
+        ? storage_manager_flash_list(s_sd_path, s_entries,
+                                     STORAGE_MANAGER_ENTRY_LIMIT,
+                                     &s_entry_count, &truncated)
+        : storage_manager_sd_list(s_sd_path, s_entries,
+                                  STORAGE_MANAGER_ENTRY_LIMIT,
+                                  &s_entry_count, &truncated);
     ui_page_set_device_status(
         UI_DEVICE_SOURCE_SD_CARD,
         storage_manager_sd_is_mounted()
             ? UI_DEVICE_STATUS_GREEN : UI_DEVICE_STATUS_RED);
+    ui_page_set_device_status(
+        UI_DEVICE_SOURCE_LITTLEFS,
+        !storage_manager_flash_is_mounted() ? UI_DEVICE_STATUS_RED
+                                            : UI_DEVICE_STATUS_GREEN);
     ui_page_set_device_status(UI_DEVICE_SOURCE_NVS_FLASH,
                               UI_DEVICE_STATUS_GREEN);
     if (error != ESP_OK) {
-        if (error == ESP_ERR_NOT_SUPPORTED) {
+        if (flash_source) {
+            file_manager_set_status(error == ESP_ERR_INVALID_STATE
+                                        ? "LITTLEFS NOT MOUNTED"
+                                        : "FLASH UNAVAILABLE",
+                                    UI_COLOR_ORANGE);
+        } else if (error == ESP_ERR_NOT_SUPPORTED) {
             file_manager_set_status("SD DISABLED", UI_COLOR_RED);
         } else if (error == ESP_ERR_NOT_FOUND) {
             file_manager_set_status("DIRECTORY NOT FOUND", UI_COLOR_RED);
@@ -555,14 +580,14 @@ static void file_manager_load_nvs_keys(void)
 static void file_manager_switch_source(file_manager_source_t source)
 {
     file_manager_close_preview();
-    if (source == FILE_MANAGER_SOURCE_SD) {
+    if (source == FILE_MANAGER_SOURCE_SD || source == FILE_MANAGER_SOURCE_FLASH) {
         storage_manager_nvs_lock();
         s_nvs_access_unlocked = false;
         s_nvs_namespace[0] = '\0';
         s_sd_path[0] = '\0';
-        s_source = FILE_MANAGER_SOURCE_SD;
+        s_source = source;
         file_manager_update_tabs();
-        file_manager_load_sd_directory();
+        file_manager_load_directory();
         return;
     }
 
@@ -582,6 +607,13 @@ static void file_manager_sd_tab_event_cb(lv_event_t *event)
     }
 }
 
+static void file_manager_flash_tab_event_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
+        file_manager_switch_source(FILE_MANAGER_SOURCE_FLASH);
+    }
+}
+
 static void file_manager_nvs_tab_event_cb(lv_event_t *event)
 {
     if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
@@ -592,20 +624,22 @@ static void file_manager_nvs_tab_event_cb(lv_event_t *event)
 static void file_manager_update_tabs(void)
 {
     const bool sd_selected = s_source == FILE_MANAGER_SOURCE_SD;
+    const bool flash_selected = s_source == FILE_MANAGER_SOURCE_FLASH;
+    const lv_color_t active_color = ui_theme_get_color(UI_THEME_COLOR_ACCENT);
+    const lv_color_t inactive_color = ui_theme_get_color(UI_THEME_COLOR_CARD);
     lv_obj_set_style_bg_color(s_sd_tab,
-                              sd_selected ? ui_theme_get_color(UI_THEME_COLOR_ACCENT)
-                                           : ui_theme_get_color(UI_THEME_COLOR_CARD),
-                              LV_PART_MAIN);
+                              sd_selected ? active_color : inactive_color, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_flash_tab,
+                              flash_selected ? active_color : inactive_color, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_nvs_tab,
-                              !sd_selected ? ui_theme_get_color(UI_THEME_COLOR_ACCENT)
-                                            : ui_theme_get_color(UI_THEME_COLOR_CARD),
-                              LV_PART_MAIN);
+                              s_source == FILE_MANAGER_SOURCE_NVS
+                                  ? active_color : inactive_color, LV_PART_MAIN);
 }
 
 static void file_manager_up_event_cb(lv_event_t *event)
 {
     (void)event;
-    if (s_source == FILE_MANAGER_SOURCE_SD) {
+    if (s_source == FILE_MANAGER_SOURCE_SD || s_source == FILE_MANAGER_SOURCE_FLASH) {
         if (s_sd_path[0] == '\0') {
             return;
         }
@@ -615,7 +649,7 @@ static void file_manager_up_event_cb(lv_event_t *event)
         } else {
             s_sd_path[0] = '\0';
         }
-        file_manager_load_sd_directory();
+        file_manager_load_directory();
         return;
     }
 
@@ -788,7 +822,7 @@ static void file_manager_unlock_cancel_event_cb(lv_event_t *event)
         s_nvs_access_unlocked = false;
         s_source = FILE_MANAGER_SOURCE_SD;
         file_manager_update_tabs();
-        file_manager_load_sd_directory();
+        file_manager_load_directory();
     }
 }
 
@@ -960,11 +994,13 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
     }
 
     ui_page_add_header(s_page, "File Manager",
-                       "Browse SD Card and protected NVS Flash",
+                       "Browse SD Card, Internal Flash and protected NVS Flash",
                        UI_DEVICE_SOURCE_SD_CARD);
     /* NVS is always available; the Owner lock protects its contents. */
     ui_page_set_device_status(UI_DEVICE_SOURCE_NVS_FLASH,
                               UI_DEVICE_STATUS_GREEN);
+    ui_page_set_device_status(UI_DEVICE_SOURCE_LITTLEFS,
+        storage_manager_flash_is_mounted() ? UI_DEVICE_STATUS_GREEN : UI_DEVICE_STATUS_RED);
     ui_page_set_device_status(
         UI_DEVICE_SOURCE_SD_CARD,
         storage_manager_sd_is_mounted()
@@ -982,14 +1018,19 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
     lv_obj_set_scrollable(source_bar, false);
 
     s_sd_tab = file_manager_create_button(
-        source_bar, LV_SYMBOL_SD_CARD " SD CARD",
+        source_bar, LV_SYMBOL_SD_CARD " SD",
         file_manager_sd_tab_event_cb, NULL);
-    lv_obj_set_size(s_sd_tab, lv_pct(49), 25);
+    lv_obj_set_size(s_sd_tab, lv_pct(31), 25);
+
+    s_flash_tab = file_manager_create_button(
+        source_bar, LV_SYMBOL_DRIVE " FLASH",
+        file_manager_flash_tab_event_cb, NULL);
+    lv_obj_set_size(s_flash_tab, lv_pct(31), 25);
 
     s_nvs_tab = file_manager_create_button(
-        source_bar, LV_SYMBOL_FLASH " NVS FLASH",
+        source_bar, LV_SYMBOL_FLASH " NVS",
         file_manager_nvs_tab_event_cb, NULL);
-    lv_obj_set_size(s_nvs_tab, lv_pct(49), 25);
+    lv_obj_set_size(s_nvs_tab, lv_pct(31), 25);
 
     lv_obj_t *location_bar = lv_obj_create(s_page);
     lv_obj_set_size(location_bar, lv_pct(100), 22);
@@ -1065,10 +1106,13 @@ void file_manager_screen_refresh(void)
         } else {
             file_manager_load_nvs_keys();
         }
+    } else if (s_source == FILE_MANAGER_SOURCE_FLASH) {
+        file_manager_update_tabs();
+        file_manager_load_directory();
     } else {
         s_source = FILE_MANAGER_SOURCE_SD;
         file_manager_update_tabs();
-        file_manager_load_sd_directory();
+        file_manager_load_directory();
     }
 }
 

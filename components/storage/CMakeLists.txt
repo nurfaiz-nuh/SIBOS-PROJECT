@@ -17,6 +17,7 @@ idf_component_register(
         common
         nvs_flash
         sdmmc
+        littlefs
     PRIV_REQUIRES
         fatfs
         esp_timer

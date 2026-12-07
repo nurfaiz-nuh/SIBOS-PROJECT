@@ -132,7 +132,9 @@
     "NVS FLASH · ENTRIES USED":"NVS FLASH · ENTRI TERPAKAI","Available":"Tersedia",
     "· partition":"· partisi","SD CARD STORAGE":"PENYIMPANAN KARTU SD",
     "Waiting":"Menunggu","Capacity unavailable until mounted":"Kapasitas tidak tersedia sebelum dipasang",
-    "SPIFFS STORAGE":"PENYIMPANAN SPIFFS","Reserved":"Dicadangkan",
+    "LITTLEFS STORAGE":"PENYIMPANAN LITTLEFS","INTERNAL FLASH":"FLASH INTERNAL",
+    "Internal flash":"Flash internal","Internal flash is mounted":"Flash internal terpasang",
+    "LittleFS Flash":"Flash LittleFS","Reserved":"Dicadangkan",
     "Partition capacity unavailable":"Kapasitas partisi tidak tersedia",
     "SYSTEM UPTIME":"WAKTU AKTIF SISTEM","Since last reset":"Sejak reset terakhir",
     "Memory values describe allocatable heaps, not total physical memory. NVS usage is tracked in entries; reserved partition size is shown separately.":"Nilai memori menunjukkan heap yang dapat dialokasikan, bukan total memori fisik. Penggunaan NVS dihitung berdasarkan entri; ukuran partisi cadangan ditampilkan terpisah.",
@@ -208,7 +210,12 @@
     "CHECKING STORAGE":"MEMERIKSA PENYIMPANAN","DEVICE STORAGE":"PENYIMPANAN PERANGKAT",
     "Checking storage":"Memeriksa penyimpanan",
     "Browse the SD card and inspect NVS Flash with privileged account access.":"Jelajahi kartu SD dan periksa NVS Flash dengan akun berhak istimewa.",
-    "SD CARD":"KARTU SD","SD Card":"Kartu SD","NVS FLASH":"NVS FLASH","ADMIN":"ADMIN",
+    "SD CARD":"KARTU SD","SD Card":"Kartu SD","NVS FLASH":"NVS FLASH",
+    "Browse the SD card, internal flash and protected NVS entries.":"Jelajahi kartu SD, flash internal, dan entri NVS yang terlindungi.",
+    "Browse SD Card and Internal Flash; inspect protected NVS entries with privileged access.":"Jelajahi Kartu SD dan Flash Internal; periksa entri NVS terlindungi dengan akses administrator.",
+    "Choose SD Card, Internal Flash or NVS Flash to browse device storage.":"Pilih Kartu SD, Flash Internal, atau NVS Flash untuk menjelajahi penyimpanan perangkat.",
+    "SD CARD · INTERNAL FLASH · NVS FLASH · ADMIN STORAGE TOOLS":"KARTU SD · FLASH INTERNAL · NVS FLASH · ALAT PENYIMPANAN ADMIN",
+    "ADMIN":"ADMIN",
     "Go to parent directory":"Buka direktori induk","Refresh ↻":"Segarkan ↻","NAME":"NAMA","TYPE":"JENIS","SIZE":"UKURAN",
     "UPLOAD":"UNGGAH","Uploading…":"Mengunggah…",
     "New Folder":"Folder Baru","Upload":"Unggah","Download":"Unduh",
@@ -864,7 +871,7 @@
     const storage = system && system.storage ? system.storage : {};
     const nvs = storage.nvs || {};
     const sd = storage.sd || {};
-    const spiffs = storage.spiffs || {};
+    const littlefs = storage.littlefs || {};
 
     const unavailablePaths = [];
     if (!memory.internal_sram || memory.internal_sram.valid !== true) {
@@ -924,20 +931,20 @@
       sdCapacity.textContent = "Filesystem capacity is temporarily unavailable";
     }
 
-    const spiffsState = $("#system-spiffs-state");
-    const spiffsCapacity = $("#system-spiffs-capacity");
-    if (spiffsState && spiffsCapacity) {
-      if (!system || !spiffs.partition_present) {
-        spiffsState.textContent = "Unavailable";
-        spiffsCapacity.textContent = "Partition not found";
-      } else if (spiffs.mounted === true && spiffs.valid === true) {
-        spiffsState.textContent = "Mounted";
-        spiffsCapacity.textContent = formatFileSize(spiffs.used_bytes) + " used / " +
-          formatFileSize(spiffs.total_bytes) + " total · " +
-          formatFileSize(spiffs.free_bytes) + " free";
+    const littlefsState = $("#system-littlefs-state");
+    const littlefsCapacity = $("#system-littlefs-capacity");
+    if (littlefsState && littlefsCapacity) {
+      if (!system || !littlefs.partition_present) {
+        littlefsState.textContent = "Unavailable";
+        littlefsCapacity.textContent = "Partition not found";
+      } else if (littlefs.mounted === true && littlefs.valid === true) {
+        littlefsState.textContent = "Mounted";
+        littlefsCapacity.textContent = formatFileSize(littlefs.used_bytes) + " used / " +
+          formatFileSize(littlefs.total_bytes) + " total · " +
+          formatFileSize(littlefs.free_bytes) + " free";
       } else {
-        spiffsState.textContent = "Not mounted";
-        spiffsCapacity.textContent = formatFileSize(spiffs.partition_size_bytes) +
+        littlefsState.textContent = "Not mounted";
+        littlefsCapacity.textContent = formatFileSize(littlefs.partition_size_bytes) +
           " reserved partition · filesystem not mounted";
       }
     }
@@ -948,7 +955,7 @@
       ? data.system.storage : {};
     const nvs = systemStorage.nvs || {};
     const sd = systemStorage.sd || {};
-    const spiffs = systemStorage.spiffs || {};
+    const littlefs = systemStorage.littlefs || {};
     const devices = {
       rtc: data.rtc,
       ina226: data.ina226,
@@ -964,11 +971,11 @@
             : "not_mounted"),
         valid: sd.mounted === true && sd.valid === true
       },
-      spiffs: {
-        status: spiffs.mounted === true
-          ? (spiffs.valid === true ? "ready" : "unavailable")
-          : (spiffs.partition_present === true ? "not_mounted" : "unavailable"),
-        valid: spiffs.mounted === true && spiffs.valid === true
+      littlefs: {
+        status: littlefs.mounted === true
+          ? (littlefs.valid === true ? "ready" : "unavailable")
+          : (littlefs.partition_present === true ? "not_mounted" : "unavailable"),
+        valid: littlefs.mounted === true && littlefs.valid === true
       }
     };
     $$("[data-device-status]").forEach((element) => {
@@ -1177,44 +1184,60 @@
     return (value / (1024 * 1024 * 1024)).toFixed(1) + " GB";
   }
 
-  function selectedSdFilePaths() {
-    if (state.filesSource !== "sd" || !state.files || !Array.isArray(state.files.items)) return [];
-    const selected = state.filesSelectedPaths;
+  function fileApiBase() {
+    return state.filesSource === "flash" ? "/api/flash-files" : "/api/files";
+  }
+
+  function isFilesystemSource() {
+    return state.filesSource === "sd" || state.filesSource === "flash";
+  }
+
+  function currentFileRelativePath(name) {
+    const directory = state.filesPath === "/" ? "" : state.filesPath.slice(1) + "/";
+    return directory + name;
+  }
+
+  function selectedFilePaths() {
+    if (!isFilesystemSource() || !state.files || !Array.isArray(state.files.items)) return [];
     return state.files.items
       .filter((entry) => entry && entry.type !== "directory" &&
-        selected.has(currentSdRelativePath(entry.name)))
-      .map((entry) => currentSdRelativePath(entry.name));
+        state.filesSelectedPaths.has(currentFileRelativePath(entry.name)))
+      .map((entry) => currentFileRelativePath(entry.name));
   }
 
   function updateStorageSourceTabs() {
     const isNvs = state.filesSource === "nvs";
+    const isFlash = state.filesSource === "flash";
     const sd = $("#storage-source-sd");
+    const flash = $("#storage-source-flash");
     const nvs = $("#storage-source-nvs");
-    sd.classList.toggle("active", !isNvs);
+    sd.classList.toggle("active", !isNvs && !isFlash);
+    flash.classList.toggle("active", isFlash);
     nvs.classList.toggle("active", isNvs);
-    sd.setAttribute("aria-pressed", String(!isNvs));
+    sd.setAttribute("aria-pressed", String(!isNvs && !isFlash));
+    flash.setAttribute("aria-pressed", String(isFlash));
     nvs.setAttribute("aria-pressed", String(isNvs));
-    $("#file-source-label").textContent = isNvs ? "NVS FLASH" : "SD CARD";
+    $("#file-source-label").textContent = translateValue(
+      isNvs ? "NVS FLASH" : isFlash ? "INTERNAL FLASH" : "SD CARD");
     const head = $("#file-table-head");
     if (head) head.classList.toggle("file-table-head-nvs", isNvs);
 
-    const canManage = !isNvs && isAdminRole();
+    const canManage = isFilesystemSource() && isAdminRole();
     const busyMutation = state.filesManagePending || state.filesUploadPending;
     const newFolder = $("#file-new-folder-trigger");
     const upload = $("#file-upload-trigger");
     const download = $("#file-download-selected-trigger");
     const deleteSelected = $("#file-delete-selected-trigger");
+    const formatFlash = $("#file-format-flash-trigger");
     if (newFolder) {
       newFolder.hidden = !canManage;
-      /* Creating a folder acts on filesPath, never on row selection or list refresh. */
-      newFolder.disabled = busyMutation;
+      newFolder.disabled = busyMutation || state.filesPending;
     }
     if (upload) {
       upload.hidden = !canManage;
-      /* The upload destination is the currently open directory (filesPath). */
-      upload.disabled = busyMutation;
+      upload.disabled = busyMutation || state.filesPending;
     }
-    const downloadCount = selectedSdFilePaths().length;
+    const downloadCount = selectedFilePaths().length;
     if (download) {
       download.hidden = !canManage;
       download.disabled = !canManage || downloadCount === 0 || busyMutation || state.filesPending;
@@ -1228,6 +1251,12 @@
       deleteSelected.classList.toggle("has-selection", canManage && count > 0);
       const label = $("#file-delete-selected-label");
       if (label) label.textContent = translateValue("DELETE (") + count + ")";
+    }
+    if (formatFlash) {
+      const needsFormat = isFlash && state.files && state.files.available !== true &&
+        state.files.reason === "not_mounted";
+      formatFlash.hidden = !needsFormat || !isAdminRole();
+      formatFlash.disabled = busyMutation || state.filesPending;
     }
     const refresh = $("#file-refresh");
     if (refresh) refresh.disabled = state.filesPending || busyMutation;
@@ -1347,20 +1376,21 @@
     if (dialog) dialog.hidden = true;
   }
 
-  async function openSdFile(relativePath, displayName) {
-    if (!state.auth.authenticated || state.filePreviewPending || state.filesSource !== "sd") return;
+  async function openStorageFile(relativePath, displayName) {
+    if (!state.auth.authenticated || state.filePreviewPending || !isFilesystemSource()) return;
     state.filePreviewPending = true;
+    const apiBase = fileApiBase();
     try {
-      const data = await requestJson("/api/files/read?path=" + encodeURIComponent(relativePath));
+      const data = await requestJson(apiBase + "/read?path=" + encodeURIComponent(relativePath));
       if (data.available !== true) {
-        showToast(data.reason === "not_mounted" ? "The SD card is not mounted." : "File preview is unavailable.");
+        showToast(data.reason === "not_mounted" ? "This storage volume is not mounted." : "File preview is unavailable.");
         return;
       }
-      const previewDescription = data.preview_mode === "hex"
-        ? (data.truncated ? "Hex view · first 256 bytes" : "Hex view")
+      const previewDescription = data.binary === true
+        ? "Binary file · preview not shown"
         : data.truncated ? "Preview truncated to 1 KB" : "Text file";
       const metadata = formatFileSize(data.size_bytes) + " · " + previewDescription;
-      const downloadHref = "/api/files/download?path=" + encodeURIComponent(relativePath);
+      const downloadHref = apiBase + "/download?path=" + encodeURIComponent(relativePath);
       showStorageDialog(data.name || displayName, metadata, data.preview || "",
                         downloadHref, data.preview_mode || "text");
     } catch (error) {
@@ -1371,7 +1401,7 @@
       if (error && error.code === "preview_too_large") {
         const data = error.details || {};
         const size = Number(data.size_bytes) || 0;
-        const downloadHref = "/api/files/download?path=" + encodeURIComponent(relativePath);
+        const downloadHref = apiBase + "/download?path=" + encodeURIComponent(relativePath);
         showStorageDialog(
           displayName || "File preview",
           size > 0 ? formatFileSize(size) + " · Preview size limit" : "Preview size limit",
@@ -1390,7 +1420,7 @@
     const file = input && input.files ? input.files[0] : null;
     if (!file) return;
     if (!state.auth.authenticated || !isAdminRole() ||
-        state.filesSource !== "sd" || state.filesUploadPending) {
+        !isFilesystemSource() || state.filesUploadPending) {
       input.value = "";
       return;
     }
@@ -1408,7 +1438,7 @@
     updateStorageSourceTabs();
     updateFileState("UPLOADING", "");
     try {
-      await requestJson("/api/files/upload?path=" + encodeURIComponent(relativePath), {
+      await requestJson(fileApiBase() + "/upload?path=" + encodeURIComponent(relativePath), {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream" },
         body: file
@@ -1425,15 +1455,15 @@
       } else if (error && error.code === "upload_too_large") {
         showToast("Files larger than 8 MiB cannot be uploaded.");
       } else if (error && error.code === "directory_missing") {
-        showToast("The selected SD-card directory is no longer available.");
+        showToast("The selected storage directory is no longer available.");
       } else if (error && error.code === "invalid_path") {
         showToast("The file name or SD-card path is not valid.");
       } else if (error && error.code === "not_mounted") {
-        showToast("The SD card is not mounted.");
+        showToast("The selected storage volume is not mounted.");
       } else if (error && error.code === "same_origin_required") {
         showToast("The upload request was rejected by the origin check.");
       } else {
-        showToast("The file could not be uploaded. Check the SD card and try again.");
+        showToast("The file could not be uploaded. Check the selected storage volume and try again.");
       }
     } finally {
       state.filesUploadPending = false;
@@ -1442,13 +1472,31 @@
     }
   }
 
-  function currentSdRelativePath(name) {
-    const directory = state.filesPath === "/" ? "" : state.filesPath.slice(1) + "/";
-    return directory + name;
+  async function formatInternalFlash() {
+    if (!state.auth.authenticated || !isAdminRole() || state.filesSource !== "flash" ||
+        state.filesManagePending || state.filesUploadPending || state.filesPending) return;
+    const warning = "This permanently erases ALL contents of the internal 8 MiB storage partition and creates a new LittleFS volume. It does NOT migrate SPIFFS files. Back up any existing data with the previous firmware before proceeding.\n\nFormat internal flash now?";
+    if (!window.confirm(warning)) return;
+    state.filesManagePending = true;
+    updateStorageSourceTabs();
+    try {
+      await requestJson("/api/flash-files/format", { method: "POST" });
+      state.files = null;
+      state.filesPath = "/";
+      showToast("Internal flash formatted as LittleFS.");
+      await refreshFiles();
+    } catch (error) {
+      if (error && error.status === 401) handleAuthenticationExpired();
+      else if (error && error.code === "already_mounted") showToast("LittleFS is already mounted.");
+      else showToast("Internal flash could not be formatted.");
+    } finally {
+      state.filesManagePending = false;
+      updateStorageSourceTabs();
+    }
   }
 
-  async function createSdFolder() {
-    if (!state.auth.authenticated || !isAdminRole() || state.filesSource !== "sd" ||
+  async function createStorageFolder() {
+    if (!state.auth.authenticated || !isAdminRole() || !isFilesystemSource() ||
         state.filesManagePending || state.filesUploadPending) return;
     const name = window.prompt(translateValue("Folder name"));
     if (name === null) return;
@@ -1462,8 +1510,8 @@
     state.filesManagePending = true;
     updateStorageSourceTabs();
     try {
-      const path = currentSdRelativePath(folderName);
-      await requestJson("/api/files/manage?action=mkdir&path=" + encodeURIComponent(path),
+      const path = currentFileRelativePath(folderName);
+      await requestJson(fileApiBase() + "/manage?action=mkdir&path=" + encodeURIComponent(path),
                         { method: "POST" });
       showToast(translateValue("Folder created."));
       await refreshFiles();
@@ -1473,7 +1521,7 @@
       } else if (error && error.code === "entry_exists") {
         showToast("A file or folder with that name already exists.");
       } else if (error && error.code === "directory_missing") {
-        showToast("The selected SD-card directory is no longer available.");
+        showToast("The selected storage directory is no longer available.");
       } else {
         showToast(translateValue("Could not create that folder."));
       }
@@ -1483,20 +1531,18 @@
     }
   }
 
-  function downloadSelectedSdFiles() {
-    if (!state.auth.authenticated || !isAdminRole() || state.filesSource !== "sd" ||
+  function downloadSelectedFiles() {
+    if (!state.auth.authenticated || !isAdminRole() || !isFilesystemSource() ||
         state.filesManagePending || state.filesUploadPending || state.filesPending) return;
-    const paths = selectedSdFilePaths();
+    const paths = selectedFilePaths();
     if (paths.length === 0) {
       showToast(translateValue("Select one or more files to download."));
       return;
     }
-
-    /* Start each authenticated download directly from the user's button click.
-     * The browser may ask permission before accepting multiple downloads. */
+    const base = fileApiBase();
     for (const path of paths) {
       const link = document.createElement("a");
-      link.href = "/api/files/download?path=" + encodeURIComponent(path);
+      link.href = base + "/download?path=" + encodeURIComponent(path);
       link.download = "";
       link.hidden = true;
       document.body.append(link);
@@ -1507,8 +1553,8 @@
       translateValue(" file(s)."));
   }
 
-  async function deleteSelectedSdEntries() {
-    if (!state.auth.authenticated || !isAdminRole() || state.filesSource !== "sd" ||
+  async function deleteSelectedEntries() {
+    if (!state.auth.authenticated || !isAdminRole() || !isFilesystemSource() ||
         state.filesManagePending || state.filesUploadPending || state.filesPending) return;
     const paths = Array.from(state.filesSelectedPaths);
     if (paths.length === 0) return;
@@ -1524,9 +1570,10 @@
     let failed = 0;
     let authenticationExpired = false;
     try {
+      const base = fileApiBase();
       for (const path of paths) {
         try {
-          await requestJson("/api/files/manage?action=delete&path=" + encodeURIComponent(path),
+          await requestJson(base + "/manage?action=delete&path=" + encodeURIComponent(path),
                             { method: "POST" });
           deleted++;
         } catch (error) {
@@ -1558,6 +1605,8 @@
   function renderFiles(data) {
     state.files = data;
     updateStorageSourceTabs();
+    const isFlash = state.filesSource === "flash";
+    const storageName = isFlash ? "Internal flash" : "SD card";
     if (!data || data.available !== true || !Array.isArray(data.items)) {
       state.filesSelectedPaths.clear();
       updateStorageSourceTabs();
@@ -1568,19 +1617,24 @@
         setFileMessage("Storage feature not included", "Enable CONFIG_DEVICES_ENABLE_SD_CARD in this firmware build to use the browser file list.");
       } else if (reason === "not_mounted") {
         updateFileState("NOT MOUNTED", "");
-        $("#storage-summary-title").textContent = "SD card is not mounted";
-        setFileMessage("No mounted SD card", "Mount the SD card using the existing device initialization or terminal check flow, then refresh this page.");
+        $("#storage-summary-title").textContent = storageName + " filesystem is not mounted";
+        setFileMessage(isFlash ? "LittleFS is not mounted" : "No mounted SD card",
+          isFlash
+            ? "The partition may contain an older SPIFFS filesystem or may need initialization. It has not been automatically formatted. Back up any existing data before using the explicit Format Flash action."
+            : "Mount the SD card using the existing device initialization or terminal check flow, then refresh this page.");
       } else {
         updateFileState("UNAVAILABLE", "error");
         $("#storage-summary-title").textContent = "Storage listing unavailable";
-        setFileMessage("Could not retrieve directory listing", "Check the device connection and SD-card state, then refresh.");
+        setFileMessage("Could not retrieve directory listing", "Check the device connection and storage state, then refresh.");
       }
-      $("#storage-summary-description").textContent = "The browser only reads the existing SD-card mount; it does not mount or format the card.";
+      $("#storage-summary-description").textContent = isFlash
+        ? "LittleFS uses the internal 8 MiB storage partition. Mounting never formats it automatically."
+        : "The browser only reads the existing SD-card mount; it does not mount or format the card.";
       return;
     }
 
     state.filesPath = typeof data.path === "string" && data.path.startsWith("/") ? data.path : "/";
-    const visiblePaths = new Set(data.items.map((entry) => currentSdRelativePath(entry.name)));
+    const visiblePaths = new Set(data.items.map((entry) => currentFileRelativePath(entry.name)));
     for (const selectedPath of Array.from(state.filesSelectedPaths)) {
       if (!visiblePaths.has(selectedPath)) state.filesSelectedPaths.delete(selectedPath);
     }
@@ -1597,8 +1651,7 @@
     }
     data.items.forEach((entry) => {
       const isDirectory = entry.type === "directory";
-      const relativePath = state.filesPath === "/"
-        ? entry.name : state.filesPath.slice(1) + "/" + entry.name;
+      const relativePath = currentFileRelativePath(entry.name);
       createStorageRow(
         rows,
         entry.name,
@@ -1609,7 +1662,7 @@
           state.filesPath = (state.filesPath === "/" ? "" : state.filesPath) + "/" + entry.name;
           clearFilesSelection();
           refreshFiles();
-        } : () => openSdFile(relativePath, entry.name),
+        } : () => openStorageFile(relativePath, entry.name),
         isDirectory ? "Open folder " + entry.name : "Open file " + entry.name,
         isAdminRole() ? relativePath : ""
       );
@@ -1620,12 +1673,15 @@
     $("#file-empty").hidden = data.items.length > 0 || hasParent;
     rows.hidden = rows.childElementCount === 0;
     $("#file-empty-title").textContent = "This directory is empty";
-    $("#file-empty-description").textContent = "No files or folders were found in this SD-card directory.";
-    $("#storage-summary-title").textContent = "SD card is mounted";
+    $("#file-empty-description").textContent = "No files or folders were found in this directory.";
+    $("#storage-summary-title").textContent = storageName + " is mounted";
     $("#storage-summary-description").textContent = data.truncated
       ? "Showing the first " + count + " entries. The list is capped to keep responses bounded."
-      : translateValue("Browse the mounted SD card. Administrators can upload files, create folders, and delete files or empty folders.");
+      : isFlash
+        ? "Browse the internal LittleFS volume. Administrators can upload files, create folders, download and delete files or empty folders."
+        : translateValue("Browse the mounted SD card. Administrators can upload files, create folders, and delete files or empty folders.");
     updateFileState("MOUNTED", "online");
+    updateStorageSourceTabs();
   }
 
   function renderNvs(data) {
@@ -1755,7 +1811,8 @@
           : "/api/nvs";
       } else {
         const relativePath = path === "/" ? "" : path.slice(1);
-        url = "/api/files?path=" + encodeURIComponent(relativePath);
+        const base = source === "flash" ? "/api/flash-files" : "/api/files";
+        url = base + "?path=" + encodeURIComponent(relativePath);
       }
       const data = await requestJson(url);
       selectionChanged = source !== state.filesSource ||
@@ -1770,7 +1827,7 @@
         return;
       }
       if (source === "nvs") renderNvs({ available: false, reason: "error" });
-      else renderFiles({ available: false, reason: "error" });
+      else renderFiles({ available: false, reason: error && error.code ? error.code : "error" });
     } finally {
       state.filesPending = false;
       const refreshQueued = state.filesRefreshQueued;
@@ -3282,11 +3339,12 @@
     $("#sidebar-close").addEventListener("click",closeSidebar);
     $("#sidebar-backdrop").addEventListener("click",closeSidebar);
     $("#file-refresh").addEventListener("click",refreshFiles);
-    $("#file-new-folder-trigger").addEventListener("click",createSdFolder);
-    $("#file-download-selected-trigger").addEventListener("click",downloadSelectedSdFiles);
-    $("#file-delete-selected-trigger").addEventListener("click",deleteSelectedSdEntries);
+    $("#file-new-folder-trigger").addEventListener("click",createStorageFolder);
+    $("#file-download-selected-trigger").addEventListener("click",downloadSelectedFiles);
+    $("#file-delete-selected-trigger").addEventListener("click",deleteSelectedEntries);
+    $("#file-format-flash-trigger").addEventListener("click",formatInternalFlash);
     $("#file-upload-trigger").addEventListener("click",() => {
-      if (state.auth.authenticated && isAdminRole() && state.filesSource === "sd" &&
+      if (state.auth.authenticated && isAdminRole() && isFilesystemSource() &&
           !state.filesUploadPending) {
         $("#file-upload-input").click();
       }
@@ -3341,11 +3399,14 @@
       if (event.target === $("#storage-file-dialog")) closeStorageDialog();
     });
     $$(".storage-source").forEach((button) => button.addEventListener("click",() => {
-      const nextSource = button.dataset.storageSource === "nvs" ? "nvs" : "sd";
+      const nextSource = ["sd", "flash", "nvs"].includes(button.dataset.storageSource)
+        ? button.dataset.storageSource : "sd";
       if (state.filesSource === nextSource) return;
       state.filesSource = nextSource;
       state.filesPath = "/";
       state.filesNamespace = "";
+      state.files = null;
+      state.filesSelectedPaths.clear();
       closeStorageDialog();
       updateStorageSourceTabs();
       refreshFiles();

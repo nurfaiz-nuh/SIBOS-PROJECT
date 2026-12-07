@@ -7,7 +7,7 @@
 #include "esp_partition.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
-#include "esp_spiffs.h"
+#include "esp_littlefs.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -93,13 +93,13 @@ static void collect_nvs(sys_mon_nvs_stats_t *out)
     out->valid = true;
 }
 
-static void collect_spiffs(sys_mon_spiffs_stats_t *out)
+static void collect_littlefs(sys_mon_littlefs_stats_t *out)
 {
     if (out == NULL) return;
     memset(out, 0, sizeof(*out));
 
     const esp_partition_t *partition = esp_partition_find_first(
-        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "storage");
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_LITTLEFS, "storage");
     if (partition == NULL) return;
 
     out->partition_present = true;
@@ -107,7 +107,7 @@ static void collect_spiffs(sys_mon_spiffs_stats_t *out)
 
     size_t total_bytes = 0U;
     size_t used_bytes = 0U;
-    if (esp_spiffs_info("storage", &total_bytes, &used_bytes) != ESP_OK) return;
+    if (esp_littlefs_info("storage", &total_bytes, &used_bytes) != ESP_OK) return;
 
     out->mounted = true;
     if (total_bytes == 0U || used_bytes > total_bytes) return;
@@ -153,7 +153,7 @@ esp_err_t sys_mon_collect(sys_mon_snapshot_t *out, bool sd_enabled,
     collect_heap(&out->psram, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     collect_nvs(&out->nvs);
     collect_sd(&out->sd, sd_enabled, sd_mounted, sd_mount_point);
-    collect_spiffs(&out->spiffs);
+    collect_littlefs(&out->littlefs);
     collect_task_stacks(&out->task_stacks);
     return ESP_OK;
 }

@@ -14,6 +14,10 @@ extern "C" {
 #endif
 
 #define STORAGE_MANAGER_SD_MOUNT_POINT  "/sdcard"
+#define STORAGE_MANAGER_FLASH_MOUNT_POINT "/littlefs"
+#define STORAGE_MANAGER_FLASH_PARTITION "storage"
+#define STORAGE_MANAGER_FLASH_PATH_MAX 256U
+#define STORAGE_MANAGER_FLASH_PREVIEW_MAX_FILE_BYTES (64ULL * 1024ULL)
 #define STORAGE_MANAGER_SD_PATH_MAX     128U
 #define STORAGE_MANAGER_ENTRY_NAME_MAX  256U
 #define STORAGE_MANAGER_ENTRY_LIMIT    64U
@@ -30,6 +34,8 @@ typedef enum {
     STORAGE_ENTRY_SD_FILE,
     STORAGE_ENTRY_NVS_NAMESPACE,
     STORAGE_ENTRY_NVS_KEY,
+    STORAGE_ENTRY_FLASH_DIRECTORY,
+    STORAGE_ENTRY_FLASH_FILE,
 } storage_entry_type_t;
 
 typedef struct {
@@ -47,11 +53,27 @@ typedef struct {
     size_t namespace_count;
 } storage_manager_nvs_stats_t;
 
-/* Initialize the shared SD I/O mutex before any storage users start. */
+/* Initialize the internal LittleFS mount and shared LittleFS/SD locks before any storage users start. */
 esp_err_t storage_manager_init(void);
 /* Serialize access to the single FATFS volume across telemetry and HTTP. */
 esp_err_t storage_manager_sd_io_lock(TickType_t timeout_ticks);
 void storage_manager_sd_io_unlock(void);
+
+/* Explicitly erases/formats the internal flash partition. Never called during boot or a normal mount. */
+esp_err_t storage_manager_flash_format(void);
+/* True only when the labelled LittleFS partition is mounted. */
+bool storage_manager_flash_is_mounted(void);
+esp_err_t storage_manager_flash_io_lock(TickType_t timeout_ticks);
+void storage_manager_flash_io_unlock(void);
+esp_err_t storage_manager_flash_list(const char *relative_path,
+                                     storage_manager_entry_t *entries,
+                                     size_t capacity,
+                                     size_t *count,
+                                     bool *truncated);
+esp_err_t storage_manager_flash_read_preview(const char *relative_path,
+                                              char *preview,
+                                              size_t preview_size,
+                                              uint64_t *file_size);
 
 /* Mounts SPI3 SDSPI/FATFS on demand after an internal-DMA headroom check; retries are backoff-limited. Existing media is never formatted. */
 esp_err_t storage_manager_sd_ensure_mounted(void);

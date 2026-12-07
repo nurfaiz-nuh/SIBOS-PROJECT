@@ -258,7 +258,7 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
     create_info_card(monitor_cards, "SD CARD", "Waiting",
                      lv_pct(48), &s_system_labels[4]);
     /* MCU battery voltage remains available elsewhere; omit this home card. */
-    create_info_card(monitor_cards, "SPIFFS FLASH", "Waiting",
+    create_info_card(monitor_cards, "LITTLEFS FLASH", "Waiting",
                      lv_pct(48), &s_system_labels[5]);
     create_info_card(monitor_cards, "UPTIME", "Waiting",
                      lv_pct(48), &s_system_labels[6]);
@@ -397,17 +397,17 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
     }
     label_set_if_changed(s_system_labels[4], value);
 
-    if (!snapshot->system.spiffs.partition_present) {
+    if (!snapshot->system.littlefs.partition_present) {
         (void)snprintf(value, sizeof(value), "Not present");
-    } else if (snapshot->system.spiffs.mounted && snapshot->system.spiffs.valid) {
-        format_bytes_compact(snapshot->system.spiffs.used_bytes,
+    } else if (snapshot->system.littlefs.mounted && snapshot->system.littlefs.valid) {
+        format_bytes_compact(snapshot->system.littlefs.used_bytes,
                              free_text, sizeof(free_text));
-        format_bytes_compact(snapshot->system.spiffs.total_bytes,
+        format_bytes_compact(snapshot->system.littlefs.total_bytes,
                              total_text, sizeof(total_text));
         (void)snprintf(value, sizeof(value), "%s / %s used",
                        free_text, total_text);
     } else {
-        format_bytes_compact(snapshot->system.spiffs.partition_size_bytes,
+        format_bytes_compact(snapshot->system.littlefs.partition_size_bytes,
                              total_text, sizeof(total_text));
         (void)snprintf(value, sizeof(value), "Not mounted · %s reserved",
                        total_text);
