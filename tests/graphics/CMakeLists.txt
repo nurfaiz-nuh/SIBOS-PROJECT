@@ -25,5 +25,5 @@ endif()
 idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "include"
-    REQUIRES common lvgl
+    REQUIRES common lvgl_copy
 )

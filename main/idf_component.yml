@@ -2,10 +2,18 @@
 dependencies:
   idf:
     version: '>=4.1.0'
-  lvgl/lvgl: ^9.6.0
   espressif/esp_lvgl_port: ^2.3.0
   espressif/ds18b20: ^0.4.0
   espressif/onewire_bus: ^1.1.2
   espressif/esp_lcd_ili9341: '*'
   espressif/esp_lcd_qemu_rgb: ^1.0.2
   atanisoft/esp_lcd_touch_xpt2046: ^1.0.6
+
+# Use the project-maintained LVGL fork instead of downloading the registry copy.
+# This also redirects the transitive lvgl/lvgl dependency declared by esp_lvgl_port.
+overrides:
+  - lvgl/lvgl:
+      with:
+        lvgl_copy:
+          path: ../components/lvgl_copy
+      reason: "Project-owned LVGL 9.6 with ESP32-S3 PSRAM drawing-worker support"
