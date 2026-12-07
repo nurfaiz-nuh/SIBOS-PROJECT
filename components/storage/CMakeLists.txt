@@ -19,6 +19,7 @@ idf_component_register(
         sdmmc
     PRIV_REQUIRES
         fatfs
+        esp_timer
         esp_driver_gpio
         esp_driver_spi
         esp_driver_sdspi

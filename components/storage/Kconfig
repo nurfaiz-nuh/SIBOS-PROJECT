@@ -1,4 +1,4 @@
-menu "Storage diagnostics"
+menu "Storage"
     depends on SIBOS_APPLICATION_FEATURES_ENABLE
 
     config STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
@@ -14,5 +14,15 @@ menu "Storage diagnostics"
             refreshes do not retry the mount, so the test remains an isolated
             early-startup measurement. Existing media is never formatted.
             Disable this option after the diagnostic is complete.
+
+    config STORAGE_TELEMETRY_ENABLE
+        bool "Log sensor telemetry to SD card"
+        depends on DEVICES_ENABLE && DEVICES_ENABLE_SD_CARD && DEVICES_MONITOR_ENABLE
+        default n
+        help
+            Start a background writer that records sensor and system snapshots
+            as daily CSV files under /SIBOS/Telemetry. The existing SD card is
+            mounted without formatting. Samples are queued and written in small
+            batches so SD I/O does not block the sensor polling loop.
 
 endmenu

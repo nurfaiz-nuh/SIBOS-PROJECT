@@ -71,8 +71,11 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 /* Keep theme transitions coherent across panels without animating layout. */
 body,.sidebar,.topbar,.panel,.info-card,.metric-card,.nav-link,.icon-button,.state-tag,.component-row,.file-row,.settings-card,.theme-choice{transition:background-color .18s ease,color .18s ease,border-color .18s ease,box-shadow .18s ease}
 @media(max-width:590px){
-  .file-row{grid-template-columns:minmax(0,1fr) 75px 55px;padding:9px 12px;font-size:9px}
-  .file-toolbar-actions{gap:8px}
+  .file-row{grid-template-columns:18px minmax(0,1fr) 75px 55px;padding:9px 12px;font-size:9px}
+  .file-table-head{grid-template-columns:18px minmax(0,1fr) 75px 55px}
+  .file-row-gutter{width:18px}
+  .file-row-selectable{grid-template-columns:18px minmax(0,1fr) 75px 55px}
+  .file-toolbar-actions{gap:8px;justify-content:flex-start}
   .file-toolbar-actions .text-button{font-size:9px}
 }
 @media(prefers-reduced-motion:reduce){
@@ -189,6 +192,18 @@ html[data-theme="light"] .welcome-chip-label .device-live-dot{background:#16876e
 .storage-entry-icon{width:18px;height:18px;flex:0 0 auto;color:var(--accent);stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .file-row-name{display:inline-flex;align-items:center;gap:9px;min-width:0}
 .file-row-key .file-row-name{color:var(--text)}
+.file-row{grid-template-columns:minmax(0,1fr) 150px 100px 20px}
+.file-table-head{grid-template-columns:minmax(0,1fr) 150px 100px 20px}
+.file-row-selectable{grid-template-columns:minmax(0,1fr) 150px 100px 20px}
+.file-row-gutter{display:block;width:20px;justify-self:center}
+.file-row-select{width:14px;height:14px;margin:0;justify-self:center;accent-color:var(--accent);cursor:pointer}
+.file-row-selectable.is-selected{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.file-row-name-button{min-width:0;padding:0;color:var(--text);background:transparent;border:0;text-align:left;font:inherit;cursor:pointer}
+.file-row-name-button:hover{color:var(--accent)}
+.file-row-name-button:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+.file-toolbar{gap:12px;flex-wrap:wrap;padding-top:7px;padding-bottom:7px}
+.file-toolbar-actions{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
+.file-toolbar-actions .text-button{white-space:nowrap}
 .storage-dialog-backdrop{position:fixed;z-index:75;inset:0;display:grid;place-items:center;padding:22px;background:#030712a8;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
 .storage-dialog-backdrop[hidden]{display:none!important}
 .storage-dialog{display:flex;flex-direction:column;width:min(100%,720px);max-height:min(82vh,720px);padding:20px;background:var(--panel);border:1px solid var(--border);border-radius:15px;box-shadow:0 24px 70px #0005;animation:page-in .18s ease both}
@@ -706,3 +721,59 @@ html[data-theme="light"] .capacity-model-notice {
   .terminal-command-form input{width:0;flex:1 1 0}
   .terminal-command-note{padding:0 12px 12px}
 }
+
+/* Mobile file-list columns must follow the desktop selection-gutter rules. */
+@media(max-width:590px){
+  .file-row,.file-table-head,.file-row-selectable{grid-template-columns:minmax(0,1fr) 75px 55px 18px}
+  .file-row-gutter{width:18px}
+}
+
+/* Storage toolbar actions, per-source row controls, and NVS read-only markers. */
+.file-toolbar-actions{gap:5px}
+.file-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:31px;padding:5px 8px;border:1px solid transparent;border-radius:8px;font-size:9px;white-space:nowrap}
+.file-action svg{width:14px;height:14px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.file-action:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 8%,transparent);border-color:color-mix(in srgb,var(--accent) 16%,transparent)}
+.file-action:disabled{opacity:.45;cursor:not-allowed}
+.file-action-delete.has-selection{color:var(--red);background:color-mix(in srgb,var(--red) 7%,transparent);border-color:color-mix(in srgb,var(--red) 24%,transparent)}
+.file-action-delete.has-selection:hover:not(:disabled){background:color-mix(in srgb,var(--red) 13%,transparent);border-color:color-mix(in srgb,var(--red) 42%,transparent)}
+.file-action-delete:disabled{color:var(--muted);background:transparent;border-color:transparent}
+.file-table-head,.file-table-head-nvs{grid-template-columns:minmax(0,1fr) 150px 100px 20px}
+.file-table-head .file-select-gutter,.file-table-head-nvs .file-select-gutter{display:none}
+.file-table-head .file-select-end-gutter,.file-table-head-nvs .file-select-end-gutter{display:block;width:20px}
+.file-row-nvs{grid-template-columns:minmax(0,1fr) 150px 100px 20px}
+.file-row-selectable{grid-template-columns:minmax(0,1fr) 150px 100px 20px}
+.file-row-readonly-radio{width:14px;height:14px;margin:0;justify-self:center;appearance:none;border:1.5px solid var(--muted);border-radius:50%;background:transparent;opacity:.68;cursor:not-allowed}
+.file-row-readonly-radio:disabled{opacity:.68}
+.file-row-nvs .file-row-name{color:var(--text)}
+@media(max-width:590px){
+  .file-toolbar-actions{gap:3px;justify-content:flex-start}
+  .file-action{min-height:29px;gap:4px;padding:4px 6px;font-size:8px}
+  .file-action svg{width:13px;height:13px}
+  .file-table-head,.file-table-head-nvs,.file-row-selectable,.file-row-nvs{grid-template-columns:minmax(0,1fr) 75px 55px 18px}
+  .file-table-head .file-select-end-gutter,.file-table-head-nvs .file-select-end-gutter{width:18px}
+  .file-row-readonly-radio{width:13px;height:13px}
+}
+
+/* Mobile storage toolbar: breadcrumb, count/refresh, then evenly spaced actions. */
+.file-toolbar-meta{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0}
+.file-action-refresh>span{padding-left:0!important}
+.file-action-refresh-symbol{font-size:16px;line-height:1;font-weight:500}
+@media(max-width:360px){
+  .file-source-tabs{gap:5px}
+  .storage-source{min-width:0;gap:3px;padding:0 4px;font-size:7px;white-space:nowrap}
+  .storage-source small{font-size:6px}
+}
+@media(max-width:590px){
+  .file-toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:stretch;padding:11px 12px 10px}
+  .file-path{min-width:0;gap:8px}
+  .file-path b{max-width:62vw}
+  .file-toolbar-meta{width:100%;justify-content:space-between;min-height:30px}
+  .file-action-refresh{min-height:29px;padding:3px 7px;font-size:9px}
+  .file-toolbar-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;justify-content:stretch;gap:5px;width:100%}
+  .file-toolbar-actions .file-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;box-sizing:border-box;width:100%;min-width:0;min-height:44px;padding:5px 2px;font-size:8px;line-height:1.15;white-space:normal}
+  .file-toolbar-actions .file-action svg{width:13px;height:13px}
+  .file-toolbar-actions .file-action>span{padding-left:0;text-align:center;overflow-wrap:anywhere}
+  .file-toolbar-actions .file-action-delete.has-selection{color:var(--red)}
+}
+/* Binary file previews are aligned hex tables; keep their rows horizontally scrollable. */
+.storage-dialog-content.storage-hex-preview{white-space:pre;overflow-wrap:normal;word-break:normal;font-size:10px;line-height:1.55}

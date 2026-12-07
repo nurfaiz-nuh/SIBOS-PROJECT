@@ -196,8 +196,18 @@
               <button class="storage-source active" id="storage-source-sd" data-storage-source="sd" type="button" aria-pressed="true">SD CARD</button>
               <button class="storage-source" id="storage-source-nvs" data-storage-source="nvs" type="button" aria-pressed="false">NVS FLASH <small>PRIVILEGED</small></button>
             </div>
-            <div class="file-toolbar"><div class="file-path"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span id="file-source-label">SD CARD</span><b id="file-path-label" data-no-translate="true">/</b></div><div class="file-toolbar-actions"><span class="muted-label" id="file-count">0 ITEMS</span><button class="text-button" id="file-upload-trigger" type="button" title="Upload a new file into this directory (8 MiB maximum; existing files cannot be overwritten)" hidden>UPLOAD</button><input id="file-upload-input" type="file" hidden><button class="text-button" id="file-refresh" type="button">Refresh ↻</button></div></div>
-            <div class="file-table-head"><span>NAME</span><span>TYPE</span><span>SIZE</span></div>
+            <div class="file-toolbar">
+              <div class="file-path"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span id="file-source-label">SD CARD</span><b id="file-path-label" data-no-translate="true">/</b></div>
+              <div class="file-toolbar-meta"><span class="muted-label" id="file-count">0 ITEMS</span><button class="text-button file-action file-action-refresh" id="file-refresh" type="button" title="Refresh directory" aria-label="Refresh"><span>Refresh</span><span class="file-action-refresh-symbol" aria-hidden="true">↻</span></button></div>
+              <div class="file-toolbar-actions">
+                <button class="text-button file-action" id="file-new-folder-trigger" type="button" title="Create a folder in the current SD-card directory" aria-label="New Folder" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>New Folder</span></button>
+                <button class="text-button file-action" id="file-upload-trigger" type="button" title="Upload a file into the currently open directory (8 MiB maximum)" aria-label="Upload" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span>Upload</span></button>
+                <button class="text-button file-action" id="file-download-selected-trigger" type="button" title="Download selected files" aria-label="Download selected files" hidden disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m-5-5 5 5 5-5M4 17v3h16v-3"/></svg><span id="file-download-selected-label">Download (0)</span></button>
+                <button class="text-button file-action file-action-delete" id="file-delete-selected-trigger" type="button" title="Delete selected files and empty folders" aria-label="Delete selected files and empty folders" hidden disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m3 4v5m6-5v5"/></svg><span id="file-delete-selected-label">DELETE (0)</span></button>
+                <input id="file-upload-input" type="file" hidden>
+              </div>
+            </div>
+            <div class="file-table-head" id="file-table-head"><span class="file-select-gutter" aria-hidden="true"></span><span>NAME</span><span>TYPE</span><span>SIZE</span><span class="file-select-end-gutter" aria-hidden="true"></span></div>
             <div class="file-empty" id="file-empty"><div class="empty-file-icon"><svg viewBox="0 0 24 24"><path d="M4 5h7l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M2 11h20"/></svg></div><strong id="file-empty-title">Waiting for storage data</strong><p id="file-empty-description">Choose SD Card or NVS Flash to browse device storage.</p></div>
             <div class="file-rows" id="file-rows" hidden></div>
           </section>
@@ -211,7 +221,7 @@
               <div class="storage-dialog-footer"><span>SD CARD · READ ONLY</span><a class="action-button action-on" id="storage-dialog-download" href="#" download hidden>DOWNLOAD</a><button class="action-button action-off" id="storage-dialog-done" type="button">CLOSE</button></div>
             </section>
           </div>
-          <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>SD CARD · NVS FLASH · PRIVILEGED UPLOAD</span></footer>
+          <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>SD CARD · NVS FLASH · ADMIN STORAGE TOOLS</span></footer>
         </section>
 
         <section class="page" data-page="users" aria-labelledby="users-heading" hidden>

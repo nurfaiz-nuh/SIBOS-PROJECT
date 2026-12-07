@@ -14,6 +14,7 @@ idf_component_register(
         control
         sensors
         storage
+        telemetry
         wifi_manager
         web_server
         graphics

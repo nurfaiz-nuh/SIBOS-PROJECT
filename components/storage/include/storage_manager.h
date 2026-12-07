@@ -7,6 +7,7 @@
 
 #include "esp_err.h"
 #include "nvs.h"
+#include "freertos/FreeRTOS.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,8 +47,22 @@ typedef struct {
     size_t namespace_count;
 } storage_manager_nvs_stats_t;
 
-/* Mounts SPI3 SDSPI/FATFS on demand. Existing media is never formatted. */
+/* Initialize the shared SD I/O mutex before any storage users start. */
+esp_err_t storage_manager_init(void);
+/* Serialize access to the single FATFS volume across telemetry and HTTP. */
+esp_err_t storage_manager_sd_io_lock(TickType_t timeout_ticks);
+void storage_manager_sd_io_unlock(void);
+
+/* Mounts SPI3 SDSPI/FATFS on demand after an internal-DMA headroom check; retries are backoff-limited. Existing media is never formatted. */
 esp_err_t storage_manager_sd_ensure_mounted(void);
+/* Create a relative directory path and its missing parents. */
+esp_err_t storage_manager_sd_ensure_directory(const char *relative_path);
+/* Append text and optionally create a CSV header in a new/empty file. */
+esp_err_t storage_manager_sd_append_text(const char *relative_path,
+                                         const char *header,
+                                         const char *text,
+                                         size_t text_length,
+                                         size_t *written_bytes);
 /* In the early-mount diagnostic, performs and caches exactly one boot-time attempt. */
 esp_err_t storage_manager_sd_early_mount(void);
 bool storage_manager_sd_is_enabled(void);

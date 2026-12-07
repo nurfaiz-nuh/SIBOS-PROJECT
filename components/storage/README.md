@@ -14,8 +14,9 @@
 
 <!-- TODO: Replace the Status and Build badge values with verified project/module values. -->
 
-The storage component provides the read-only storage browser used by the LVGL
-File Manager.
+The storage component owns mounted-card access, shared FATFS serialization,
+and the storage browser APIs used by the LVGL and web File Managers. It also
+provides append-only text/CSV primitives for the telemetry component.
 
 ## SD Card
 
@@ -35,16 +36,78 @@ File Manager.
   formats an inserted card.
 - Directory traversal rejects absolute paths, dot components, and unsafe path
   characters. Directory listings are capped at 64 entries.
-- File previews refuse files larger than 64 KiB before opening them and
-  return at most 1 KiB of printable text. Binary file bytes are not displayed.
+- File previews refuse files larger than 64 KiB before opening them. Valid
+  UTF-8 text previews show at most 1 KiB. Binary or invalid-UTF-8 previews show
+  a 16-byte-per-line hex dump (offset, hex bytes, ASCII gutter) for the first
+  256 bytes; the full file remains available through streamed download.
 - The web-server download route streams regular files in 1 KiB chunks and
   refuses files larger than 8 MiB. It does not allocate the complete file in
   heap memory.
-- The storage-manager component itself remains focused on mounted-card
-  access and local previews. The web server separately provides a privileged,
-  create-only upload route; it writes the request body in 1 KiB chunks to a
-  same-directory temporary file and renames it after a successful flush/close.
-  Existing files are never intentionally overwritten.
+- `storage_manager_init()` creates the shared SD I/O mutex before any task
+  starts. `storage_manager_sd_io_lock()` / `_unlock()` serialize FatFs calls
+  across the telemetry writer and web handlers. The web directory listing
+  copies its metadata while holding the lock, then sends the HTTP response
+  after releasing it so a slow client cannot hold up SD writes.
+- `storage_manager_sd_ensure_directory()` recursively creates relative
+  directory paths. `storage_manager_sd_append_text()` opens in append mode,
+  writes a header only when the file is new/empty, then flushes and closes.
+  All relative paths are validated and the filesystem is never formatted.
+- The web server separately provides privileged SD operations: create-only
+  file upload, folder creation, and deletion of files or empty folders.
+  Uploads stream in 1 KiB chunks to a same-directory temporary file and are
+  renamed only after a successful flush/close. Existing files are never
+  intentionally overwritten, and folder deletion is never recursive.
+
+## Telemetry layout
+
+The `telemetry` component writes only below `/sdcard/SIBOS/Telemetry`; it does
+not alter existing root entries such as `System Volume Information`, `Test`,
+or standalone test files. The physical `actual_test` macro profile currently
+enables telemetry; the QEMU profile disables it. Kconfig builds expose
+`STORAGE_TELEMETRY_ENABLE` under the Storage menu and require the device monitor
+and SD-card device to be enabled.
+
+```text
+/sdcard/
+├── System Volume Information/       # Existing Windows metadata; left alone
+├── Test/                             # Existing user test folder; left alone
+├── requirements-qemu-mouse.txt       # Existing user test file; left alone
+└── SIBOS/
+    └── Telemetry/
+        ├── 2026/
+        │   └── 12/
+        │       └── 07/
+        │           ├── electrical.csv
+        │           ├── environment.csv
+        │           └── system.csv
+        └── unsynced/
+            └── boot-XXXXXXXX/
+                ├── electrical.csv
+                ├── environment.csv
+                └── system.csv
+```
+
+Daily folders use the local clock (RTC or a synchronized system clock). If no
+trustworthy wall-clock time is available, samples go into a boot-specific
+`unsynced` directory instead of being assigned a false date. Every CSV includes
+local timestamp, epoch milliseconds (zero when unknown), monotonic uptime,
+and the device-data snapshot sequence.
+
+- `electrical.csv`: INA226 voltage/current/power and PZEM-004T/PZEM-017
+  voltage/current/power/energy/frequency/power-factor/alarm/status fields.
+- `environment.csv`: DS3231 temperature, ESP32-S3 die temperature (not
+  ambient), and external DS18B20 temperature, each with a validity flag.
+- `system.csv`: internal SRAM, PSRAM, NVS entry use, SD capacity, and Core 0/1
+  stack watermarks.
+
+The Core 0 monitor submits immutable snapshots to a bounded queue. A lower-
+priority Core 0 writer batches up to four samples before appending each CSV;
+SD I/O does not run inside the sensor polling function. The queue has eight
+slots; if the writer cannot keep up, the newest snapshot is dropped and a
+warning is logged. CSV headers are added only to new/empty files. There is no
+automatic retention/deletion policy in this first version, so the daily logs
+will grow until an operator removes or archives them. No existing user files
+are rotated or deleted.
 
 ## NVS Flash
 
@@ -73,12 +136,14 @@ create an HTTP session.
 The local LVGL storage manager remains non-mutating: it does not expose NVS
 writes, erases, namespace deletion, SD file creation, rename, or deletion.
 Authenticated Owner/Co-owner/Admin/Member web sessions may download SD files.
-The web upload route is separate from the LVGL manager and requires
-`web_auth_require_admin_session()` (Owner, Co-owner or Admin; never Member),
-a same-origin request, a safe relative path, and a maximum 8 MiB body. It
-receives 1 KiB chunks into a temporary file in the destination directory,
-flushes and closes that file, then renames it into place. Existing destinations
-are rejected; overwrite, rename, and delete routes are not exposed. Never
+The web upload and filesystem-management routes are separate from the LVGL
+manager and require `web_auth_require_admin_session()` (Owner, Co-owner or
+Admin; never Member), a same-origin request, and safe relative paths. Uploads
+are capped at 8 MiB and stream 1 KiB chunks into a temporary file before
+rename; existing destinations are rejected. Folder creation only creates a
+child of an existing directory. Deletion accepts regular files and empty
+folders only; `rmdir()` prevents recursive deletion of populated folder trees.
+Overwrite, rename, recursive delete, and copy operations are not exposed. Never
 buffer an entire upload in internal SRAM.
 
 ## SD early-mount diagnostic
@@ -88,7 +153,7 @@ The physical `actual_test` macro profile enables
 `components/common/include/project_config.h`. The QEMU macro profile keeps
 the option disabled. Set the physical macro to `0` to return to normal
 on-demand mounting. Kconfig-based builds expose the equivalent
-`STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT` option under Storage diagnostics.
+`STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT` option under Storage.
 
 When enabled, `app_main()` reserves the SD DMA buffer and attempts one
 SDSPI/FATFS mount before starting Wi-Fi, HTTP, LVGL, or the device monitor.

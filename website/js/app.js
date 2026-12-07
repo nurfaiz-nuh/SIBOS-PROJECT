@@ -3,8 +3,9 @@
   const state = {
     status: null, apiAvailable: false, pending: false,
     telemetry: null, telemetryPending: false,
-    filesPending: false, files: null, filesPath: "/", filesSource: "sd",
+    filesPending: false, filesRefreshQueued: false, files: null, filesPath: "/", filesSource: "sd",
     filesNamespace: "", filePreviewPending: false, filesUploadPending: false,
+    filesManagePending: false, filesSelectedPaths: new Set(),
     clientsPending: false, accountsPending: false, accountCreatePending: false,
     visitorNudgePending: false, visitorNudgeId: 0, visitorNudgeSequence: 0,
     visitorNudgeSoundPending: false, visitorNudgeTimer: null,
@@ -210,9 +211,22 @@
     "SD CARD":"KARTU SD","SD Card":"Kartu SD","NVS FLASH":"NVS FLASH","ADMIN":"ADMIN",
     "Go to parent directory":"Buka direktori induk","Refresh ↻":"Segarkan ↻","NAME":"NAMA","TYPE":"JENIS","SIZE":"UKURAN",
     "UPLOAD":"UNGGAH","Uploading…":"Mengunggah…",
+    "New Folder":"Folder Baru","Upload":"Unggah","Download":"Unduh",
+    "DELETE":"HAPUS","Refresh":"Segarkan",
+    "Download (":"Unduh (","DELETE (":"HAPUS (",
+    "Folder name":"Nama folder","Folder created.":"Folder berhasil dibuat.",
+    "Enter one folder name without slashes.":"Masukkan satu nama folder tanpa garis miring.",
+    "Delete selected items? Files are permanently removed. Folders must be empty.":"Hapus item yang dipilih? Berkas akan dihapus permanen. Folder harus kosong.",
+    "Deleted ":"Berhasil menghapus "," item(s).":" item.",
+    " items could not be deleted. Non-empty folders are kept.":" item gagal dihapus. Folder yang tidak kosong tetap disimpan.",
+    "Could not create that folder.":"Folder tidak dapat dibuat.",
+    "Started downloading ":"Memulai unduhan "," file(s).":" berkas.",
+    "Select one or more files to download.":"Pilih satu atau beberapa berkas untuk diunduh.",
+    "Download selected files":"Unduh berkas yang dipilih",
     "Files larger than 8 MiB cannot be uploaded.":"Berkas lebih besar dari 8 MiB tidak dapat diunggah.",
     "A file with that name already exists. Rename it on your computer and retry.":"Berkas dengan nama tersebut sudah ada. Ubah namanya di komputer lalu coba lagi.",
     "The selected SD-card directory is no longer available.":"Direktori Kartu SD yang dipilih tidak lagi tersedia.",
+    "The file name or SD-card path is not valid.":"Nama berkas atau jalur Kartu SD tidak valid.",
     "The upload request was rejected by the origin check.":"Permintaan unggah ditolak oleh pemeriksaan asal.",
     "The file could not be uploaded. Check the SD card and try again.":"Berkas gagal diunggah. Periksa Kartu SD lalu coba lagi.",
     "Waiting for storage data":"Menunggu data penyimpanan",
@@ -221,7 +235,8 @@
     "DOWNLOAD":"UNDUH","SD CARD · READ ONLY":"KARTU SD · HANYA BACA",
     "This file is larger than the 64 KiB preview limit. Download the original file to inspect it.":"Berkas ini melebihi batas pratinjau 64 KiB. Unduh berkas asli untuk memeriksanya.",
     "READ ONLY · NO FILE CHANGES":"HANYA BACA · BERKAS TIDAK DIUBAH",
-    "CLOSE":"TUTUP","SD CARD · NVS FLASH · PRIVILEGED UPLOAD":"KARTU SD · NVS FLASH · UNGGAH KHUSUS AKUN BERHAK ISTIMEWA",
+    "CLOSE":"TUTUP","SD CARD · NVS FLASH · ADMIN STORAGE TOOLS":"KARTU SD · NVS FLASH · ALAT PENYIMPANAN ADMIN",
+    "Browse the mounted SD card. Administrators can upload files, create folders, and delete files or empty folders.":"Jelajahi kartu SD yang terpasang. Administrator dapat mengunggah berkas, membuat folder, dan menghapus berkas atau folder kosong.",
     "ACCESS / SESSIONS":"AKSES / SESI","Web Clients":"Klien Web",
     "See visitors who contacted the HTTP server and identify authenticated sessions.":"Lihat pengunjung yang menghubungi server HTTP dan identifikasi sesi terautentikasi.",
     "LOCAL AUTHENTICATION":"AUTENTIKASI LOKAL","SIGNED-IN ACCOUNT":"AKUN YANG MASUK",
@@ -1162,6 +1177,15 @@
     return (value / (1024 * 1024 * 1024)).toFixed(1) + " GB";
   }
 
+  function selectedSdFilePaths() {
+    if (state.filesSource !== "sd" || !state.files || !Array.isArray(state.files.items)) return [];
+    const selected = state.filesSelectedPaths;
+    return state.files.items
+      .filter((entry) => entry && entry.type !== "directory" &&
+        selected.has(currentSdRelativePath(entry.name)))
+      .map((entry) => currentSdRelativePath(entry.name));
+  }
+
   function updateStorageSourceTabs() {
     const isNvs = state.filesSource === "nvs";
     const sd = $("#storage-source-sd");
@@ -1171,21 +1195,59 @@
     sd.setAttribute("aria-pressed", String(!isNvs));
     nvs.setAttribute("aria-pressed", String(isNvs));
     $("#file-source-label").textContent = isNvs ? "NVS FLASH" : "SD CARD";
+    const head = $("#file-table-head");
+    if (head) head.classList.toggle("file-table-head-nvs", isNvs);
+
+    const canManage = !isNvs && isAdminRole();
+    const busyMutation = state.filesManagePending || state.filesUploadPending;
+    const newFolder = $("#file-new-folder-trigger");
     const upload = $("#file-upload-trigger");
-    if (upload) {
-      upload.hidden = isNvs || !isAdminRole();
-      upload.disabled = state.filesUploadPending;
-      setLanguageText(upload, state.filesUploadPending ? "Uploading…" : "UPLOAD");
+    const download = $("#file-download-selected-trigger");
+    const deleteSelected = $("#file-delete-selected-trigger");
+    if (newFolder) {
+      newFolder.hidden = !canManage;
+      /* Creating a folder acts on filesPath, never on row selection or list refresh. */
+      newFolder.disabled = busyMutation;
     }
+    if (upload) {
+      upload.hidden = !canManage;
+      /* The upload destination is the currently open directory (filesPath). */
+      upload.disabled = busyMutation;
+    }
+    const downloadCount = selectedSdFilePaths().length;
+    if (download) {
+      download.hidden = !canManage;
+      download.disabled = !canManage || downloadCount === 0 || busyMutation || state.filesPending;
+      const label = $("#file-download-selected-label");
+      if (label) label.textContent = translateValue("Download (") + downloadCount + ")";
+    }
+    if (deleteSelected) {
+      const count = state.filesSelectedPaths.size;
+      deleteSelected.hidden = !canManage;
+      deleteSelected.disabled = !canManage || count === 0 || busyMutation || state.filesPending;
+      deleteSelected.classList.toggle("has-selection", canManage && count > 0);
+      const label = $("#file-delete-selected-label");
+      if (label) label.textContent = translateValue("DELETE (") + count + ")";
+    }
+    const refresh = $("#file-refresh");
+    if (refresh) refresh.disabled = state.filesPending || busyMutation;
   }
 
-  function createStorageRow(rows, nameText, typeText, sizeText, className, onClick, ariaLabel) {
-    const row = document.createElement(onClick ? "button" : "div");
-    if (onClick) row.type = "button";
+  function clearFilesSelection() {
+    state.filesSelectedPaths.clear();
+    updateStorageSourceTabs();
+  }
+
+  function createStorageRow(rows, nameText, typeText, sizeText, className, onClick, ariaLabel, selectionPath, nvsReadOnlyRadio = false) {
+    const selectable = typeof selectionPath === "string" && selectionPath.length > 0;
+    const readOnlyRadio = Boolean(nvsReadOnlyRadio);
+    const row = document.createElement(selectable || readOnlyRadio ? "div" : (onClick ? "button" : "div"));
+    if (onClick && !selectable && !readOnlyRadio) row.type = "button";
     row.className = "file-row" + (className ? " " + className : "");
     const isFolder = typeText === "Folder" || typeText === "Namespace";
-    const name = document.createElement("span");
-    name.className = "file-row-name";
+    const name = document.createElement(selectable || readOnlyRadio ? "button" : "span");
+    if (selectable || readOnlyRadio) name.type = "button";
+    name.className = "file-row-name" + (selectable || readOnlyRadio ? " file-row-name-button" : "");
     const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     icon.setAttribute("viewBox", "0 0 24 24");
     icon.setAttribute("aria-hidden", "true");
@@ -1208,10 +1270,44 @@
     type.textContent = typeText;
     const size = document.createElement("span");
     size.textContent = sizeText;
-    row.append(name, type, size);
-    if (onClick) {
-      if (ariaLabel) row.setAttribute("aria-label", ariaLabel);
-      row.addEventListener("click", onClick);
+    if (selectable) {
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "file-row-select";
+      checkbox.checked = state.filesSelectedPaths.has(selectionPath);
+      checkbox.setAttribute("aria-label", "Select " + nameText);
+      row.classList.add("file-row-selectable");
+      row.classList.toggle("is-selected", checkbox.checked);
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) state.filesSelectedPaths.add(selectionPath);
+        else state.filesSelectedPaths.delete(selectionPath);
+        row.classList.toggle("is-selected", checkbox.checked);
+        updateStorageSourceTabs();
+      });
+      if (onClick) name.addEventListener("click", onClick);
+      if (ariaLabel) name.setAttribute("aria-label", ariaLabel);
+      /* SD selection sits at the far right, matching the NVS row marker. */
+      row.append(name, type, size, checkbox);
+    } else if (readOnlyRadio) {
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.className = "file-row-readonly-radio";
+      radio.disabled = true;
+      radio.tabIndex = -1;
+      radio.setAttribute("aria-label", "Read-only NVS entry; selection is disabled");
+      row.classList.add("file-row-nvs");
+      if (onClick) name.addEventListener("click", onClick);
+      if (ariaLabel) name.setAttribute("aria-label", ariaLabel);
+      row.append(name, type, size, radio);
+    } else {
+      const gutter = document.createElement("span");
+      gutter.className = "file-row-gutter";
+      gutter.setAttribute("aria-hidden", "true");
+      row.append(name, type, size, gutter);
+      if (onClick) {
+        if (ariaLabel) row.setAttribute("aria-label", ariaLabel);
+        row.addEventListener("click", onClick);
+      }
     }
     rows.append(row);
   }
@@ -1220,20 +1316,23 @@
     if (state.filesSource === "nvs") {
       if (!state.filesNamespace) return;
       state.filesNamespace = "";
+      clearFilesSelection();
       closeStorageDialog();
     } else {
       const parts = state.filesPath.split("/").filter(Boolean);
       if (!parts.length) return;
       parts.pop();
       state.filesPath = parts.length ? "/" + parts.join("/") : "/";
+      clearFilesSelection();
     }
     refreshFiles();
   }
 
-  function showStorageDialog(title, meta, content, downloadHref = "") {
+  function showStorageDialog(title, meta, content, downloadHref = "", previewMode = "text") {
     setLanguageText($("#storage-dialog-title"), title || "File preview", Boolean(title));
     $("#storage-dialog-meta").dataset.noTranslate = "true";
     $("#storage-dialog-content").dataset.noTranslate = "true";
+    $("#storage-dialog-content").classList.toggle("storage-hex-preview", previewMode === "hex");
     $("#storage-dialog-meta").textContent = meta || "";
     $("#storage-dialog-content").textContent = content || "";
     const download = $("#storage-dialog-download");
@@ -1257,10 +1356,13 @@
         showToast(data.reason === "not_mounted" ? "The SD card is not mounted." : "File preview is unavailable.");
         return;
       }
-      const metadata = formatFileSize(data.size_bytes) +
-        (data.binary ? " · Binary file" : data.truncated ? " · Preview truncated to 1 KB" : " · Text file");
+      const previewDescription = data.preview_mode === "hex"
+        ? (data.truncated ? "Hex view · first 256 bytes" : "Hex view")
+        : data.truncated ? "Preview truncated to 1 KB" : "Text file";
+      const metadata = formatFileSize(data.size_bytes) + " · " + previewDescription;
       const downloadHref = "/api/files/download?path=" + encodeURIComponent(relativePath);
-      showStorageDialog(data.name || displayName, metadata, data.preview || "", downloadHref);
+      showStorageDialog(data.name || displayName, metadata, data.preview || "",
+                        downloadHref, data.preview_mode || "text");
     } catch (error) {
       if (error && error.status === 401) {
         handleAuthenticationExpired();
@@ -1303,9 +1405,6 @@
     const relativePath = (state.filesPath === "/"
       ? "" : state.filesPath.slice(1) + "/") + file.name;
     state.filesUploadPending = true;
-    const uploadButton = $("#file-upload-trigger");
-    const refreshButton = $("#file-refresh");
-    if (refreshButton) refreshButton.disabled = true;
     updateStorageSourceTabs();
     updateFileState("UPLOADING", "");
     try {
@@ -1327,6 +1426,8 @@
         showToast("Files larger than 8 MiB cannot be uploaded.");
       } else if (error && error.code === "directory_missing") {
         showToast("The selected SD-card directory is no longer available.");
+      } else if (error && error.code === "invalid_path") {
+        showToast("The file name or SD-card path is not valid.");
       } else if (error && error.code === "not_mounted") {
         showToast("The SD card is not mounted.");
       } else if (error && error.code === "same_origin_required") {
@@ -1337,9 +1438,120 @@
     } finally {
       state.filesUploadPending = false;
       if (input) input.value = "";
-      if (refreshButton) refreshButton.disabled = false;
       updateStorageSourceTabs();
-      if (uploadButton) setLanguageText(uploadButton, "UPLOAD");
+    }
+  }
+
+  function currentSdRelativePath(name) {
+    const directory = state.filesPath === "/" ? "" : state.filesPath.slice(1) + "/";
+    return directory + name;
+  }
+
+  async function createSdFolder() {
+    if (!state.auth.authenticated || !isAdminRole() || state.filesSource !== "sd" ||
+        state.filesManagePending || state.filesUploadPending) return;
+    const name = window.prompt(translateValue("Folder name"));
+    if (name === null) return;
+    const folderName = name.trim();
+    if (!folderName || folderName === "." || folderName === ".." ||
+        /[\\/\x00-\x1f\x7f]/.test(folderName)) {
+      showToast(translateValue("Enter one folder name without slashes."));
+      return;
+    }
+
+    state.filesManagePending = true;
+    updateStorageSourceTabs();
+    try {
+      const path = currentSdRelativePath(folderName);
+      await requestJson("/api/files/manage?action=mkdir&path=" + encodeURIComponent(path),
+                        { method: "POST" });
+      showToast(translateValue("Folder created."));
+      await refreshFiles();
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+      } else if (error && error.code === "entry_exists") {
+        showToast("A file or folder with that name already exists.");
+      } else if (error && error.code === "directory_missing") {
+        showToast("The selected SD-card directory is no longer available.");
+      } else {
+        showToast(translateValue("Could not create that folder."));
+      }
+    } finally {
+      state.filesManagePending = false;
+      updateStorageSourceTabs();
+    }
+  }
+
+  function downloadSelectedSdFiles() {
+    if (!state.auth.authenticated || !isAdminRole() || state.filesSource !== "sd" ||
+        state.filesManagePending || state.filesUploadPending || state.filesPending) return;
+    const paths = selectedSdFilePaths();
+    if (paths.length === 0) {
+      showToast(translateValue("Select one or more files to download."));
+      return;
+    }
+
+    /* Start each authenticated download directly from the user's button click.
+     * The browser may ask permission before accepting multiple downloads. */
+    for (const path of paths) {
+      const link = document.createElement("a");
+      link.href = "/api/files/download?path=" + encodeURIComponent(path);
+      link.download = "";
+      link.hidden = true;
+      document.body.append(link);
+      link.click();
+      link.remove();
+    }
+    showToast(translateValue("Started downloading ") + paths.length +
+      translateValue(" file(s)."));
+  }
+
+  async function deleteSelectedSdEntries() {
+    if (!state.auth.authenticated || !isAdminRole() || state.filesSource !== "sd" ||
+        state.filesManagePending || state.filesUploadPending || state.filesPending) return;
+    const paths = Array.from(state.filesSelectedPaths);
+    if (paths.length === 0) return;
+    const names = paths.map((path) => path.split("/").pop());
+    const preview = names.slice(0, 4).join(", ") + (names.length > 4 ? "…" : "");
+    const promptText = translateValue("Delete selected items? Files are permanently removed. Folders must be empty.") +
+      "\n\n" + preview;
+    if (!window.confirm(promptText)) return;
+
+    state.filesManagePending = true;
+    updateStorageSourceTabs();
+    let deleted = 0;
+    let failed = 0;
+    let authenticationExpired = false;
+    try {
+      for (const path of paths) {
+        try {
+          await requestJson("/api/files/manage?action=delete&path=" + encodeURIComponent(path),
+                            { method: "POST" });
+          deleted++;
+        } catch (error) {
+          if (error && error.status === 401) {
+            authenticationExpired = true;
+            break;
+          }
+          failed++;
+        }
+      }
+      if (authenticationExpired) {
+        handleAuthenticationExpired();
+        return;
+      }
+      state.filesSelectedPaths.clear();
+      if (failed === 0) {
+        showToast(translateValue("Deleted ") + deleted + translateValue(" item(s)."));
+      } else {
+        showToast(deleted + " deleted; " + failed +
+          translateValue(" items could not be deleted. Non-empty folders are kept."));
+      }
+      await refreshFiles();
+    } finally {
+      state.filesManagePending = false;
+      updateStorageSourceTabs();
     }
   }
 
@@ -1347,6 +1559,8 @@
     state.files = data;
     updateStorageSourceTabs();
     if (!data || data.available !== true || !Array.isArray(data.items)) {
+      state.filesSelectedPaths.clear();
+      updateStorageSourceTabs();
       const reason = data && data.reason;
       if (reason === "disabled") {
         updateFileState("DISABLED", "");
@@ -1366,6 +1580,11 @@
     }
 
     state.filesPath = typeof data.path === "string" && data.path.startsWith("/") ? data.path : "/";
+    const visiblePaths = new Set(data.items.map((entry) => currentSdRelativePath(entry.name)));
+    for (const selectedPath of Array.from(state.filesSelectedPaths)) {
+      if (!visiblePaths.has(selectedPath)) state.filesSelectedPaths.delete(selectedPath);
+    }
+    updateStorageSourceTabs();
     $("#file-path-label").textContent = state.filesPath;
     const rows = $("#file-rows");
     rows.replaceChildren();
@@ -1388,9 +1607,11 @@
         isDirectory ? "file-row-folder" : "file-row-key",
         isDirectory ? () => {
           state.filesPath = (state.filesPath === "/" ? "" : state.filesPath) + "/" + entry.name;
+          clearFilesSelection();
           refreshFiles();
         } : () => openSdFile(relativePath, entry.name),
-        isDirectory ? "Open folder " + entry.name : "Open file " + entry.name
+        isDirectory ? "Open folder " + entry.name : "Open file " + entry.name,
+        isAdminRole() ? relativePath : ""
       );
     });
 
@@ -1403,7 +1624,7 @@
     $("#storage-summary-title").textContent = "SD card is mounted";
     $("#storage-summary-description").textContent = data.truncated
       ? "Showing the first " + count + " entries. The list is capped to keep responses bounded."
-      : "Read-only listing of the mounted SD-card directory.";
+      : translateValue("Browse the mounted SD card. Administrators can upload files, create folders, and delete files or empty folders.");
     updateFileState("MOUNTED", "online");
   }
 
@@ -1437,7 +1658,7 @@
     if (hasParent) {
       createStorageRow(
         rows, "..", "Namespace", "—", "file-row-folder",
-        navigateToParentDirectory, "Go to parent directory"
+        navigateToParentDirectory, "Go to parent directory", "", true
       );
     }
 
@@ -1450,14 +1671,14 @@
             closeStorageDialog();
             refreshFiles();
           },
-          "Open NVS namespace " + entry.name
+          "Open NVS namespace " + entry.name, "", true
         );
       } else {
         createStorageRow(
           rows, entry.name, entry.type || "Key",
           formatFileSize(entry.size_bytes), "file-row-key",
           () => openNvsValue(entry.name),
-          "Preview NVS key " + entry.name
+          "Preview NVS key " + entry.name, "", true
         );
       }
     });
@@ -1512,8 +1733,13 @@
   }
 
   async function refreshFiles() {
-    if (!state.auth.authenticated || state.filesPending) return;
+    if (!state.auth.authenticated) return;
+    if (state.filesPending) {
+      state.filesRefreshQueued = true;
+      return;
+    }
     state.filesPending = true;
+    updateStorageSourceTabs();
     const button = $("#file-refresh");
     if (button) button.disabled = true;
     updateFileState("REFRESHING", "");
@@ -1547,8 +1773,10 @@
       else renderFiles({ available: false, reason: "error" });
     } finally {
       state.filesPending = false;
-      if (button) button.disabled = false;
-      if (selectionChanged && state.activePage === "files") refreshFiles();
+      const refreshQueued = state.filesRefreshQueued;
+      state.filesRefreshQueued = false;
+      updateStorageSourceTabs();
+      if ((selectionChanged || refreshQueued) && state.activePage === "files") refreshFiles();
     }
   }
 
@@ -3054,6 +3282,9 @@
     $("#sidebar-close").addEventListener("click",closeSidebar);
     $("#sidebar-backdrop").addEventListener("click",closeSidebar);
     $("#file-refresh").addEventListener("click",refreshFiles);
+    $("#file-new-folder-trigger").addEventListener("click",createSdFolder);
+    $("#file-download-selected-trigger").addEventListener("click",downloadSelectedSdFiles);
+    $("#file-delete-selected-trigger").addEventListener("click",deleteSelectedSdEntries);
     $("#file-upload-trigger").addEventListener("click",() => {
       if (state.auth.authenticated && isAdminRole() && state.filesSource === "sd" &&
           !state.filesUploadPending) {

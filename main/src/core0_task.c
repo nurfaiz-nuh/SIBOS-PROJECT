@@ -3,6 +3,7 @@
 
 #include "device_data.h"
 #include "device_monitor.h"
+#include "telemetry_logger.h"
 #include "control_manager.h"
 #include "terminal_command.h"
 #include "terminal_tests.h"
@@ -269,12 +270,32 @@ void core0_task(void *arg)
     ESP_LOGI(TAG, "Independent device monitoring started (poll=%lu ms)",
              (unsigned long)config.poll_interval_ms);
 
-    /* Each enabled device retries independently; no sensor gates the others. */
+#if SIBOS_CFG_STORAGE_TELEMETRY_ENABLE
+    const esp_err_t telemetry_error = telemetry_logger_start();
+    if (telemetry_error == ESP_OK) {
+        ESP_LOGI(TAG, "SD telemetry logging enabled");
+    } else {
+        ESP_LOGW(TAG, "SD telemetry logging did not start: %s",
+                 esp_err_to_name(telemetry_error));
+    }
+#endif
+
+    /* Each enabled device retries independently; no sensor gates the others.
+     * The telemetry path receives a copy of each published snapshot; its
+     * lower-priority worker performs all SD-card I/O outside this poll loop. */
     while (true) {
         err = device_monitor_poll_once();
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "Device snapshot publish failed: %s", esp_err_to_name(err));
         }
+#if SIBOS_CFG_STORAGE_TELEMETRY_ENABLE
+        else {
+            device_data_snapshot_t telemetry_snapshot;
+            if (device_data_get_snapshot(&telemetry_snapshot, 0) == ESP_OK) {
+                (void)telemetry_logger_submit(&telemetry_snapshot);
+            }
+        }
+#endif
         vTaskDelay(pdMS_TO_TICKS(config.poll_interval_ms));
     }
 

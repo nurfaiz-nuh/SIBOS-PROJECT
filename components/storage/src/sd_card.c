@@ -10,6 +10,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
+#include "soc/soc_caps.h"
 
 #define SD_CARD_DMA_BUFFER_SIZE 512U
 #define SD_CARD_DMA_BUFFER_ALIGNMENT 64U
@@ -27,16 +28,19 @@ static uint8_t *s_dma_buffer;
 
 static void sd_card_log_dma_heap(const char *stage)
 {
-    const uint32_t dma_caps = MALLOC_CAP_DMA;
+    const uint32_t internal_dma_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
+    const uint32_t spiram_dma_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA;
     const uint32_t internal_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
 
     ESP_LOGI(TAG,
-             "%s heap: DMA free=%u largest=%u minimum=%u; "
-             "internal free=%u largest=%u",
+             "%s heap: internal-DMA free=%u largest=%u minimum=%u; "
+             "PSRAM-DMA free=%u largest=%u; internal free=%u largest=%u",
              stage,
-             (unsigned)heap_caps_get_free_size(dma_caps),
-             (unsigned)heap_caps_get_largest_free_block(dma_caps),
-             (unsigned)heap_caps_get_minimum_free_size(dma_caps),
+             (unsigned)heap_caps_get_free_size(internal_dma_caps),
+             (unsigned)heap_caps_get_largest_free_block(internal_dma_caps),
+             (unsigned)heap_caps_get_minimum_free_size(internal_dma_caps),
+             (unsigned)heap_caps_get_free_size(spiram_dma_caps),
+             (unsigned)heap_caps_get_largest_free_block(spiram_dma_caps),
              (unsigned)heap_caps_get_free_size(internal_caps),
              (unsigned)heap_caps_get_largest_free_block(internal_caps));
 }
@@ -48,21 +52,40 @@ esp_err_t sd_card_prepare(void)
     }
 
     sd_card_log_dma_heap("before SD buffer reservation");
+#if defined(SOC_PSRAM_DMA_CAPABLE) && SOC_PSRAM_DMA_CAPABLE
+    /*
+     * ESP32-S3 supports DMA-capable PSRAM. Keep this application-owned sector
+     * bounce buffer out of the scarce internal DMA heap; the SDSPI host still
+     * uses its own internal DMA scratch buffer for SPI transactions.
+     */
+    s_dma_buffer = heap_caps_aligned_alloc(
+        SD_CARD_DMA_BUFFER_ALIGNMENT, SD_CARD_DMA_BUFFER_SIZE,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+    if (s_dma_buffer == NULL) {
+        ESP_LOGE(TAG,
+                 "Could not reserve %u-byte DMA-capable PSRAM buffer "
+                 "(PSRAM-DMA free=%u largest=%u)",
+                 (unsigned)SD_CARD_DMA_BUFFER_SIZE,
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA));
+        return ESP_ERR_NO_MEM;
+    }
+    ESP_LOGI(TAG,
+             "Reserved %u-byte DMA-capable SD sector buffer in PSRAM at %p",
+             (unsigned)SD_CARD_DMA_BUFFER_SIZE, (void *)s_dma_buffer);
+#else
+    /* Conservative fallback for targets without PSRAM DMA support. */
     s_dma_buffer = heap_caps_aligned_alloc(
         SD_CARD_DMA_BUFFER_ALIGNMENT, SD_CARD_DMA_BUFFER_SIZE,
         MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (s_dma_buffer == NULL) {
-        ESP_LOGE(TAG,
-                 "Could not reserve %u-byte internal DMA buffer "
-                 "(DMA free=%u largest=%u)",
-                 (unsigned)SD_CARD_DMA_BUFFER_SIZE,
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
-                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
+        ESP_LOGE(TAG, "Could not reserve %u-byte internal DMA SD buffer",
+                 (unsigned)SD_CARD_DMA_BUFFER_SIZE);
         return ESP_ERR_NO_MEM;
     }
-
-    ESP_LOGI(TAG, "Reserved %u-byte DMA-capable SD sector buffer at %p",
-             (unsigned)SD_CARD_DMA_BUFFER_SIZE, (void *)s_dma_buffer);
+    ESP_LOGW(TAG,
+             "Target has no PSRAM-DMA support; SD sector buffer uses internal DMA memory");
+#endif
     sd_card_log_dma_heap("after SD buffer reservation");
     return ESP_OK;
 }

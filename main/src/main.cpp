@@ -5,10 +5,10 @@
 #include "project_config.h"
 #if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
 #include "esp_heap_caps.h"
-#include "storage_manager.h"
 #endif
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 #include "sd_card.h"
+#include "storage_manager.h"
 #endif
 #include "sys_mon.h"
 #include "terminal_log.h"
@@ -47,7 +47,13 @@ static void enable_sd_early_diag_logs(void)
 extern "C" void app_main(void)
 {
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
-    /* Reserve a DMA-capable SD sector buffer before Wi-Fi/HTTP/LVGL use SRAM. */
+    /* Initialize shared FATFS coordination before any task can access the card. */
+    const esp_err_t storage_init_error = storage_manager_init();
+    if (storage_init_error != ESP_OK) {
+        ESP_LOGE(TAG, "Storage manager initialization failed: %s",
+                 esp_err_to_name(storage_init_error));
+    }
+    /* Reserve the SD sector bounce buffer in DMA-capable PSRAM, preserving internal DMA RAM for Wi-Fi. */
     const esp_err_t sd_dma_prepare_error = sd_card_prepare();
 #endif
 

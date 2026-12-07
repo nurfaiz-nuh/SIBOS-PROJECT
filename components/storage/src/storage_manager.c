@@ -6,12 +6,29 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <dirent.h>
+#include <errno.h>
+#include <unistd.h>
 
 #include "project_config.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_heap_caps.h"
 #include "nvs_flash.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 static volatile bool s_nvs_unlocked;
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+static SemaphoreHandle_t s_sd_io_mutex;
+#define STORAGE_SD_MOUNT_MIN_INTERNAL_DMA_FREE_BYTES       4096U
+#define STORAGE_SD_MOUNT_MIN_INTERNAL_DMA_LARGEST_BYTES    1024U
+#define STORAGE_SD_MOUNT_RETRY_INITIAL_MS                  5000U
+#define STORAGE_SD_MOUNT_RETRY_MAX_MS                     60000U
+#define STORAGE_SD_MOUNT_DEFER_LOG_INTERVAL_US (10LL * 1000LL * 1000LL)
+static int64_t s_sd_mount_retry_at_us;
+static int64_t s_sd_last_memory_defer_log_us;
+static uint32_t s_sd_mount_retry_delay_ms;
+#endif
 #if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
 static bool s_sd_early_mount_attempted;
 static esp_err_t s_sd_early_mount_result = ESP_ERR_INVALID_STATE;
@@ -24,6 +41,42 @@ static esp_err_t s_sd_early_mount_result = ESP_ERR_INVALID_STATE;
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 static const char *TAG = "storage_manager";
 #endif
+
+esp_err_t storage_manager_init(void)
+{
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (s_sd_io_mutex != NULL) {
+        return ESP_OK;
+    }
+    s_sd_io_mutex = xSemaphoreCreateMutex();
+    return s_sd_io_mutex != NULL ? ESP_OK : ESP_ERR_NO_MEM;
+#else
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t storage_manager_sd_io_lock(TickType_t timeout_ticks)
+{
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (s_sd_io_mutex == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return xSemaphoreTake(s_sd_io_mutex, timeout_ticks) == pdTRUE
+               ? ESP_OK : ESP_ERR_TIMEOUT;
+#else
+    (void)timeout_ticks;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+void storage_manager_sd_io_unlock(void)
+{
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (s_sd_io_mutex != NULL) {
+        (void)xSemaphoreGive(s_sd_io_mutex);
+    }
+#endif
+}
 
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 static bool relative_path_is_safe(const char *path)
@@ -45,7 +98,8 @@ static bool relative_path_is_safe(const char *path)
         const unsigned char value = *cursor;
         if (value == '\\' || value == ':' || value == '?' || value == '#' ||
             value == '*' || value == '"' || value == '<' || value == '>' ||
-            value == '|' || value < 0x20U || value == 0x7fU) {
+            value == '|' || (value != '\0' && value < 0x20U) ||
+            value == 0x7fU) {
             return false;
         }
 
@@ -100,28 +154,104 @@ bool storage_manager_sd_is_mounted(void)
 #endif
 }
 
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+static void sd_mount_schedule_retry(bool mount_attempt_failed)
+{
+    if (mount_attempt_failed) {
+        if (s_sd_mount_retry_delay_ms == 0U) {
+            s_sd_mount_retry_delay_ms = STORAGE_SD_MOUNT_RETRY_INITIAL_MS;
+        } else if (s_sd_mount_retry_delay_ms < STORAGE_SD_MOUNT_RETRY_MAX_MS) {
+            const uint32_t doubled = s_sd_mount_retry_delay_ms * 2U;
+            s_sd_mount_retry_delay_ms = doubled > STORAGE_SD_MOUNT_RETRY_MAX_MS
+                                            ? STORAGE_SD_MOUNT_RETRY_MAX_MS
+                                            : doubled;
+        }
+    } else if (s_sd_mount_retry_delay_ms == 0U) {
+        s_sd_mount_retry_delay_ms = STORAGE_SD_MOUNT_RETRY_INITIAL_MS;
+    }
+
+    s_sd_mount_retry_at_us = esp_timer_get_time() +
+                             ((int64_t)s_sd_mount_retry_delay_ms * 1000LL);
+}
+
+static bool sd_mount_has_internal_dma_headroom(void)
+{
+    const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
+    const uint32_t free_bytes = heap_caps_get_free_size(caps);
+    const uint32_t largest_block = heap_caps_get_largest_free_block(caps);
+    if (free_bytes >= STORAGE_SD_MOUNT_MIN_INTERNAL_DMA_FREE_BYTES &&
+        largest_block >= STORAGE_SD_MOUNT_MIN_INTERNAL_DMA_LARGEST_BYTES) {
+        return true;
+    }
+
+    const int64_t now_us = esp_timer_get_time();
+    if (s_sd_last_memory_defer_log_us == 0 ||
+        now_us - s_sd_last_memory_defer_log_us >= STORAGE_SD_MOUNT_DEFER_LOG_INTERVAL_US) {
+        ESP_LOGW(TAG,
+                 "Deferring SD mount to protect Wi-Fi/internal DMA reserve: "
+                 "free=%u largest=%u (required >=%u free, >=%u contiguous)",
+                 (unsigned)free_bytes, (unsigned)largest_block,
+                 (unsigned)STORAGE_SD_MOUNT_MIN_INTERNAL_DMA_FREE_BYTES,
+                 (unsigned)STORAGE_SD_MOUNT_MIN_INTERNAL_DMA_LARGEST_BYTES);
+        s_sd_last_memory_defer_log_us = now_us;
+    }
+    return false;
+}
+#endif
+
 esp_err_t storage_manager_sd_ensure_mounted(void)
 {
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    esp_err_t error = storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
+    if (error != ESP_OK) {
+        return error;
+    }
+
     if (sd_card_is_mounted()) {
+        s_sd_mount_retry_at_us = 0;
+        s_sd_mount_retry_delay_ms = 0U;
+        s_sd_last_memory_defer_log_us = 0;
+        storage_manager_sd_io_unlock();
         return ESP_OK;
     }
 #if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
     if (s_sd_early_mount_attempted) {
-        return s_sd_early_mount_result;
+        error = s_sd_early_mount_result;
+        storage_manager_sd_io_unlock();
+        return error;
     }
 #endif
 
+    const int64_t now_us = esp_timer_get_time();
+    if (s_sd_mount_retry_at_us > now_us) {
+        storage_manager_sd_io_unlock();
+        return ESP_ERR_TIMEOUT;
+    }
+
+    /* Do not begin SPI3/card probing while Wi-Fi has too little internal DMA RAM. */
+    if (!sd_mount_has_internal_dma_headroom()) {
+        sd_mount_schedule_retry(false);
+        storage_manager_sd_io_unlock();
+        return ESP_ERR_NO_MEM;
+    }
+
     /* Never auto-format inserted media: preserve existing card contents. */
-    const esp_err_t error =
-        sd_card_mount(STORAGE_MANAGER_SD_MOUNT_POINT, false);
+    error = sd_card_mount(STORAGE_MANAGER_SD_MOUNT_POINT, false);
     if (error != ESP_OK && sd_card_is_mounted()) {
-        /* Another subsystem may have completed the mount concurrently. */
-        return ESP_OK;
+        /* A mount completed while another caller was waiting for the mutex. */
+        error = ESP_OK;
     }
-    if (error != ESP_OK) {
-        ESP_LOGW(TAG, "SD-card mount failed: %s", esp_err_to_name(error));
+    if (error == ESP_OK) {
+        s_sd_mount_retry_at_us = 0;
+        s_sd_mount_retry_delay_ms = 0U;
+        s_sd_last_memory_defer_log_us = 0;
+        ESP_LOGI(TAG, "SD card mounted successfully after internal-DMA headroom check");
+    } else {
+        sd_mount_schedule_retry(true);
+        ESP_LOGW(TAG, "SD-card mount failed: %s; retry in %lu ms",
+                 esp_err_to_name(error), (unsigned long)s_sd_mount_retry_delay_ms);
     }
+    storage_manager_sd_io_unlock();
     return error;
 #else
     return ESP_ERR_NOT_SUPPORTED;
@@ -131,8 +261,14 @@ esp_err_t storage_manager_sd_ensure_mounted(void)
 esp_err_t storage_manager_sd_early_mount(void)
 {
 #if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
+    esp_err_t error = storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
+    if (error != ESP_OK) {
+        return error;
+    }
     if (s_sd_early_mount_attempted) {
-        return s_sd_early_mount_result;
+        error = s_sd_early_mount_result;
+        storage_manager_sd_io_unlock();
+        return error;
     }
 
     /* Mark before touching the hardware so no later caller can retry it. */
@@ -150,7 +286,9 @@ esp_err_t storage_manager_sd_early_mount(void)
                  "later File Manager refreshes will not retry",
                  esp_err_to_name(s_sd_early_mount_result));
     }
-    return s_sd_early_mount_result;
+    error = s_sd_early_mount_result;
+    storage_manager_sd_io_unlock();
+    return error;
 #else
     return ESP_ERR_NOT_SUPPORTED;
 #endif
@@ -190,8 +328,13 @@ esp_err_t storage_manager_sd_list(const char *relative_path,
         return ESP_ERR_INVALID_SIZE;
     }
 
+    error = storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
+    if (error != ESP_OK) {
+        return error;
+    }
     DIR *directory = opendir(directory_path);
     if (directory == NULL) {
+        storage_manager_sd_io_unlock();
         return ESP_ERR_NOT_FOUND;
     }
 
@@ -236,6 +379,7 @@ esp_err_t storage_manager_sd_list(const char *relative_path,
     }
 
     closedir(directory);
+    storage_manager_sd_io_unlock();
     if (*count > 1U) {
         qsort(entries, *count, sizeof(entries[0]), entry_compare);
     }
@@ -278,8 +422,13 @@ esp_err_t storage_manager_sd_read_preview(const char *relative_path,
         return ESP_ERR_INVALID_SIZE;
     }
 
+    error = storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
+    if (error != ESP_OK) {
+        return error;
+    }
     struct stat info = {0};
     if (stat(full_path, &info) != 0 || S_ISDIR(info.st_mode)) {
+        storage_manager_sd_io_unlock();
         return ESP_ERR_NOT_FOUND;
     }
     *file_size = (uint64_t)info.st_size;
@@ -288,18 +437,21 @@ esp_err_t storage_manager_sd_read_preview(const char *relative_path,
                  "SD preview refused for oversized file (%llu bytes; limit=%llu)",
                  (unsigned long long)*file_size,
                  (unsigned long long)STORAGE_MANAGER_SD_PREVIEW_MAX_FILE_BYTES);
+        storage_manager_sd_io_unlock();
         return ESP_ERR_INVALID_SIZE;
     }
 
     FILE *file = fopen(full_path, "rb");
     if (file == NULL) {
+        storage_manager_sd_io_unlock();
         return ESP_FAIL;
     }
 
     const size_t bytes_read = fread(preview, 1U, preview_size - 1U, file);
     const bool read_failed = ferror(file) != 0;
-    (void)fclose(file);
-    if (read_failed) {
+    const int close_result = fclose(file);
+    storage_manager_sd_io_unlock();
+    if (read_failed || close_result != 0) {
         preview[0] = '\0';
         return ESP_FAIL;
     }
@@ -329,6 +481,141 @@ esp_err_t storage_manager_sd_read_preview(const char *relative_path,
     return ESP_OK;
 #else
     (void)relative_path;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t storage_manager_sd_ensure_directory(const char *relative_path)
+{
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (!relative_path_is_safe(relative_path) || relative_path[0] == '\0') {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t error = storage_manager_sd_ensure_mounted();
+    if (error != ESP_OK) return error;
+
+    char relative_copy[STORAGE_MANAGER_SD_PATH_MAX];
+    if (strlcpy(relative_copy, relative_path, sizeof(relative_copy)) >=
+        sizeof(relative_copy)) return ESP_ERR_INVALID_SIZE;
+
+    char current_path[STORAGE_MANAGER_SD_PATH_MAX + 16U];
+    const int root_length = snprintf(current_path, sizeof(current_path), "%s",
+                                     STORAGE_MANAGER_SD_MOUNT_POINT);
+    if (root_length < 0 || (size_t)root_length >= sizeof(current_path)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    error = storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
+    if (error != ESP_OK) return error;
+
+    char *component = relative_copy;
+    while (component != NULL) {
+        char *slash = strchr(component, '/');
+        if (slash != NULL) *slash = '\0';
+        const size_t used = strlen(current_path);
+        const int appended = snprintf(current_path + used,
+                                       sizeof(current_path) - used,
+                                       "/%s", component);
+        if (appended < 0 || (size_t)appended >= sizeof(current_path) - used) {
+            error = ESP_ERR_INVALID_SIZE;
+            break;
+        }
+
+        if (mkdir(current_path, 0775) != 0) {
+            if (errno != EEXIST) {
+                error = ESP_FAIL;
+                break;
+            }
+            struct stat info = {0};
+            if (stat(current_path, &info) != 0 || !S_ISDIR(info.st_mode)) {
+                error = ESP_ERR_INVALID_STATE;
+                break;
+            }
+        }
+        component = (slash != NULL) ? slash + 1 : NULL;
+    }
+    storage_manager_sd_io_unlock();
+    return error;
+#else
+    (void)relative_path;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t storage_manager_sd_append_text(const char *relative_path,
+                                         const char *header,
+                                         const char *text,
+                                         size_t text_length,
+                                         size_t *written_bytes)
+{
+    if (written_bytes != NULL) *written_bytes = 0U;
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (!relative_path_is_safe(relative_path) || relative_path[0] == '\0' ||
+        text == NULL || (header == NULL && text_length == 0U)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t error = storage_manager_sd_ensure_mounted();
+    if (error != ESP_OK) return error;
+
+    char full_path[STORAGE_MANAGER_SD_PATH_MAX + 16U] = {0};
+    const int path_length = snprintf(full_path, sizeof(full_path), "%s/%s",
+                                     STORAGE_MANAGER_SD_MOUNT_POINT,
+                                     relative_path);
+    if (path_length < 0 || (size_t)path_length >= sizeof(full_path)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    error = storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
+    if (error != ESP_OK) return error;
+
+    struct stat info = {0};
+    bool write_header = false;
+    if (stat(full_path, &info) == 0) {
+        if (S_ISDIR(info.st_mode)) {
+            storage_manager_sd_io_unlock();
+            return ESP_ERR_INVALID_STATE;
+        }
+        write_header = info.st_size == 0;
+    } else if (errno == ENOENT) {
+        write_header = true;
+    } else {
+        storage_manager_sd_io_unlock();
+        return ESP_FAIL;
+    }
+
+    FILE *file = fopen(full_path, "ab");
+    if (file == NULL) {
+        storage_manager_sd_io_unlock();
+        return ESP_FAIL;
+    }
+
+    size_t total_written = 0U;
+    bool failed = false;
+    if (write_header && header != NULL && header[0] != '\0') {
+        const size_t header_length = strlen(header);
+        if (fwrite(header, 1U, header_length, file) != header_length) {
+            failed = true;
+        } else {
+            total_written += header_length;
+        }
+    }
+    if (!failed && text_length > 0U) {
+        const size_t actual = fwrite(text, 1U, text_length, file);
+        total_written += actual;
+        if (actual != text_length) failed = true;
+    }
+    if (fflush(file) != 0) failed = true;
+    if (fclose(file) != 0) failed = true;
+    storage_manager_sd_io_unlock();
+
+    if (written_bytes != NULL) *written_bytes = total_written;
+    return failed ? ESP_FAIL : ESP_OK;
+#else
+    (void)relative_path;
+    (void)header;
+    (void)text;
+    (void)text_length;
+    (void)written_bytes;
     return ESP_ERR_NOT_SUPPORTED;
 #endif
 }
