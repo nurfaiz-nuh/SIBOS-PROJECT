@@ -169,10 +169,13 @@ Commands are case-insensitive:
 | `pzdc check` | Show PZEM-017 connectivity and recovery status |
 | `pzac check` | Show PZEM-004T connectivity and recovery status |
 | `card check` | Check the SD card by mounting at `/sdcard` without formatting |
+| `card diag` | Compare 7/8 December directory entries and read-only file opens; no card writes or repairs |
 | `disp check` | Query Display/LVGL state on Core 1 |
 | `ina data`, `rtc data`, `dsb data`, `pzdc data`, `pzac data` | Print the latest published measurements |
 | `ina data core1` | Request the same latest snapshot through Core 1 |
 | `help` | Show the command list |
+
+The `card diag` command is a targeted, read-only investigation for the December 7/8 telemetry directories. It holds the shared SD I/O lock while listing directory entries and measuring `stat`, read-only `open`, and a 32-byte `read` for the three CSV files. Entry names are escaped in the diagnostic log. It does not create, truncate, write, delete, format or repair anything. Run it from the USB Serial/JTAG command console and preserve the `terminal_command` SD diagnostic log lines.
 
 The measurement commands accept an optional `core0` or `core1` suffix.
 Without one, requests are handled by Core 0. A `check` command never accepts

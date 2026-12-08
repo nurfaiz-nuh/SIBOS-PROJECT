@@ -64,6 +64,23 @@ extern "C" void app_main(void)
         ESP_LOGE(TAG, "Early SD DMA buffer reservation failed: %s",
                  esp_err_to_name(sd_dma_prepare_error));
     }
+#if !SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
+    /*
+     * Mount while internal DMA RAM is still plentiful, before Wi-Fi/HTTP/LVGL
+     * allocate their runtime buffers and task stacks. This is a normal mount
+     * attempt: failures retain the storage manager's ordinary retry schedule.
+     */
+    if (storage_init_error == ESP_OK && sd_dma_prepare_error == ESP_OK) {
+        const esp_err_t sd_boot_mount_error = storage_manager_sd_ensure_mounted();
+        if (sd_boot_mount_error == ESP_OK) {
+            ESP_LOGI(TAG, "SD card mounted during pre-network startup");
+        } else {
+            ESP_LOGW(TAG,
+                     "Pre-network SD mount was unavailable (%s); normal retries remain enabled",
+                     esp_err_to_name(sd_boot_mount_error));
+        }
+    }
+#endif
 #endif
 
 #if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT

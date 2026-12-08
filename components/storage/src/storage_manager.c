@@ -7,12 +7,14 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include "project_config.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
+#include "esp_vfs_fat.h"
 #include "esp_partition.h"
 #include "nvs_flash.h"
 #include "esp_littlefs.h"
@@ -29,9 +31,18 @@ static SemaphoreHandle_t s_sd_io_mutex;
 #define STORAGE_SD_MOUNT_RETRY_INITIAL_MS                  5000U
 #define STORAGE_SD_MOUNT_RETRY_MAX_MS                     60000U
 #define STORAGE_SD_MOUNT_DEFER_LOG_INTERVAL_US (10LL * 1000LL * 1000LL)
+#define STORAGE_SD_INFO_REFRESH_INTERVAL_US    (30LL * 1000LL * 1000LL)
+#define STORAGE_SD_INFO_RETRY_INTERVAL_US       (5LL * 1000LL * 1000LL)
 static int64_t s_sd_mount_retry_at_us;
 static int64_t s_sd_last_memory_defer_log_us;
 static uint32_t s_sd_mount_retry_delay_ms;
+static portMUX_TYPE s_sd_stats_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint64_t s_sd_cached_total_bytes;
+static uint64_t s_sd_cached_free_bytes;
+static int64_t s_sd_stats_last_success_us;
+static int64_t s_sd_stats_last_attempt_us;
+static bool s_sd_stats_cache_valid;
+static bool s_sd_stats_dirty = true;
 #endif
 #if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
 static bool s_sd_early_mount_attempted;
@@ -268,6 +279,118 @@ void storage_manager_sd_io_unlock(void)
 #endif
 }
 
+void storage_manager_sd_stats_invalidate(void)
+{
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    portENTER_CRITICAL(&s_sd_stats_mux);
+    s_sd_stats_dirty = true;
+    /* Let the next system snapshot request the refresh immediately. */
+    s_sd_stats_last_attempt_us = 0;
+    portEXIT_CRITICAL(&s_sd_stats_mux);
+#endif
+}
+
+esp_err_t storage_manager_sd_get_info_cached(uint64_t *total_bytes,
+                                             uint64_t *free_bytes,
+                                             bool *valid)
+{
+    if (total_bytes == NULL || free_bytes == NULL || valid == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *total_bytes = 0U;
+    *free_bytes = 0U;
+    *valid = false;
+
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (!sd_card_is_mounted()) {
+        portENTER_CRITICAL(&s_sd_stats_mux);
+        s_sd_cached_total_bytes = 0U;
+        s_sd_cached_free_bytes = 0U;
+        s_sd_stats_cache_valid = false;
+        s_sd_stats_dirty = true;
+        s_sd_stats_last_success_us = 0;
+        s_sd_stats_last_attempt_us = 0;
+        portEXIT_CRITICAL(&s_sd_stats_mux);
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    const int64_t now_us = esp_timer_get_time();
+    bool refresh_due = false;
+    portENTER_CRITICAL(&s_sd_stats_mux);
+    if (s_sd_stats_dirty || !s_sd_stats_cache_valid) {
+        refresh_due = s_sd_stats_last_attempt_us == 0 ||
+                      now_us - s_sd_stats_last_attempt_us >=
+                          STORAGE_SD_INFO_RETRY_INTERVAL_US;
+    } else {
+        refresh_due = s_sd_stats_last_success_us == 0 ||
+                      now_us - s_sd_stats_last_success_us >=
+                          STORAGE_SD_INFO_REFRESH_INTERVAL_US;
+    }
+    if (refresh_due) {
+        s_sd_stats_last_attempt_us = now_us;
+    }
+    portEXIT_CRITICAL(&s_sd_stats_mux);
+
+    if (refresh_due) {
+        esp_err_t refresh_error =
+            storage_manager_sd_io_lock(0);
+        if (refresh_error == ESP_OK) {
+            uint64_t refreshed_total_bytes = 0U;
+            uint64_t refreshed_free_bytes = 0U;
+            if (sd_card_is_mounted()) {
+                refresh_error = esp_vfs_fat_info(
+                    STORAGE_MANAGER_SD_MOUNT_POINT,
+                    &refreshed_total_bytes, &refreshed_free_bytes);
+            } else {
+                refresh_error = ESP_ERR_INVALID_STATE;
+            }
+
+            /*
+             * Publish the result before releasing the SD mutex. Otherwise a
+             * filesystem mutation could run after the FATFS query, invalidate
+             * the cache, and then be overwritten by this older query result.
+             */
+            if (refresh_error == ESP_OK && refreshed_total_bytes > 0U &&
+                refreshed_free_bytes <= refreshed_total_bytes) {
+                portENTER_CRITICAL(&s_sd_stats_mux);
+                s_sd_cached_total_bytes = refreshed_total_bytes;
+                s_sd_cached_free_bytes = refreshed_free_bytes;
+                s_sd_stats_cache_valid = true;
+                s_sd_stats_dirty = false;
+                s_sd_stats_last_success_us = now_us;
+                portEXIT_CRITICAL(&s_sd_stats_mux);
+            } else {
+                portENTER_CRITICAL(&s_sd_stats_mux);
+                s_sd_stats_dirty = true;
+                portEXIT_CRITICAL(&s_sd_stats_mux);
+            }
+            storage_manager_sd_io_unlock();
+
+            if (refresh_error != ESP_OK || refreshed_total_bytes == 0U ||
+                refreshed_free_bytes > refreshed_total_bytes) {
+                ESP_LOGD(TAG, "SD capacity refresh did not complete: %s",
+                         esp_err_to_name(refresh_error == ESP_OK
+                                             ? ESP_ERR_INVALID_SIZE
+                                             : refresh_error));
+            }
+        } else {
+            portENTER_CRITICAL(&s_sd_stats_mux);
+            s_sd_stats_dirty = true;
+            portEXIT_CRITICAL(&s_sd_stats_mux);
+        }
+    }
+
+    portENTER_CRITICAL(&s_sd_stats_mux);
+    *total_bytes = s_sd_cached_total_bytes;
+    *free_bytes = s_sd_cached_free_bytes;
+    *valid = s_sd_stats_cache_valid;
+    portEXIT_CRITICAL(&s_sd_stats_mux);
+    return *valid ? ESP_OK : ESP_ERR_NOT_FOUND;
+#else
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 static bool relative_path_is_safe(const char *path)
 {
@@ -437,6 +560,7 @@ esp_err_t storage_manager_sd_ensure_mounted(void)
         s_sd_mount_retry_at_us = 0;
         s_sd_mount_retry_delay_ms = 0U;
         s_sd_last_memory_defer_log_us = 0;
+        storage_manager_sd_stats_invalidate();
         ESP_LOGI(TAG, "SD card mounted successfully after internal-DMA headroom check");
     } else {
         sd_mount_schedule_retry(true);
@@ -471,6 +595,7 @@ esp_err_t storage_manager_sd_early_mount(void)
     s_sd_early_mount_result =
         sd_card_mount(STORAGE_MANAGER_SD_MOUNT_POINT, false);
     if (s_sd_early_mount_result == ESP_OK) {
+        storage_manager_sd_stats_invalidate();
         ESP_LOGI(TAG, "SD early-mount diagnostic: card mounted successfully");
     } else {
         ESP_LOGW(TAG,
@@ -700,6 +825,7 @@ esp_err_t storage_manager_sd_ensure_directory(const char *relative_path)
     error = storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
     if (error != ESP_OK) return error;
 
+    bool created_directory = false;
     char *component = relative_copy;
     while (component != NULL) {
         char *slash = strchr(component, '/');
@@ -723,10 +849,15 @@ esp_err_t storage_manager_sd_ensure_directory(const char *relative_path)
                 error = ESP_ERR_INVALID_STATE;
                 break;
             }
+        } else {
+            created_directory = true;
         }
         component = (slash != NULL) ? slash + 1 : NULL;
     }
     storage_manager_sd_io_unlock();
+    if (error == ESP_OK && created_directory) {
+        storage_manager_sd_stats_invalidate();
+    }
     return error;
 #else
     (void)relative_path;
@@ -757,32 +888,94 @@ esp_err_t storage_manager_sd_append_text(const char *relative_path,
         return ESP_ERR_INVALID_SIZE;
     }
 
+    const int64_t append_started_us = esp_timer_get_time();
+    int64_t lock_wait_us = 0;
+    int64_t stat_us = 0;
+    int64_t open_us = 0;
+    int64_t fdopen_us = 0;
+    int64_t write_us = 0;
+    int64_t flush_us = 0;
+    int64_t close_us = 0;
+
+    int64_t stage_started_us = esp_timer_get_time();
     error = storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
-    if (error != ESP_OK) return error;
+    lock_wait_us = esp_timer_get_time() - stage_started_us;
+    if (error != ESP_OK) {
+        ESP_LOGW(TAG,
+                 "SD append timing: %s lock=%lld us result=%s",
+                 relative_path, (long long)lock_wait_us,
+                 esp_err_to_name(error));
+        return error;
+    }
 
     struct stat info = {0};
     bool write_header = false;
-    if (stat(full_path, &info) == 0) {
+    stage_started_us = esp_timer_get_time();
+    const int stat_result = stat(full_path, &info);
+    const int stat_errno = errno;
+    stat_us = esp_timer_get_time() - stage_started_us;
+    if (stat_result == 0) {
         if (S_ISDIR(info.st_mode)) {
             storage_manager_sd_io_unlock();
+            ESP_LOGW(TAG,
+                     "SD append timing: %s lock=%lld us stat=%lld us "
+                     "result=%s",
+                     relative_path, (long long)lock_wait_us,
+                     (long long)stat_us,
+                     esp_err_to_name(ESP_ERR_INVALID_STATE));
             return ESP_ERR_INVALID_STATE;
         }
         write_header = info.st_size == 0;
-    } else if (errno == ENOENT) {
+    } else if (stat_errno == ENOENT) {
         write_header = true;
     } else {
         storage_manager_sd_io_unlock();
+        ESP_LOGW(TAG,
+                 "SD append timing: %s lock=%lld us stat=%lld us result=ESP_FAIL errno=%d",
+                 relative_path, (long long)lock_wait_us,
+                 (long long)stat_us, stat_errno);
         return ESP_FAIL;
     }
 
-    FILE *file = fopen(full_path, "ab");
-    if (file == NULL) {
+    /*
+     * Split the former fopen("ab") call into its POSIX VFS open and newlib
+     * FILE-stream setup. O_WRONLY|O_CREAT|O_APPEND matches the flags used by
+     * fopen("ab"); fdopen() then wraps the already-open descriptor.
+     */
+    stage_started_us = esp_timer_get_time();
+    const int file_descriptor =
+        open(full_path, O_WRONLY | O_CREAT | O_APPEND, 0666);
+    const int open_errno = errno;
+    open_us = esp_timer_get_time() - stage_started_us;
+    if (file_descriptor < 0) {
         storage_manager_sd_io_unlock();
+        ESP_LOGW(TAG,
+                 "SD append timing: %s lock=%lld us stat=%lld us "
+                 "open=%lld us result=ESP_FAIL errno=%d",
+                 relative_path, (long long)lock_wait_us,
+                 (long long)stat_us, (long long)open_us, open_errno);
+        return ESP_FAIL;
+    }
+
+    stage_started_us = esp_timer_get_time();
+    FILE *file = fdopen(file_descriptor, "ab");
+    const int fdopen_errno = errno;
+    fdopen_us = esp_timer_get_time() - stage_started_us;
+    if (file == NULL) {
+        (void)close(file_descriptor);
+        storage_manager_sd_io_unlock();
+        ESP_LOGW(TAG,
+                 "SD append timing: %s lock=%lld us stat=%lld us "
+                 "open=%lld us fdopen=%lld us result=ESP_FAIL errno=%d",
+                 relative_path, (long long)lock_wait_us,
+                 (long long)stat_us, (long long)open_us,
+                 (long long)fdopen_us, fdopen_errno);
         return ESP_FAIL;
     }
 
     size_t total_written = 0U;
     bool failed = false;
+    stage_started_us = esp_timer_get_time();
     if (write_header && header != NULL && header[0] != '\0') {
         const size_t header_length = strlen(header);
         if (fwrite(header, 1U, header_length, file) != header_length) {
@@ -796,12 +989,34 @@ esp_err_t storage_manager_sd_append_text(const char *relative_path,
         total_written += actual;
         if (actual != text_length) failed = true;
     }
+    write_us = esp_timer_get_time() - stage_started_us;
+
+    stage_started_us = esp_timer_get_time();
     if (fflush(file) != 0) failed = true;
+    flush_us = esp_timer_get_time() - stage_started_us;
+
+    stage_started_us = esp_timer_get_time();
     if (fclose(file) != 0) failed = true;
+    close_us = esp_timer_get_time() - stage_started_us;
     storage_manager_sd_io_unlock();
 
+    const esp_err_t append_result = failed ? ESP_FAIL : ESP_OK;
+    const int64_t append_elapsed_us = esp_timer_get_time() - append_started_us;
+    ESP_LOGI(TAG,
+             "SD append timing: %s lock=%lld us stat=%lld us open=%lld us "
+             "fdopen=%lld us write=%lld us flush=%lld us close=%lld us "
+             "total=%lld us "
+             "bytes=%u result=%s",
+             relative_path,
+             (long long)lock_wait_us, (long long)stat_us,
+             (long long)open_us, (long long)fdopen_us,
+             (long long)write_us, (long long)flush_us,
+             (long long)close_us,
+             (long long)append_elapsed_us, (unsigned)total_written,
+             esp_err_to_name(append_result));
+
     if (written_bytes != NULL) *written_bytes = total_written;
-    return failed ? ESP_FAIL : ESP_OK;
+    return append_result;
 #else
     (void)relative_path;
     (void)header;

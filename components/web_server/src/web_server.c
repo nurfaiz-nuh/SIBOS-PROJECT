@@ -1224,31 +1224,41 @@ static int sd_web_mkdir(const char *path, mode_t mode)
 {
     if (storage_manager_sd_io_lock(pdMS_TO_TICKS(10000)) != ESP_OK) { errno = EBUSY; return -1; }
     const int result = mkdir(path, mode); const int saved_errno = errno;
-    storage_manager_sd_io_unlock(); errno = saved_errno; return result;
+    storage_manager_sd_io_unlock();
+    if (result == 0) storage_manager_sd_stats_invalidate();
+    errno = saved_errno; return result;
 }
 static int sd_web_rmdir(const char *path)
 {
     if (storage_manager_sd_io_lock(pdMS_TO_TICKS(10000)) != ESP_OK) { errno = EBUSY; return -1; }
     const int result = rmdir(path); const int saved_errno = errno;
-    storage_manager_sd_io_unlock(); errno = saved_errno; return result;
+    storage_manager_sd_io_unlock();
+    if (result == 0) storage_manager_sd_stats_invalidate();
+    errno = saved_errno; return result;
 }
 static int sd_web_unlink(const char *path)
 {
     if (storage_manager_sd_io_lock(pdMS_TO_TICKS(10000)) != ESP_OK) { errno = EBUSY; return -1; }
     const int result = unlink(path); const int saved_errno = errno;
-    storage_manager_sd_io_unlock(); errno = saved_errno; return result;
+    storage_manager_sd_io_unlock();
+    if (result == 0) storage_manager_sd_stats_invalidate();
+    errno = saved_errno; return result;
 }
 static int sd_web_remove(const char *path)
 {
     if (storage_manager_sd_io_lock(pdMS_TO_TICKS(10000)) != ESP_OK) { errno = EBUSY; return -1; }
     const int result = remove(path); const int saved_errno = errno;
-    storage_manager_sd_io_unlock(); errno = saved_errno; return result;
+    storage_manager_sd_io_unlock();
+    if (result == 0) storage_manager_sd_stats_invalidate();
+    errno = saved_errno; return result;
 }
 static int sd_web_rename(const char *source, const char *destination)
 {
     if (storage_manager_sd_io_lock(pdMS_TO_TICKS(10000)) != ESP_OK) { errno = EBUSY; return -1; }
     const int result = rename(source, destination); const int saved_errno = errno;
-    storage_manager_sd_io_unlock(); errno = saved_errno; return result;
+    storage_manager_sd_io_unlock();
+    if (result == 0) storage_manager_sd_stats_invalidate();
+    errno = saved_errno; return result;
 }
 static FILE *sd_web_fopen(const char *path, const char *mode)
 {
@@ -3369,8 +3379,12 @@ static esp_err_t http_server_start(void)
     config.server_port = SIBOS_CFG_WEB_SERVER_PORT;
     config.stack_size = SIBOS_CFG_WEB_SERVER_HTTPD_STACK_SIZE;
     config.task_priority = 2U;
-    /* Includes SD, LittleFS, NVS, account, telemetry and terminal routes. */
-    config.max_uri_handlers = 40;
+    /*
+     * The current server registers 43 handlers (including six flash-file
+     * routes). Keep headroom for future API additions; the Remembered
+     * Sessions endpoints raised the count above the previous limit of 40.
+     */
+    config.max_uri_handlers = 48U;
     config.lru_purge_enable = true;
     /* Keep HTTP request handling on Core 0 and below LVGL's swdraw priority. */
     config.core_id = 0;
@@ -3549,6 +3563,30 @@ static esp_err_t http_server_start(void)
         .handler = output_post_handler,
         .user_ctx = NULL,
     };
+    static const httpd_uri_t remembered_sessions_uri = {
+        .uri = "/api/auth/remembered",
+        .method = HTTP_GET,
+        .handler = web_auth_remembered_sessions_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t remembered_revoke_uri = {
+        .uri = "/api/auth/remembered/revoke",
+        .method = HTTP_POST,
+        .handler = web_auth_remembered_revoke_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t remembered_revoke_account_uri = {
+        .uri = "/api/auth/remembered/revoke-account",
+        .method = HTTP_POST,
+        .handler = web_auth_remembered_revoke_account_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t remembered_revoke_all_uri = {
+        .uri = "/api/auth/remembered/revoke-all",
+        .method = HTTP_POST,
+        .handler = web_auth_remembered_revoke_all_handler,
+        .user_ctx = NULL,
+    };
     static const httpd_uri_t clients_uri = {
         .uri = "/api/clients",
         .method = HTTP_GET,
@@ -3607,6 +3645,10 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_user_role_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_admin_credentials_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_nvs_pin_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &remembered_sessions_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &remembered_revoke_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &remembered_revoke_account_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &remembered_revoke_all_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &status_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_uri);

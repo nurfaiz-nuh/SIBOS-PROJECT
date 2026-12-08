@@ -6,7 +6,7 @@
 #include "esp_heap_caps.h"
 #include "esp_partition.h"
 #include "esp_timer.h"
-#include "esp_vfs_fat.h"
+#include "storage_manager.h"
 #include "esp_littlefs.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
@@ -129,7 +129,10 @@ static void collect_sd(sys_mon_sd_stats_t *out, bool enabled, bool mounted,
 
     uint64_t total_bytes = 0U;
     uint64_t free_bytes = 0U;
-    if (esp_vfs_fat_info(mount_point, &total_bytes, &free_bytes) != ESP_OK) return;
+    bool stats_valid = false;
+    (void)storage_manager_sd_get_info_cached(
+        &total_bytes, &free_bytes, &stats_valid);
+    if (!stats_valid) return;
 
     out->total_bytes = total_bytes;
     out->free_bytes = free_bytes;

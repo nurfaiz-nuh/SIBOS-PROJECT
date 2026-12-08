@@ -172,6 +172,41 @@ body,.sidebar,.topbar,.panel,.info-card,.metric-card,.nav-link,.icon-button,.sta
 .client-action-dialog .storage-dialog-footer{margin-top:15px}
 @media(max-width:590px){.client-row{grid-template-columns:minmax(0,1fr) minmax(86px,1fr) minmax(92px,auto);gap:7px;padding:11px 10px}.client-identity{min-width:0}.client-identity strong{font-size:10px;overflow-wrap:anywhere}.client-identity span,.client-details>span:last-child{font-size:8px}.client-details{align-items:flex-end;justify-self:end;text-align:right;min-width:92px}.client-actions{width:100%;min-width:0;justify-self:stretch}.client-action-button{min-height:28px;padding:0 7px;font-size:7px;gap:4px}.client-action-button svg{width:11px;height:11px}}
 
+/* Owner/Co-owner management for persistent remembered-browser tokens.
+   This panel is nested inside Account Security so both sections share one card. */
+.remembered-sessions-panel[hidden]{display:none!important}
+.remembered-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px;border-top:1px solid var(--border)}
+.remembered-panel-heading>div:first-child{min-width:0}
+.remembered-panel-heading p{margin:5px 0 0;color:var(--muted);font-size:9px;line-height:1.45}
+.remembered-panel-actions{display:flex;align-items:center;gap:12px;white-space:nowrap}
+.remembered-session-list{display:flex;flex-direction:column}
+.remembered-account-group{border-bottom:1px solid var(--border)}
+.remembered-account-group:last-child{border-bottom:0}
+.remembered-account-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 17px;background:color-mix(in srgb,var(--card) 52%,transparent)}
+.remembered-account-heading>div{display:flex;min-width:0;flex-direction:column;gap:3px}
+.remembered-account-heading strong{font-size:10px;overflow-wrap:anywhere}
+.remembered-account-heading small{color:var(--muted);font-size:8px}
+.remembered-session-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,1fr) auto;align-items:center;gap:12px;padding:12px 17px 12px 29px;border-top:1px solid var(--border)}
+.remembered-session-identity,.remembered-session-details{display:flex;min-width:0;flex-direction:column;gap:4px}
+.remembered-session-identity strong{font-size:10px;overflow-wrap:anywhere}
+.remembered-session-identity span,.remembered-session-details span{color:var(--muted);font-size:8px;line-height:1.45;overflow-wrap:anywhere}
+.remembered-session-actions{display:flex;justify-content:flex-end}
+.remembered-account-revoke{min-height:27px;padding:0 9px;font-size:7px}
+.remembered-panel-footer{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 17px;border-top:1px solid var(--border)}
+.remembered-panel-footer p{margin:0;color:var(--muted);font-size:8px;line-height:1.5}
+.remembered-panel-footer .action-button{flex:0 0 auto;min-height:34px;font-size:8px}
+.remembered-panel-footer .action-danger{color:#fff;background:var(--red);border-color:var(--red)}
+@media(max-width:590px){
+  .remembered-panel-heading{align-items:flex-start;flex-direction:column;padding:14px}
+  .remembered-panel-actions{width:100%;justify-content:space-between}
+  .remembered-account-heading{padding:10px 12px}
+  .remembered-session-row{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:11px 12px 11px 18px}
+  .remembered-session-details{grid-column:1/-1;grid-row:2}
+  .remembered-session-actions{grid-column:2;grid-row:1;align-self:center}
+  .remembered-panel-footer{align-items:stretch;flex-direction:column;padding:12px}
+  .remembered-panel-footer .action-button{width:100%}
+}
+
 /* Storage source selector and safe NVS value preview. */
 .file-source-tabs{display:flex;gap:8px;padding:12px 17px 0}
 .storage-source{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:32px;padding:0 13px;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:8px;font-size:9px;font-weight:850;letter-spacing:.08em;cursor:pointer}
@@ -366,26 +401,26 @@ body{zoom:var(--page-scale,1)}
 }
 
 /* Rows respond consistently in System Health, account management, and client monitor. */
-.component-row,.client-row,.registered-user-row,.detail-list>div,
+.component-row,.client-row,.registered-user-row,.remembered-session-row,.detail-list>div,
 .auth-account-details>div,.file-row {
   border-radius: 7px;
   transition: background-color .16s ease,border-color .16s ease,
               box-shadow .16s ease,transform .16s ease;
 }
 @media (hover:hover) and (pointer:fine) {
-  .component-row:hover,.client-row:hover,.registered-user-row:hover,
+  .component-row:hover,.client-row:hover,.registered-user-row:hover,.remembered-session-row:hover,
   .detail-list>div:hover,.auth-account-details>div:hover,.file-row:hover {
     background: color-mix(in srgb,var(--accent) 8%,transparent);
     box-shadow: inset 3px 0 0 color-mix(in srgb,var(--accent) 70%,var(--green));
   }
 }
-.component-row:active,.client-row:active,.registered-user-row:active,
+.component-row:active,.client-row:active,.registered-user-row:active,.remembered-session-row:active,
 .detail-list>div:active,.auth-account-details>div:active,.file-row:active {
   background: color-mix(in srgb,var(--accent) 12%,transparent);
   box-shadow: inset 3px 0 0 var(--accent);
   animation: card-border-touch .42s ease-out 1;
 }
-.component-row:focus-within,.client-row:focus-within,.registered-user-row:focus-within,
+.component-row:focus-within,.client-row:focus-within,.registered-user-row:focus-within,.remembered-session-row:focus-within,
 .detail-list>div:focus-within,.auth-account-details>div:focus-within,.file-row:focus-within {
   background: color-mix(in srgb,var(--accent) 8%,transparent);
   box-shadow: inset 3px 0 0 var(--accent);
@@ -446,7 +481,7 @@ html[data-theme="light"] .capacity-model-notice {
 
 @media(prefers-reduced-motion:reduce) {
   .info-card,.metric-card,.panel,.auth-card,.file-preview,.storage-dialog,
-  .component-row,.client-row,.registered-user-row,.detail-list>div,
+  .component-row,.client-row,.registered-user-row,.remembered-session-row,.detail-list>div,
   .auth-account-details>div,.file-row {
     animation: none !important;
     transition: none !important;

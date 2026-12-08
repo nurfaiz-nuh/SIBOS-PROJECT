@@ -80,6 +80,44 @@ static ds18b20_device_handle_t s_ds18b20_sensor;
 #endif
 static int64_t s_ds18b20_retry_us;
 
+#if SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE
+static time_t s_qemu_dummy_rtc_base_epoch;
+static int64_t s_qemu_dummy_rtc_base_us;
+static bool s_qemu_dummy_rtc_initialized;
+
+static void qemu_dummy_rtc_set_base(const struct tm *value, int64_t now_us)
+{
+    if (value == NULL) {
+        return;
+    }
+
+    struct tm normalized = *value;
+    normalized.tm_isdst = -1;
+    const time_t epoch = mktime(&normalized);
+    if (epoch == (time_t)-1) {
+        ESP_LOGE(TAG, "Invalid QEMU dummy RTC base time");
+        return;
+    }
+
+    s_qemu_dummy_rtc_base_epoch = epoch;
+    s_qemu_dummy_rtc_base_us = now_us;
+    s_qemu_dummy_rtc_initialized = true;
+}
+
+static esp_err_t qemu_dummy_rtc_get_time(struct tm *out, int64_t now_us)
+{
+    if (out == NULL || !s_qemu_dummy_rtc_initialized) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    const int64_t elapsed_seconds =
+        (now_us - s_qemu_dummy_rtc_base_us) / 1000000LL;
+    const time_t current_epoch =
+        s_qemu_dummy_rtc_base_epoch + (time_t)elapsed_seconds;
+    return localtime_r(&current_epoch, out) != NULL ? ESP_OK : ESP_FAIL;
+}
+#endif
+
 
 const char *device_status_name(device_status_t status)
 {
@@ -116,7 +154,9 @@ static esp_err_t initialize_device(monitor_device_id_t id)
 {
     switch (id) {
     case MONITOR_RTC:
-#if SIBOS_CFG_DEVICES_ENABLE_DS3231
+#if SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE
+        return ESP_OK;
+#elif SIBOS_CFG_DEVICES_ENABLE_DS3231
         return ds3231_device_init(s_cfg.enable_1hz_sqw);
 #else
         return ESP_ERR_NOT_SUPPORTED;
@@ -169,7 +209,9 @@ static esp_err_t deinitialize_device(monitor_device_id_t id)
 {
     switch (id) {
     case MONITOR_RTC:
-#if SIBOS_CFG_DEVICES_ENABLE_DS3231
+#if SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE
+        return ESP_OK;
+#elif SIBOS_CFG_DEVICES_ENABLE_DS3231
         return ds3231_device_deinit();
 #else
         return ESP_ERR_NOT_SUPPORTED;
@@ -201,7 +243,24 @@ static esp_err_t read_device(monitor_device_id_t id)
 {
     switch (id) {
     case MONITOR_RTC:
-#if SIBOS_CFG_DEVICES_ENABLE_DS3231
+#if SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE
+    {
+        struct tm now = {0};
+        const esp_err_t time_error =
+            qemu_dummy_rtc_get_time(&now, esp_timer_get_time());
+        if (time_error != ESP_OK) {
+            s_latest.rtc_time_valid = false;
+            s_latest.rtc_temperature_valid = false;
+            return time_error;
+        }
+
+        s_latest.date_time = now;
+        s_latest.rtc_time_valid = true;
+        s_latest.rtc_temperature_c = 32.8f;
+        s_latest.rtc_temperature_valid = true;
+        return ESP_OK;
+    }
+#elif SIBOS_CFG_DEVICES_ENABLE_DS3231
     {
         struct tm now = {0};
         float temperature = 0.0f;
@@ -433,7 +492,12 @@ static esp_err_t install_mcu_temperature_sensor(void)
 
 static void poll_mcu_temperature_sensor(int64_t now_us)
 {
-#if SIBOS_CFG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
+#if SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE
+    (void)now_us;
+    s_latest.mcu_temperature_c = 56.9f;
+    s_latest.mcu_temperature_valid = true;
+    s_latest.mcu_temperature_last_error = ESP_OK;
+#elif SIBOS_CFG_DEVICES_ENABLE_ESP32_TEMP_SENSOR
     if (s_mcu_temperature_sensor == NULL || !s_mcu_temperature_sensor_enabled) {
         if (now_us < s_mcu_temperature_retry_us) {
             return;
@@ -471,7 +535,14 @@ static void poll_mcu_temperature_sensor(int64_t now_us)
 #endif
 }
 
-#if SIBOS_CFG_DEVICES_ENABLE_DS18B20
+#if SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE
+static void poll_ds18b20_sensor(int64_t now_us)
+{
+    (void)now_us;
+    s_latest.ds18b20_temperature_valid = false;
+    s_latest.ds18b20_temperature_last_error = ESP_ERR_NOT_FOUND;
+}
+#elif SIBOS_CFG_DEVICES_ENABLE_DS18B20
 static esp_err_t install_ds18b20_sensor(void)
 {
     if (s_ds18b20_sensor != NULL) {
@@ -649,6 +720,28 @@ esp_err_t device_monitor_init(const device_monitor_config_t *config)
         return ESP_ERR_INVALID_ARG;
 
     s_cfg = *config;
+#if SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE
+    s_cfg.enable_ds3231 = true;
+    const struct tm qemu_start_time = {
+        .tm_sec = SIBOS_CFG_QEMU_DUMMY_RTC_START_SECOND,
+        .tm_min = SIBOS_CFG_QEMU_DUMMY_RTC_START_MINUTE,
+        .tm_hour = SIBOS_CFG_QEMU_DUMMY_RTC_START_HOUR,
+        .tm_mday = SIBOS_CFG_QEMU_DUMMY_RTC_START_DAY,
+        .tm_mon = SIBOS_CFG_QEMU_DUMMY_RTC_START_MONTH - 1,
+        .tm_year = SIBOS_CFG_QEMU_DUMMY_RTC_START_YEAR - 1900,
+        .tm_isdst = -1,
+    };
+    s_qemu_dummy_rtc_initialized = false;
+    qemu_dummy_rtc_set_base(&qemu_start_time, esp_timer_get_time());
+    ESP_LOGI(TAG,
+             "QEMU dummy sensors enabled: DS3231=32.8 C, ESP32-S3=56.9 C, DS18B20=UNAVAILABLE; RTC starts %04d-%02d-%02d %02d:%02d:%02d",
+             SIBOS_CFG_QEMU_DUMMY_RTC_START_YEAR,
+             SIBOS_CFG_QEMU_DUMMY_RTC_START_MONTH,
+             SIBOS_CFG_QEMU_DUMMY_RTC_START_DAY,
+             SIBOS_CFG_QEMU_DUMMY_RTC_START_HOUR,
+             SIBOS_CFG_QEMU_DUMMY_RTC_START_MINUTE,
+             SIBOS_CFG_QEMU_DUMMY_RTC_START_SECOND);
+#endif
     memset(&s_latest, 0, sizeof(s_latest));
     memset(s_runtime, 0, sizeof(s_runtime));
     s_mcu_temperature_retry_us = 0;
@@ -676,11 +769,7 @@ esp_err_t device_monitor_init(const device_monitor_config_t *config)
     }
 
     const bool enabled[MONITOR_DEVICE_COUNT] = {
-#if SIBOS_CFG_DEVICES_ENABLE_DS3231
         s_cfg.enable_ds3231,
-#else
-        false,
-#endif
 #if SIBOS_CFG_DEVICES_ENABLE_INA226
         s_cfg.enable_ina226,
 #else
@@ -748,7 +837,24 @@ esp_err_t device_monitor_poll_once(void)
 #endif
     (void)sys_mon_collect(&s_latest.system, sd_enabled, sd_mounted, "/sdcard");
 
-#if SIBOS_CFG_DEVICES_ENABLE_DS3231
+#if SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE
+    /* Virtual RTC writes are applied here on Core 0, just like the hardware path. */
+    if (s_rtc_set_queue != NULL) {
+        struct tm requested_time;
+        if (xQueueReceive(s_rtc_set_queue, &requested_time, 0) == pdTRUE) {
+            qemu_dummy_rtc_set_base(&requested_time, now_us);
+            s_runtime[MONITOR_RTC].last_error = ESP_OK;
+            s_latest.rtc_last_error = ESP_OK;
+            if (qemu_dummy_rtc_get_time(&s_latest.date_time, now_us) == ESP_OK) {
+                s_latest.rtc_time_valid = true;
+                ESP_LOGI(TAG, "QEMU dummy RTC date/time updated from configuration panel");
+            } else {
+                s_latest.rtc_time_valid = false;
+                ESP_LOGE(TAG, "QEMU dummy RTC date/time update failed");
+            }
+        }
+    }
+#elif SIBOS_CFG_DEVICES_ENABLE_DS3231
     /* RTC writes originate on Core 1 but execute here on the device-owning Core 0. */
     if (s_rtc_set_queue != NULL && ds3231_device_get_handle() != NULL) {
         struct tm requested_time;

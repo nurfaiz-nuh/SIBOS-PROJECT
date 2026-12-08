@@ -89,6 +89,11 @@ esp_err_t storage_manager_sd_append_text(const char *relative_path,
 esp_err_t storage_manager_sd_early_mount(void);
 bool storage_manager_sd_is_enabled(void);
 bool storage_manager_sd_is_mounted(void);
+/* Cached SD capacity; refresh is rate-limited and never waits for active I/O. */
+esp_err_t storage_manager_sd_get_info_cached(uint64_t *total_bytes,
+                                             uint64_t *free_bytes,
+                                             bool *valid);
+void storage_manager_sd_stats_invalidate(void);
 
 /* Empty relative_path selects the SD-card root. */
 esp_err_t storage_manager_sd_list(const char *relative_path,

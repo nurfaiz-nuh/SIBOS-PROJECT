@@ -296,7 +296,8 @@ void core0_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(terminal_tests_poll_interval_ms()));
     }
 
-#elif defined(SIBOS_CFG_DEVICES_MONITOR_ENABLE) && SIBOS_CFG_DEVICES_MONITOR_ENABLE
+#elif (defined(SIBOS_CFG_DEVICES_MONITOR_ENABLE) && SIBOS_CFG_DEVICES_MONITOR_ENABLE) || \
+      (defined(SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE) && SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE)
     device_monitor_config_t config = device_monitor_default_config();
     err = device_monitor_init(&config);
     if (err != ESP_OK) {

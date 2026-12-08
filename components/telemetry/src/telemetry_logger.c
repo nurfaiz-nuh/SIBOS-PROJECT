@@ -14,12 +14,14 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "esp_heap_caps.h"
 
 #define TELEMETRY_QUEUE_DEPTH        24U
-#define TELEMETRY_BATCH_SIZE         4U
+#define TELEMETRY_BATCH_SIZE         8U
 #define TELEMETRY_BUFFER_BYTES       2048U
 #define TELEMETRY_FLUSH_INTERVAL_MS  5000U
+#define TELEMETRY_FILE_FLUSH_GAP_MS  750U
 #define TELEMETRY_TASK_STACK_BYTES   8192U
 #define TELEMETRY_STACK_REPORT_INTERVAL_US (60LL * 1000LL * 1000LL)
 #define TELEMETRY_INITIAL_MOUNT_DELAY_MS 20000U
@@ -244,7 +246,17 @@ static bool format_system_row(const device_data_snapshot_t *snapshot,
 static esp_err_t flush_group(const char *directory, char *buffers[3], size_t used[3])
 {
     if (directory == NULL || directory[0] == '\0') return ESP_OK;
+
+    ESP_LOGI(TAG, "Telemetry directory preparation start: %s", directory);
+    const int64_t directory_started_us = esp_timer_get_time();
     esp_err_t error = storage_manager_sd_ensure_directory(directory);
+    const int64_t directory_elapsed_us =
+        esp_timer_get_time() - directory_started_us;
+    ESP_LOGI(TAG,
+             "Telemetry directory preparation done: %lld.%03lld ms (%s)",
+             (long long)(directory_elapsed_us / 1000LL),
+             (long long)(directory_elapsed_us % 1000LL),
+             esp_err_to_name(error));
     if (error != ESP_OK) {
         for (size_t index = 0U; index < 3U; ++index) {
             used[index] = 0U;
@@ -257,8 +269,21 @@ static esp_err_t flush_group(const char *directory, char *buffers[3], size_t use
         "electrical.csv", "environment.csv", "system.csv"
     };
     esp_err_t first_error = ESP_OK;
+    bool first_file = true;
     for (size_t index = 0U; index < 3U; ++index) {
         if (used[index] == 0U) continue;
+
+        /*
+         * Spread the three independent FATFS append/sync operations over
+         * time instead of issuing them back-to-back every batch interval.
+         * The SD mutex is acquired/released inside append_text(), so this
+         * delay never holds the card lock and other SD users can run.
+         */
+        if (!first_file) {
+            vTaskDelay(pdMS_TO_TICKS(TELEMETRY_FILE_FLUSH_GAP_MS));
+        }
+        first_file = false;
+
         char relative_path[128];
         const int length = snprintf(relative_path, sizeof(relative_path),
                                     "%s/%s", directory, names[index]);
@@ -266,10 +291,23 @@ static esp_err_t flush_group(const char *directory, char *buffers[3], size_t use
         if (length < 0 || (size_t)length >= sizeof(relative_path)) {
             error = ESP_ERR_INVALID_SIZE;
         } else {
+            ESP_LOGI(TAG, "CSV append start: %s (data=%u bytes)",
+                     names[index], (unsigned)used[index]);
+            const int64_t append_started_us = esp_timer_get_time();
             error = storage_manager_sd_append_text(relative_path,
                                                    CSV_HEADERS[index],
                                                    buffers[index], used[index],
                                                    &written);
+            const int64_t append_elapsed_us =
+                esp_timer_get_time() - append_started_us;
+            ESP_LOGI(TAG,
+                     "CSV append done: %s duration=%lld.%03lld ms "
+                     "data=%u written=%u result=%s",
+                     names[index],
+                     (long long)(append_elapsed_us / 1000LL),
+                     (long long)(append_elapsed_us % 1000LL),
+                     (unsigned)used[index], (unsigned)written,
+                     esp_err_to_name(error));
         }
         if ((error != ESP_OK || written < used[index]) && first_error == ESP_OK) {
             first_error = error != ESP_OK ? error : ESP_FAIL;
@@ -375,32 +413,74 @@ static void telemetry_writer_task(void *argument)
         esp_timer_get_time() + ((int64_t)TELEMETRY_INITIAL_MOUNT_DELAY_MS * 1000LL);
     int64_t last_stack_report_us = esp_timer_get_time();
     int64_t last_mount_log_us = 0;
+    int64_t batch_deadline_us = 0;
     size_t pending_count = 0U;
 
     ESP_LOGI(TAG,
              "SD telemetry writer started (queue=%u in PSRAM, batch=%u in PSRAM, "
-             "initial mount delay=%u ms, stack=%u bytes)",
+             "flush interval=%u ms, initial mount delay=%u ms, stack=%u bytes)",
              TELEMETRY_QUEUE_DEPTH, TELEMETRY_BATCH_SIZE,
-             TELEMETRY_INITIAL_MOUNT_DELAY_MS, TELEMETRY_TASK_STACK_BYTES);
+             TELEMETRY_FLUSH_INTERVAL_MS, TELEMETRY_INITIAL_MOUNT_DELAY_MS,
+             TELEMETRY_TASK_STACK_BYTES);
 
     while (true) {
-        /* Collect one bounded batch. During startup, the PSRAM-backed queue
-         * absorbs samples while Wi-Fi, HTTP and LVGL finish settling. */
-        while (pending_count < TELEMETRY_BATCH_SIZE) {
-            TickType_t wait_ticks = pdMS_TO_TICKS(250U);
-            if (pending_count == 0U) {
-                wait_ticks = pdMS_TO_TICKS(1000U);
+        /*
+         * Start a batch on the first received sample, then collect until either
+         * the five-second flush deadline or the bounded batch capacity is
+         * reached. A queue timeout now represents the real flush deadline;
+         * it no longer causes a single sample to be written after 250 ms.
+         */
+        if (pending_count == 0U) {
+            if (xQueueReceive(s_queue, &batch[0],
+                              pdMS_TO_TICKS(1000U)) == pdTRUE) {
+                pending_count = 1U;
+                batch_deadline_us = esp_timer_get_time() +
+                    ((int64_t)TELEMETRY_FLUSH_INTERVAL_MS * 1000LL);
             }
-            if (xQueueReceive(s_queue, &batch[pending_count], wait_ticks) != pdTRUE) {
-                break;
+        } else if (pending_count < TELEMETRY_BATCH_SIZE) {
+            const int64_t now_us = esp_timer_get_time();
+            const int64_t remaining_us = batch_deadline_us - now_us;
+            if (remaining_us > 0) {
+                const uint32_t remaining_ms =
+                    (uint32_t)((remaining_us + 999LL) / 1000LL);
+                TickType_t wait_ticks = pdMS_TO_TICKS(remaining_ms);
+                if (wait_ticks == 0U) wait_ticks = 1U;
+                if (xQueueReceive(s_queue, &batch[pending_count],
+                                  wait_ticks) == pdTRUE) {
+                    pending_count++;
+                }
             }
-            pending_count++;
         }
 
         const int64_t now_us = esp_timer_get_time();
-        if (now_us < startup_mount_deadline_us || pending_count == 0U) {
-            if (now_us - last_stack_report_us >= TELEMETRY_STACK_REPORT_INTERVAL_US) {
-                const UBaseType_t minimum_free_stack = uxTaskGetStackHighWaterMark(NULL);
+        if (pending_count == 0U) {
+            if (now_us - last_stack_report_us >=
+                TELEMETRY_STACK_REPORT_INTERVAL_US) {
+                const UBaseType_t minimum_free_stack =
+                    uxTaskGetStackHighWaterMark(NULL);
+                ESP_LOGI(TAG, "Writer stack high-water: %u bytes minimum free",
+                         (unsigned)minimum_free_stack);
+                if (minimum_free_stack < 1024U) {
+                    ESP_LOGW(TAG, "Telemetry writer stack margin is low (%u bytes)",
+                             (unsigned)minimum_free_stack);
+                }
+                last_stack_report_us = now_us;
+            }
+            continue;
+        }
+
+        /* Keep collecting until the interval expires or the batch is full. */
+        if (pending_count < TELEMETRY_BATCH_SIZE &&
+            now_us < batch_deadline_us) {
+            continue;
+        }
+
+        if (now_us < startup_mount_deadline_us &&
+            !storage_manager_sd_is_mounted()) {
+            if (now_us - last_stack_report_us >=
+                TELEMETRY_STACK_REPORT_INTERVAL_US) {
+                const UBaseType_t minimum_free_stack =
+                    uxTaskGetStackHighWaterMark(NULL);
                 ESP_LOGI(TAG, "Writer stack high-water: %u bytes minimum free",
                          (unsigned)minimum_free_stack);
                 if (minimum_free_stack < 1024U) {
@@ -430,6 +510,7 @@ static void telemetry_writer_task(void *argument)
 
         process_batch(batch, pending_count);
         pending_count = 0U;
+        batch_deadline_us = 0;
         last_mount_log_us = 0;
 
         if (now_us - last_stack_report_us >= TELEMETRY_STACK_REPORT_INTERVAL_US) {
@@ -495,11 +576,17 @@ esp_err_t telemetry_logger_start(void)
     s_dropped_samples = 0U;
     s_reported_dropped_samples = 0U;
 
-    const BaseType_t result = xTaskCreatePinnedToCore(
+    /*
+     * Experimental: keep only this task's complete execution stack in PSRAM.
+     * ESP-IDF keeps the Task Control Block (TCB) in internal RAM, as required
+     * by FreeRTOS. The external-stack API requires vTaskDeleteWithCaps().
+     */
+    const BaseType_t result = xTaskCreatePinnedToCoreWithCaps(
         telemetry_writer_task, "telemetry_writer",
         TELEMETRY_TASK_STACK_BYTES, NULL, TELEMETRY_TASK_PRIORITY,
-        &s_task, 0);
+        &s_task, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (result != pdPASS) {
+        s_task = NULL;
         vQueueDelete(s_queue);
         s_queue = NULL;
         heap_caps_free(s_queue_storage);
@@ -540,7 +627,7 @@ void telemetry_logger_stop(void)
 {
 #if SIBOS_CFG_STORAGE_TELEMETRY_ENABLE
     if (s_task != NULL) {
-        vTaskDelete(s_task);
+        vTaskDeleteWithCaps(s_task);
         s_task = NULL;
     }
     if (s_queue != NULL) {

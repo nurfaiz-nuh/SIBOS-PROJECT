@@ -59,8 +59,10 @@
 #define WEB_AUTH_USER_STORE_VERSION   2U
 #define WEB_AUTH_USER_STORE_KEY       "users"
 #define WEB_AUTH_REMEMBER_STORE_KEY   "remember"
-#define WEB_AUTH_REMEMBER_STORE_VERSION 3U
+#define WEB_AUTH_REMEMBER_STORE_VERSION 4U
+#define WEB_AUTH_REMEMBER_V3_VERSION  3U
 #define WEB_AUTH_REMEMBER_TTL_SECONDS (7LL * 24LL * 60LL * 60LL)
+#define WEB_AUTH_REMEMBER_USER_AGENT_MAX 160U
 #define WEB_AUTH_TRUSTED_TIME_MIN_EPOCH 1609459200LL
 #define WEB_AUTH_SESSION_TOKEN_SIZE  32U
 #define WEB_AUTH_SESSION_TTL_US      (8LL * 60LL * 60LL * 1000000LL)
@@ -139,7 +141,19 @@ typedef struct {
     char username[WEB_AUTH_USERNAME_MAX + 1U];
     uint8_t token_hash[WEB_AUTH_HASH_SIZE];
     int64_t expires_at_epoch;
+    uint64_t record_id;
+    int64_t created_at_epoch;
+    char user_agent[WEB_AUTH_REMEMBER_USER_AGENT_MAX];
+    char ip_address[WEB_AUTH_LOGIN_IP_LEN];
 } web_auth_remember_record_t;
+
+/* The v1-v3 layouts are retained for lossless in-place NVS migration. */
+typedef struct {
+    bool active;
+    char username[WEB_AUTH_USERNAME_MAX + 1U];
+    uint8_t token_hash[WEB_AUTH_HASH_SIZE];
+    int64_t expires_at_epoch;
+} web_auth_remember_record_legacy_t;
 
 typedef struct {
     uint32_t version;
@@ -151,15 +165,21 @@ typedef struct {
 typedef struct {
     uint32_t version;
     uint32_t count;
-    web_auth_remember_record_t records[2U];
+    web_auth_remember_record_legacy_t records[2U];
 } web_auth_remember_store_v1_t;
 
 /* Version 2 used separate pools: Owner 1, Co-owner 2, Admin 2. */
 typedef struct {
     uint32_t version;
     uint32_t count;
-    web_auth_remember_record_t records[5U];
+    web_auth_remember_record_legacy_t records[5U];
 } web_auth_remember_store_v2_t;
+
+typedef struct {
+    uint32_t version;
+    uint32_t count;
+    web_auth_remember_record_legacy_t records[WEB_AUTH_REMEMBER_RECORD_COUNT];
+} web_auth_remember_store_v3_t;
 
 typedef struct {
     uint32_t version;
@@ -559,6 +579,49 @@ static uint32_t remember_store_recount(web_auth_remember_store_t *store)
     return count;
 }
 
+static bool remember_generate_record_id(
+    const web_auth_remember_store_t *store,
+    uint64_t *out_id)
+{
+    if (store == NULL || out_id == NULL) return false;
+    for (unsigned attempt = 0U; attempt < 16U; ++attempt) {
+        const uint64_t candidate = ((uint64_t)esp_random() << 32U) |
+                                  (uint64_t)esp_random();
+        bool duplicate = candidate == 0U;
+        for (size_t index = 0U;
+             !duplicate && index < WEB_AUTH_REMEMBER_RECORD_COUNT; ++index) {
+            duplicate = store->records[index].active &&
+                        store->records[index].record_id == candidate;
+        }
+        if (!duplicate) {
+            *out_id = candidate;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool remember_import_legacy_record(
+    const web_auth_remember_record_legacy_t *source,
+    web_auth_remember_record_t *destination,
+    const web_auth_remember_store_t *store)
+{
+    if (source == NULL || destination == NULL || store == NULL ||
+        !source->active) return false;
+    uint64_t record_id = 0U;
+    if (!remember_generate_record_id(store, &record_id)) return false;
+    memset(destination, 0, sizeof(*destination));
+    destination->active = true;
+    (void)strlcpy(destination->username, source->username,
+                  sizeof(destination->username));
+    memcpy(destination->token_hash, source->token_hash,
+           sizeof(destination->token_hash));
+    destination->expires_at_epoch = source->expires_at_epoch;
+    destination->record_id = record_id;
+    /* Legacy entries have no creation time or device metadata. */
+    return true;
+}
+
 static bool remember_store_is_valid(const web_auth_remember_store_t *store)
 {
     if (store == NULL ||
@@ -575,10 +638,22 @@ static bool remember_store_is_valid(const web_auth_remember_store_t *store)
         web_auth_role_t role = WEB_AUTH_ROLE_MEMBER;
         if (!username_is_valid(record->username) ||
             record->expires_at_epoch < WEB_AUTH_TRUSTED_TIME_MIN_EPOCH ||
+            record->record_id == 0U ||
+            strnlen(record->user_agent, sizeof(record->user_agent)) >=
+                sizeof(record->user_agent) ||
+            strnlen(record->ip_address, sizeof(record->ip_address)) >=
+                sizeof(record->ip_address) ||
             !web_auth_resolve_account_role(record->username, &role) ||
             !web_auth_role_can_remember(role) ||
             !web_auth_remember_index_matches_role(index, role)) {
             return false;
+        }
+        for (size_t other = index + 1U;
+             other < WEB_AUTH_REMEMBER_RECORD_COUNT; ++other) {
+            if (store->records[other].active &&
+                store->records[other].record_id == record->record_id) {
+                return false;
+            }
         }
     }
     return active_count == store->count;
@@ -592,10 +667,9 @@ static bool remember_store_v1_is_valid(
         store->count > 2U) {
         return false;
     }
-
     uint32_t active_count = 0U;
     for (size_t index = 0U; index < 2U; ++index) {
-        const web_auth_remember_record_t *record = &store->records[index];
+        const web_auth_remember_record_legacy_t *record = &store->records[index];
         if (!record->active) continue;
         active_count++;
         if (!username_is_valid(record->username) ||
@@ -616,20 +690,17 @@ static bool remember_store_v2_is_valid(
         store->count > 5U) {
         return false;
     }
-
     uint32_t active_count = 0U;
     for (size_t index = 0U; index < 5U; ++index) {
-        const web_auth_remember_record_t *record = &store->records[index];
+        const web_auth_remember_record_legacy_t *record = &store->records[index];
         if (!record->active) continue;
         active_count++;
-
         web_auth_role_t role = WEB_AUTH_ROLE_MEMBER;
         if (!username_is_valid(record->username) ||
             record->expires_at_epoch < WEB_AUTH_TRUSTED_TIME_MIN_EPOCH ||
             !web_auth_resolve_account_role(record->username, &role)) {
             return false;
         }
-
         const bool role_matches_slot =
             (index == 0U && role == WEB_AUTH_ROLE_OWNER) ||
             (index >= 1U && index <= 2U && role == WEB_AUTH_ROLE_CO_OWNER) ||
@@ -639,37 +710,53 @@ static bool remember_store_v2_is_valid(
     return active_count == store->count;
 }
 
+static bool remember_store_v3_is_valid(
+    const web_auth_remember_store_v3_t *store)
+{
+    if (store == NULL || store->version != WEB_AUTH_REMEMBER_V3_VERSION ||
+        store->count > WEB_AUTH_REMEMBER_RECORD_COUNT) return false;
+    uint32_t active_count = 0U;
+    for (size_t index = 0U; index < WEB_AUTH_REMEMBER_RECORD_COUNT; ++index) {
+        const web_auth_remember_record_legacy_t *record = &store->records[index];
+        if (!record->active) continue;
+        active_count++;
+        web_auth_role_t role = WEB_AUTH_ROLE_MEMBER;
+        if (!username_is_valid(record->username) ||
+            record->expires_at_epoch < WEB_AUTH_TRUSTED_TIME_MIN_EPOCH ||
+            !web_auth_resolve_account_role(record->username, &role) ||
+            !web_auth_role_can_remember(role) ||
+            !web_auth_remember_index_matches_role(index, role)) return false;
+    }
+    return active_count == store->count;
+}
+
 static bool remember_store_migrate_v1(
     const web_auth_remember_store_v1_t *legacy_store)
 {
     if (!remember_store_v1_is_valid(legacy_store)) return false;
-
     memset(&s_remember_store, 0, sizeof(s_remember_store));
     s_remember_store.version = WEB_AUTH_REMEMBER_STORE_VERSION;
-
     for (size_t source_index = 0U; source_index < 2U; ++source_index) {
-        const web_auth_remember_record_t *source =
+        const web_auth_remember_record_legacy_t *source =
             &legacy_store->records[source_index];
         if (!source->active) continue;
-
         web_auth_role_t role = WEB_AUTH_ROLE_MEMBER;
         if (!web_auth_resolve_account_role(source->username, &role) ||
-            !web_auth_role_can_remember(role)) {
-            continue;
-        }
-
-        size_t first = 0U;
-        size_t limit = 0U;
+            !web_auth_role_can_remember(role)) continue;
+        size_t first = 0U, limit = 0U;
         web_auth_role_remember_range(role, &first, &limit);
+        bool imported = false;
         for (size_t destination_index = first;
              destination_index < limit; ++destination_index) {
             if (!s_remember_store.records[destination_index].active) {
-                s_remember_store.records[destination_index] = *source;
+                imported = remember_import_legacy_record(
+                    source, &s_remember_store.records[destination_index],
+                    &s_remember_store);
                 break;
             }
         }
+        if (!imported) return false;
     }
-
     (void)remember_store_recount(&s_remember_store);
     return remember_store_is_valid(&s_remember_store);
 }
@@ -678,33 +765,48 @@ static bool remember_store_migrate_v2(
     const web_auth_remember_store_v2_t *legacy_store)
 {
     if (!remember_store_v2_is_valid(legacy_store)) return false;
-
     memset(&s_remember_store, 0, sizeof(s_remember_store));
     s_remember_store.version = WEB_AUTH_REMEMBER_STORE_VERSION;
-
     for (size_t source_index = 0U; source_index < 5U; ++source_index) {
-        const web_auth_remember_record_t *source =
+        const web_auth_remember_record_legacy_t *source =
             &legacy_store->records[source_index];
         if (!source->active) continue;
-
         web_auth_role_t role = WEB_AUTH_ROLE_MEMBER;
         if (!web_auth_resolve_account_role(source->username, &role) ||
-            !web_auth_role_can_remember(role)) {
-            continue;
-        }
-
-        size_t first = 0U;
-        size_t limit = 0U;
+            !web_auth_role_can_remember(role)) continue;
+        size_t first = 0U, limit = 0U;
         web_auth_role_remember_range(role, &first, &limit);
+        bool imported = false;
         for (size_t destination_index = first;
              destination_index < limit; ++destination_index) {
             if (!s_remember_store.records[destination_index].active) {
-                s_remember_store.records[destination_index] = *source;
+                imported = remember_import_legacy_record(
+                    source, &s_remember_store.records[destination_index],
+                    &s_remember_store);
                 break;
             }
         }
+        if (!imported) return false;
     }
+    (void)remember_store_recount(&s_remember_store);
+    return remember_store_is_valid(&s_remember_store);
+}
 
+static bool remember_store_migrate_v3(
+    const web_auth_remember_store_v3_t *legacy_store)
+{
+    if (!remember_store_v3_is_valid(legacy_store)) return false;
+    memset(&s_remember_store, 0, sizeof(s_remember_store));
+    s_remember_store.version = WEB_AUTH_REMEMBER_STORE_VERSION;
+    for (size_t index = 0U; index < WEB_AUTH_REMEMBER_RECORD_COUNT; ++index) {
+        const web_auth_remember_record_legacy_t *source =
+            &legacy_store->records[index];
+        if (!source->active) continue;
+        if (!remember_import_legacy_record(
+                source, &s_remember_store.records[index], &s_remember_store)) {
+            return false;
+        }
+    }
     (void)remember_store_recount(&s_remember_store);
     return remember_store_is_valid(&s_remember_store);
 }
@@ -987,6 +1089,25 @@ esp_err_t web_auth_init(void)
                 error = remember_error;
             } else {
                 ESP_LOGW("web_auth", "Discarding an invalid version-2 persistent-session store");
+                memset(&s_remember_store, 0, sizeof(s_remember_store));
+                s_remember_store.version = WEB_AUTH_REMEMBER_STORE_VERSION;
+            }
+            memset(&legacy_store, 0, sizeof(legacy_store));
+        } else if (remember_size == sizeof(web_auth_remember_store_v3_t)) {
+            web_auth_remember_store_v3_t legacy_store = {0};
+            size_t legacy_size = sizeof(legacy_store);
+            const esp_err_t remember_error = nvs_get_blob(
+                handle, WEB_AUTH_REMEMBER_STORE_KEY, &legacy_store, &legacy_size);
+            if (remember_error == ESP_OK &&
+                legacy_size == sizeof(legacy_store) &&
+                remember_store_migrate_v3(&legacy_store)) {
+                migrate_remember_store = true;
+                ESP_LOGI("web_auth",
+                         "Migrating version-3 remembered logins with browser metadata");
+            } else if (remember_error != ESP_OK) {
+                error = remember_error;
+            } else {
+                ESP_LOGW("web_auth", "Discarding an invalid version-3 persistent-session store");
                 memset(&s_remember_store, 0, sizeof(s_remember_store));
                 s_remember_store.version = WEB_AUTH_REMEMBER_STORE_VERSION;
             }
@@ -2082,6 +2203,39 @@ static web_auth_session_t *web_auth_find_idle_lru_member(int64_t now_us)
     return victim;
 }
 
+static void remember_capture_client_metadata(
+    httpd_req_t *request,
+    web_auth_remember_record_t *record,
+    int64_t created_at_epoch)
+{
+    if (request == NULL || record == NULL) return;
+    record->created_at_epoch = created_at_epoch;
+
+    char user_agent[256] = {0};
+    if (httpd_req_get_hdr_value_str(request, "User-Agent",
+                                    user_agent, sizeof(user_agent)) == ESP_OK) {
+        (void)strlcpy(record->user_agent, user_agent,
+                      sizeof(record->user_agent));
+    }
+    memset(user_agent, 0, sizeof(user_agent));
+
+    const int socket_fd = httpd_req_to_sockfd(request);
+    if (socket_fd < 0) return;
+    struct sockaddr_storage peer = {0};
+    socklen_t peer_length = sizeof(peer);
+    if (getpeername(socket_fd, (struct sockaddr *)&peer,
+                    &peer_length) != 0) return;
+    if (peer.ss_family == AF_INET) {
+        const struct sockaddr_in *address = (const struct sockaddr_in *)&peer;
+        (void)inet_ntop(AF_INET, &address->sin_addr,
+                        record->ip_address, sizeof(record->ip_address));
+    } else if (peer.ss_family == AF_INET6) {
+        const struct sockaddr_in6 *address = (const struct sockaddr_in6 *)&peer;
+        (void)inet_ntop(AF_INET6, &address->sin6_addr,
+                        record->ip_address, sizeof(record->ip_address));
+    }
+}
+
 static esp_err_t create_session(httpd_req_t *request,
                                 const char *username,
                                 web_auth_role_t role,
@@ -2213,11 +2367,20 @@ static esp_err_t create_session(httpd_req_t *request,
 
         web_auth_remember_record_t *record = &next_store.records[free_index];
         memset(record, 0, sizeof(*record));
+        if (!remember_generate_record_id(&next_store, &record->record_id)) {
+            memset(old_token, 0, sizeof(old_token));
+            memset(old_hash, 0, sizeof(old_hash));
+            memset(new_token, 0, sizeof(new_token));
+            memset(new_hash, 0, sizeof(new_hash));
+            memset(&next_store, 0, sizeof(next_store));
+            return ESP_FAIL;
+        }
         record->active = true;
         (void)strlcpy(record->username, username, sizeof(record->username));
         memcpy(record->token_hash, new_hash, sizeof(record->token_hash));
         record->expires_at_epoch = (int64_t)now_epoch +
                                    WEB_AUTH_REMEMBER_TTL_SECONDS;
+        remember_capture_client_metadata(request, record, (int64_t)now_epoch);
         store_changed = true;
     }
 
@@ -3259,5 +3422,316 @@ esp_err_t web_auth_logout_handler(httpd_req_t *request)
     memset(token, 0, sizeof(token));
     memset(token_hash, 0, sizeof(token_hash));
     clear_session_cookie(request);
+    return send_json(request, "{\"ok\":true}");
+}
+
+
+/* Remembered-login management is deliberately restricted to Owner/Co-owner.
+ * Browser metadata is descriptive only; it is not a hardware identity. */
+static bool remember_management_authorized(httpd_req_t *request)
+{
+    const char *role = web_auth_peek_role_name(request);
+    return strcmp(role, "owner") == 0 || strcmp(role, "co-owner") == 0;
+}
+
+static void remember_revoke_active_hash(
+    const uint8_t hash[WEB_AUTH_HASH_SIZE])
+{
+    if (hash == NULL) return;
+    for (size_t index = 0U; index < WEB_AUTH_SESSION_COUNT; ++index) {
+        web_auth_session_t *session = &s_sessions[index];
+        if (session->active && session->remembered &&
+            constant_time_equal(session->remember_hash, hash,
+                                WEB_AUTH_HASH_SIZE)) {
+            memset(session, 0, sizeof(*session));
+        }
+    }
+}
+
+static void remember_revoke_active_username(const char *username)
+{
+    if (username == NULL || username[0] == '\0') return;
+    for (size_t index = 0U; index < WEB_AUTH_SESSION_COUNT; ++index) {
+        web_auth_session_t *session = &s_sessions[index];
+        if (session->active && session->remembered &&
+            strcasecmp(session->username, username) == 0) {
+            memset(session, 0, sizeof(*session));
+        }
+    }
+}
+
+static void remember_revoke_all_active(void)
+{
+    for (size_t index = 0U; index < WEB_AUTH_SESSION_COUNT; ++index) {
+        if (s_sessions[index].active && s_sessions[index].remembered) {
+            memset(&s_sessions[index], 0, sizeof(s_sessions[index]));
+        }
+    }
+}
+
+static bool remember_json_append_quoted(char *output,
+                                         size_t output_size,
+                                         size_t *offset,
+                                         const char *value)
+{
+    if (output == NULL || offset == NULL || *offset >= output_size) return false;
+    if (*offset + 1U >= output_size) return false;
+    output[(*offset)++] = '"';
+    if (value != NULL) {
+        for (const unsigned char *cursor = (const unsigned char *)value;
+             *cursor != '\0'; ++cursor) {
+            char escaped[7];
+            size_t length = 1U;
+            escaped[0] = (char)*cursor;
+            if (*cursor == '"' || *cursor == '\\') {
+                escaped[0] = '\\';
+                escaped[1] = (char)*cursor;
+                length = 2U;
+            } else if (*cursor < 0x20U) {
+                (void)snprintf(escaped, sizeof(escaped), "\\u%04x",
+                               (unsigned)*cursor);
+                length = 6U;
+            }
+            if (*offset + length + 1U >= output_size) return false;
+            memcpy(output + *offset, escaped, length);
+            *offset += length;
+        }
+    }
+    if (*offset + 1U >= output_size) return false;
+    output[(*offset)++] = '"';
+    output[*offset] = '\0';
+    return true;
+}
+
+static bool remember_parse_record_id(const char *text, uint64_t *record_id)
+{
+    if (text == NULL || record_id == NULL || strlen(text) != 16U) return false;
+    uint64_t value = 0U;
+    for (size_t index = 0U; index < 16U; ++index) {
+        const int digit = form_hex_value(text[index]);
+        if (digit < 0) return false;
+        value = (value << 4U) | (uint64_t)digit;
+    }
+    if (value == 0U) return false;
+    *record_id = value;
+    return true;
+}
+
+static esp_err_t remember_remove_record_id(uint64_t record_id)
+{
+    if (record_id == 0U) return ESP_ERR_INVALID_ARG;
+    web_auth_remember_store_t next_store = s_remember_store;
+    uint8_t token_hash[WEB_AUTH_HASH_SIZE] = {0};
+    bool found = false;
+    for (size_t index = 0U; index < WEB_AUTH_REMEMBER_RECORD_COUNT; ++index) {
+        web_auth_remember_record_t *record = &next_store.records[index];
+        if (record->active && record->record_id == record_id) {
+            memcpy(token_hash, record->token_hash, sizeof(token_hash));
+            memset(record, 0, sizeof(*record));
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        memset(&next_store, 0, sizeof(next_store));
+        return ESP_ERR_NOT_FOUND;
+    }
+    (void)remember_store_recount(&next_store);
+    const esp_err_t error = remember_store_persist(&next_store);
+    memset(&next_store, 0, sizeof(next_store));
+    if (error == ESP_OK) remember_revoke_active_hash(token_hash);
+    memset(token_hash, 0, sizeof(token_hash));
+    return error;
+}
+
+esp_err_t web_auth_remembered_sessions_handler(httpd_req_t *request)
+{
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+    if (!remember_management_authorized(request)) {
+        return send_management_error(request, "403 Forbidden",
+                                     "owner_or_coowner_required");
+    }
+
+    const size_t response_size = WEB_AUTH_REMEMBER_RECORD_COUNT * 1536U + 128U;
+    char *response = heap_caps_calloc(1U, response_size, MALLOC_CAP_8BIT);
+    if (response == NULL) {
+        return send_management_error(request, "500 Internal Server Error",
+                                     "response_allocation_failed");
+    }
+    size_t offset = 0U;
+    int written = snprintf(response, response_size,
+                           "{\"ok\":true,\"records\":[");
+    if (written < 0 || (size_t)written >= response_size) {
+        heap_caps_free(response);
+        return ESP_FAIL;
+    }
+    offset = (size_t)written;
+    uint32_t count = 0U;
+    bool append_ok = true;
+    for (size_t index = 0U; index < WEB_AUTH_REMEMBER_RECORD_COUNT; ++index) {
+        const web_auth_remember_record_t *record =
+            &s_remember_store.records[index];
+        if (!record->active) continue;
+        web_auth_role_t role = WEB_AUTH_ROLE_MEMBER;
+        if (!web_auth_resolve_account_role(record->username, &role)) continue;
+
+        char id_text[17] = {0};
+        (void)snprintf(id_text, sizeof(id_text), "%016llx",
+                       (unsigned long long)record->record_id);
+        if (count > 0U) {
+            if (offset + 1U >= response_size) { append_ok = false; break; }
+            response[offset++] = ',';
+            response[offset] = '\0';
+        }
+        written = snprintf(response + offset, response_size - offset,
+                           "{\"id\":\"%s\",\"username\":", id_text);
+        if (written < 0 || (size_t)written >= response_size - offset) {
+            append_ok = false; break;
+        }
+        offset += (size_t)written;
+        append_ok = remember_json_append_quoted(
+            response, response_size, &offset, record->username);
+        if (!append_ok) break;
+        written = snprintf(response + offset, response_size - offset,
+                           ",\"role\":\"%s\",\"user_agent\":",
+                           web_auth_role_name(role));
+        if (written < 0 || (size_t)written >= response_size - offset) {
+            append_ok = false; break;
+        }
+        offset += (size_t)written;
+        append_ok = remember_json_append_quoted(
+            response, response_size, &offset, record->user_agent);
+        if (!append_ok) break;
+        written = snprintf(response + offset, response_size - offset,
+                           ",\"ip\":");
+        if (written < 0 || (size_t)written >= response_size - offset) {
+            append_ok = false; break;
+        }
+        offset += (size_t)written;
+        append_ok = remember_json_append_quoted(
+            response, response_size, &offset, record->ip_address);
+        if (!append_ok) break;
+        written = snprintf(response + offset, response_size - offset,
+                           ",\"created_at\":%lld,\"expires_at\":%lld}",
+                           (long long)record->created_at_epoch,
+                           (long long)record->expires_at_epoch);
+        if (written < 0 || (size_t)written >= response_size - offset) {
+            append_ok = false; break;
+        }
+        offset += (size_t)written;
+        count++;
+    }
+    if (append_ok) {
+        written = snprintf(response + offset, response_size - offset,
+                           "],\"count\":%lu}", (unsigned long)count);
+        append_ok = written >= 0 && (size_t)written < response_size - offset;
+    }
+    esp_err_t result = ESP_FAIL;
+    if (append_ok) result = send_json(request, response);
+    heap_caps_free(response);
+    return result;
+}
+
+esp_err_t web_auth_remembered_revoke_handler(httpd_req_t *request)
+{
+    if (!web_auth_origin_is_same_site(request)) {
+        return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN,
+                                   "Same-origin HTTP request required.");
+    }
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+    if (!remember_management_authorized(request)) {
+        return send_management_error(request, "403 Forbidden",
+                                     "owner_or_coowner_required");
+    }
+    char body[WEB_AUTH_FORM_MAX] = {0};
+    char id_text[17] = {0};
+    esp_err_t error = read_management_form(request, body);
+    if (error == ESP_OK) {
+        error = read_management_field(body, "id", id_text,
+                                      sizeof(id_text), true);
+    }
+    memset(body, 0, sizeof(body));
+    uint64_t record_id = 0U;
+    if (error != ESP_OK || !remember_parse_record_id(id_text, &record_id)) {
+        memset(id_text, 0, sizeof(id_text));
+        return send_management_error(request, "400 Bad Request",
+                                     "invalid_remembered_session_id");
+    }
+    memset(id_text, 0, sizeof(id_text));
+    error = remember_remove_record_id(record_id);
+    if (error == ESP_ERR_NOT_FOUND) {
+        return send_management_error(request, "404 Not Found",
+                                     "remembered_session_not_found");
+    }
+    if (error != ESP_OK) {
+        ESP_LOGE("web_auth", "Could not revoke remembered browser record: %s",
+                 esp_err_to_name(error));
+        return send_management_error(request, "500 Internal Server Error",
+                                     "remembered_session_revoke_failed");
+    }
+    return send_json(request, "{\"ok\":true}");
+}
+
+esp_err_t web_auth_remembered_revoke_account_handler(httpd_req_t *request)
+{
+    if (!web_auth_origin_is_same_site(request)) {
+        return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN,
+                                   "Same-origin HTTP request required.");
+    }
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+    if (!remember_management_authorized(request)) {
+        return send_management_error(request, "403 Forbidden",
+                                     "owner_or_coowner_required");
+    }
+    char body[WEB_AUTH_FORM_MAX] = {0};
+    char username[WEB_AUTH_USERNAME_MAX + 1U] = {0};
+    esp_err_t error = read_management_form(request, body);
+    if (error == ESP_OK) {
+        error = read_management_field(body, "username", username,
+                                      sizeof(username), true);
+    }
+    memset(body, 0, sizeof(body));
+    web_auth_role_t role = WEB_AUTH_ROLE_MEMBER;
+    if (error != ESP_OK || !username_is_valid(username) ||
+        !web_auth_resolve_account_role(username, &role) ||
+        !web_auth_role_can_remember(role)) {
+        memset(username, 0, sizeof(username));
+        return send_management_error(request, "404 Not Found",
+                                     "remembered_account_not_found");
+    }
+    error = remember_remove_username(username);
+    if (error == ESP_OK) remember_revoke_active_username(username);
+    memset(username, 0, sizeof(username));
+    if (error != ESP_OK) {
+        ESP_LOGE("web_auth", "Could not revoke account remembered logins: %s",
+                 esp_err_to_name(error));
+        return send_management_error(request, "500 Internal Server Error",
+                                     "remembered_account_revoke_failed");
+    }
+    return send_json(request, "{\"ok\":true}");
+}
+
+esp_err_t web_auth_remembered_revoke_all_handler(httpd_req_t *request)
+{
+    if (!web_auth_origin_is_same_site(request)) {
+        return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN,
+                                   "Same-origin HTTP request required.");
+    }
+    if (web_auth_require_admin_session(request) != ESP_OK) return ESP_OK;
+    if (!remember_management_authorized(request)) {
+        return send_management_error(request, "403 Forbidden",
+                                     "owner_or_coowner_required");
+    }
+    web_auth_remember_store_t empty_store = {0};
+    empty_store.version = WEB_AUTH_REMEMBER_STORE_VERSION;
+    const esp_err_t error = remember_store_persist(&empty_store);
+    memset(&empty_store, 0, sizeof(empty_store));
+    if (error != ESP_OK) {
+        ESP_LOGE("web_auth", "Could not revoke all remembered logins: %s",
+                 esp_err_to_name(error));
+        return send_management_error(request, "500 Internal Server Error",
+                                     "remembered_all_revoke_failed");
+    }
+    remember_revoke_all_active();
     return send_json(request, "{\"ok\":true}");
 }

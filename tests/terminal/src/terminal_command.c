@@ -5,6 +5,7 @@
 #if SIBOS_CFG_TERMINAL_COMMAND_ENABLE
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -12,6 +13,7 @@
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include "device_data.h"
 #include "device_monitor.h"
@@ -25,6 +27,7 @@
 
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
 #include "sd_card.h"
+#include "storage_manager.h"
 #endif
 
 #if defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG) && CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
@@ -156,6 +159,7 @@ static void print_help(void)
     console_printf("  pzdc check                PZEM-017 connectivity/status\n");
     console_printf("  pzac check                PZEM-004T connectivity/status\n");
     console_printf("  card check                SD-card mount status\n");
+    console_printf("  card diag                 Read-only FAT directory/file diagnostics\n");
     console_printf("  disp check                Display/LVGL status (Core 1)\n");
     console_printf("\n");
     console_printf("  ina data [core0|core1]    INA226 measurements\n");
@@ -338,6 +342,245 @@ static void execute_check_core0(command_device_t device)
         break;
     }
 }
+
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+#define SD_DIAG_DIRECTORY_ENTRY_LIMIT 64U
+#define SD_DIAG_READ_PROBE_BYTES      32U
+
+static void sd_diag_escape_name(const char *name, char *output, size_t output_size)
+{
+    if (output == NULL || output_size == 0U) return;
+    output[0] = '\0';
+    if (name == NULL) return;
+
+    size_t used = 0U;
+    const unsigned char *cursor = (const unsigned char *)name;
+    for (; *cursor != 0U && used + 5U < output_size; ++cursor) {
+        if (*cursor >= 0x20U && *cursor <= 0x7eU &&
+            *cursor != '\\' && *cursor != '"') {
+            output[used++] = (char)*cursor;
+            output[used] = '\0';
+        } else {
+            const int written = snprintf(output + used, output_size - used,
+                                         "\\x%02X", (unsigned)*cursor);
+            if (written < 0 || (size_t)written >= output_size - used) break;
+            used += (size_t)written;
+        }
+    }
+    if (*cursor != 0U && output_size >= 4U) {
+        const size_t marker = (used < output_size - 4U) ? used : output_size - 4U;
+        memcpy(output + marker, "...", 4U);
+    }
+}
+
+static void sd_diag_list_directory(const char *day)
+{
+    char full_path[STORAGE_MANAGER_SD_PATH_MAX + 16U] = {0};
+    (void)snprintf(full_path, sizeof(full_path),
+                   "%s/SIBOS/Telemetry/2026/12/%s",
+                   STORAGE_MANAGER_SD_MOUNT_POINT, day);
+
+    errno = 0;
+    const int64_t open_started_us = esp_timer_get_time();
+    DIR *directory = opendir(full_path);
+    const int open_errno = (directory == NULL) ? errno : 0;
+    const int64_t open_elapsed_us = esp_timer_get_time() - open_started_us;
+    if (directory == NULL) {
+        ESP_LOGW(TAG,
+                 "SD diag directory: day=%s opendir=FAIL duration=%lld us errno=%d (%s)",
+                 day, (long long)open_elapsed_us, open_errno,
+                 strerror(open_errno));
+        console_printf("  %s directory: opendir failed (errno=%d)\n",
+                       day, open_errno);
+        return;
+    }
+
+    size_t entry_count = 0U;
+    size_t stat_failures = 0U;
+    bool truncated = false;
+    int readdir_errno = 0;
+    const int64_t scan_started_us = esp_timer_get_time();
+
+    while (entry_count < SD_DIAG_DIRECTORY_ENTRY_LIMIT) {
+        errno = 0;
+        struct dirent *entry = readdir(directory);
+        const int current_errno = errno;
+        if (entry == NULL) {
+            readdir_errno = current_errno;
+            break;
+        }
+        if (strcmp(entry->d_name, ".") == 0 ||
+            strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+        ++entry_count;
+
+        char escaped_name[128] = {0};
+        sd_diag_escape_name(entry->d_name, escaped_name, sizeof(escaped_name));
+
+        char entry_path[STORAGE_MANAGER_SD_PATH_MAX +
+                        STORAGE_MANAGER_ENTRY_NAME_MAX + 20U] = {0};
+        const int path_length = snprintf(entry_path, sizeof(entry_path),
+                                         "%s/%s", full_path, entry->d_name);
+        if (path_length < 0 || (size_t)path_length >= sizeof(entry_path)) {
+            ++stat_failures;
+            ESP_LOGW(TAG,
+                     "SD diag entry: day=%s index=%u name=\"%s\" path-too-long",
+                     day, (unsigned)entry_count, escaped_name);
+            continue;
+        }
+
+        struct stat info = {0};
+        errno = 0;
+        const int stat_result = stat(entry_path, &info);
+        const int stat_errno = (stat_result == 0) ? 0 : errno;
+        if (stat_result == 0) {
+            ESP_LOGI(TAG,
+                     "SD diag entry: day=%s index=%u name=\"%s\" type=%s size=%llu",
+                     day, (unsigned)entry_count, escaped_name,
+                     S_ISDIR(info.st_mode) ? "directory" : "file",
+                     (unsigned long long)(S_ISDIR(info.st_mode) ? 0 : info.st_size));
+        } else {
+            ++stat_failures;
+            ESP_LOGW(TAG,
+                     "SD diag entry: day=%s index=%u name=\"%s\" stat=FAIL errno=%d (%s)",
+                     day, (unsigned)entry_count, escaped_name,
+                     stat_errno, strerror(stat_errno));
+        }
+    }
+
+    if (entry_count == SD_DIAG_DIRECTORY_ENTRY_LIMIT && readdir_errno == 0) {
+        errno = 0;
+        struct dirent *extra = readdir(directory);
+        const int extra_errno = errno;
+        if (extra != NULL) {
+            truncated = true;
+        } else {
+            readdir_errno = extra_errno;
+        }
+    }
+
+    const int64_t scan_elapsed_us = esp_timer_get_time() - scan_started_us;
+    errno = 0;
+    const int close_result = closedir(directory);
+    const int close_errno = (close_result == 0) ? 0 : errno;
+
+    ESP_LOGI(TAG,
+             "SD diag directory summary: day=%s opendir=%lld us scan=%lld us "
+             "entries=%u stat_failures=%u truncated=%s readdir_errno=%d "
+             "closedir=%d close_errno=%d",
+             day, (long long)open_elapsed_us, (long long)scan_elapsed_us,
+             (unsigned)entry_count, (unsigned)stat_failures,
+             truncated ? "yes" : "no", readdir_errno,
+             close_result, close_errno);
+    console_printf("  %s directory: %u entries, %u stat failures, %s%s\n",
+                   day, (unsigned)entry_count, (unsigned)stat_failures,
+                   truncated ? "truncated" : "complete",
+                   readdir_errno != 0 ? " (readdir error)" : "");
+}
+
+static void sd_diag_probe_file(const char *day, const char *filename)
+{
+    char full_path[STORAGE_MANAGER_SD_PATH_MAX + 16U] = {0};
+    (void)snprintf(full_path, sizeof(full_path),
+                   "%s/SIBOS/Telemetry/2026/12/%s/%s",
+                   STORAGE_MANAGER_SD_MOUNT_POINT, day, filename);
+
+    struct stat info = {0};
+    errno = 0;
+    int64_t stage_started_us = esp_timer_get_time();
+    const int stat_result = stat(full_path, &info);
+    const int stat_errno = (stat_result == 0) ? 0 : errno;
+    const int64_t stat_elapsed_us = esp_timer_get_time() - stage_started_us;
+
+    errno = 0;
+    stage_started_us = esp_timer_get_time();
+    const int descriptor = open(full_path, O_RDONLY);
+    const int open_errno = (descriptor < 0) ? errno : 0;
+    const int64_t open_elapsed_us = esp_timer_get_time() - stage_started_us;
+
+    ssize_t bytes_read = -1;
+    int read_errno = 0;
+    int64_t read_elapsed_us = 0;
+    if (descriptor >= 0) {
+        uint8_t probe[SD_DIAG_READ_PROBE_BYTES] = {0};
+        errno = 0;
+        stage_started_us = esp_timer_get_time();
+        bytes_read = read(descriptor, probe, sizeof(probe));
+        read_errno = (bytes_read < 0) ? errno : 0;
+        read_elapsed_us = esp_timer_get_time() - stage_started_us;
+
+        errno = 0;
+        const int close_result = close(descriptor);
+        const int close_errno = (close_result == 0) ? 0 : errno;
+        ESP_LOGI(TAG,
+                 "SD diag file: %s/%s stat=%lld us rc=%d errno=%d "
+                 "size=%lld open_ro=%lld us fd=%d errno=%d "
+                 "read=%lld us bytes=%ld errno=%d close=%d close_errno=%d",
+                 day, filename, (long long)stat_elapsed_us, stat_result,
+                 stat_errno, (long long)(stat_result == 0 ? info.st_size : -1),
+                 (long long)open_elapsed_us, descriptor,
+                 open_errno, (long long)read_elapsed_us,
+                 (long)bytes_read, read_errno, close_result, close_errno);
+        console_printf("  %s/%s: stat=%lld ms open=%lld ms read=%ld bytes (%lld ms)\n",
+                       day, filename,
+                       (long long)(stat_elapsed_us / 1000LL),
+                       (long long)(open_elapsed_us / 1000LL),
+                       (long)bytes_read,
+                       (long long)(read_elapsed_us / 1000LL));
+    } else {
+        ESP_LOGW(TAG,
+                 "SD diag file: %s/%s stat=%lld us rc=%d errno=%d "
+                 "size=%lld open_ro=FAIL duration=%lld us errno=%d (%s)",
+                 day, filename, (long long)stat_elapsed_us, stat_result,
+                 stat_errno, (long long)(stat_result == 0 ? info.st_size : -1),
+                 (long long)open_elapsed_us, open_errno, strerror(open_errno));
+        console_printf("  %s/%s: stat=%d open failed errno=%d\n",
+                       day, filename, stat_result, open_errno);
+    }
+}
+
+static void execute_sd_read_only_diagnostic(void)
+{
+    if (!sd_card_is_mounted()) {
+        console_printf("SD Card: NOT MOUNTED; card diag did not mount it.\n");
+        return;
+    }
+
+    const esp_err_t lock_error =
+        storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
+    if (lock_error != ESP_OK) {
+        console_printf("SD diagnostic could not acquire the I/O lock: %s\n",
+                       esp_err_to_name(lock_error));
+        return;
+    }
+
+    ESP_LOGW(TAG,
+             "Starting READ-ONLY SD diagnostics for 2026/12/07 and 2026/12/08; "
+             "no create/write/delete/format/repair operations will be performed");
+    console_printf("READ-ONLY SD diagnostic; no card contents will be changed.\n");
+    console_printf("Directory listings (details in terminal_command logs):\n");
+
+    sd_diag_list_directory("07");
+    sd_diag_list_directory("08");
+
+    static const char *const days[] = {"07", "08"};
+    static const char *const files[] = {
+        "electrical.csv", "environment.csv", "system.csv"
+    };
+    for (size_t day_index = 0U; day_index < sizeof(days) / sizeof(days[0]);
+         ++day_index) {
+        for (size_t file_index = 0U;
+             file_index < sizeof(files) / sizeof(files[0]); ++file_index) {
+            sd_diag_probe_file(days[day_index], files[file_index]);
+        }
+    }
+
+    storage_manager_sd_io_unlock();
+    ESP_LOGI(TAG, "Read-only SD directory/file diagnostic completed");
+    console_printf("Diagnostic completed. Share terminal_command SD diag logs.\n");
+}
+#endif /* SIBOS_CFG_DEVICES_ENABLE_SD_CARD */
 
 static void print_measurements(command_device_t device,
                                const device_data_snapshot_t *snapshot)
@@ -587,6 +830,20 @@ static void process_command(char *line)
         } else {
             console_printf("Buzzer test unavailable: %s\n", esp_err_to_name(err));
             console_printf("Check that Board control initialized successfully.\n");
+        }
+        return;
+    }
+
+    if (strcasecmp(tokens[0], "card") == 0 && token_count >= 2 &&
+        strcasecmp(tokens[1], "diag") == 0) {
+        if (token_count != 2) {
+            console_printf("Usage: card diag\n");
+        } else {
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+            execute_sd_read_only_diagnostic();
+#else
+            console_printf("SD-card support is not included in this build.\n");
+#endif
         }
         return;
     }

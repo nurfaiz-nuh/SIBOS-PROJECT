@@ -142,7 +142,22 @@ void core1_task(void *arg)
     device_data_snapshot_t queued_snapshot = {};
     int64_t last_client_refresh_us = 0;
     bool first_service_pass = true;
+
+    /* Low-overhead rolling timing for diagnosing refresh stalls during SD IO. */
+    constexpr int64_t LVGL_LOOP_DIAG_INTERVAL_US = 5000000LL;
+    int64_t lvgl_diag_window_started_us = esp_timer_get_time();
+    int64_t previous_handler_started_us = 0;
+    uint32_t lvgl_diag_handler_count = 0U;
+    uint32_t lvgl_diag_interval_count = 0U;
+    uint64_t lvgl_diag_interval_total_us = 0U;
+    uint64_t lvgl_diag_interval_max_us = 0U;
+    uint64_t lvgl_diag_pre_handler_total_us = 0U;
+    uint64_t lvgl_diag_pre_handler_max_us = 0U;
+    uint64_t lvgl_diag_handler_total_us = 0U;
+    uint64_t lvgl_diag_handler_max_us = 0U;
+
     while (true) {
+        const int64_t loop_started_us = esp_timer_get_time();
         if (first_service_pass) {
             ESP_LOGI(TAG, "Core 1 entered its first display/UI service-loop pass");
         }
@@ -294,10 +309,104 @@ void core1_task(void *arg)
         lvgl_port_perf_reset();
 #endif
         const int64_t lvgl_handler_started_us = esp_timer_get_time();
+        const uint64_t pre_handler_elapsed_us =
+            (uint64_t)(lvgl_handler_started_us - loop_started_us);
+        if (previous_handler_started_us != 0) {
+            const uint64_t handler_interval_us = (uint64_t)(
+                lvgl_handler_started_us - previous_handler_started_us);
+            lvgl_diag_interval_count++;
+            lvgl_diag_interval_total_us += handler_interval_us;
+            if (handler_interval_us > lvgl_diag_interval_max_us) {
+                lvgl_diag_interval_max_us = handler_interval_us;
+            }
+        }
+        previous_handler_started_us = lvgl_handler_started_us;
+
         if (first_service_pass) {
             ESP_LOGI(TAG, "Core 1 first pass: entering lv_timer_handler()");
         }
         uint32_t delay_ms = lv_timer_handler();
+        const uint64_t handler_elapsed_us = (uint64_t)(
+            esp_timer_get_time() - lvgl_handler_started_us);
+
+        /*
+         * Correlate slow LVGL timer-handler calls with the display callbacks
+         * executed during this exact call. The callback counters are reset
+         * immediately before lv_timer_handler(), so this snapshot isolates
+         * LCD flush and touch-read costs for the same iteration.
+         */
+        if (handler_elapsed_us >= 20000U) {
+#if CONFIG_DISPLAY_PORT_BACKEND_LGFX
+            lvgl_port_perf_stats_t callback_stats = {};
+            lvgl_port_perf_get_stats(&callback_stats);
+            ESP_LOGW(TAG,
+                     "Slow LVGL handler: handler=%llu us "
+                     "flush_count=%lu pixels=%llu flush_total=%llu us "
+                     "flush_max=%llu us max_area=%lux%lu "
+                     "convert=%llu us write=%llu us end=%llu us "
+                     "touch_count=%lu touch_total=%llu us touch_max=%llu us",
+                     (unsigned long long)handler_elapsed_us,
+                     (unsigned long)callback_stats.flush_count,
+                     (unsigned long long)callback_stats.flush_pixels,
+                     (unsigned long long)callback_stats.flush_total_us,
+                     (unsigned long long)callback_stats.flush_max_us,
+                     (unsigned long)callback_stats.flush_max_area_width,
+                     (unsigned long)callback_stats.flush_max_area_height,
+                     (unsigned long long)callback_stats.convert_total_us,
+                     (unsigned long long)callback_stats.write_total_us,
+                     (unsigned long long)callback_stats.end_write_total_us,
+                     (unsigned long)callback_stats.touch_read_count,
+                     (unsigned long long)callback_stats.touch_total_us,
+                     (unsigned long long)callback_stats.touch_max_us);
+#else
+            ESP_LOGW(TAG, "Slow LVGL handler: handler=%llu us (callback breakdown unavailable for this display backend)",
+                     (unsigned long long)handler_elapsed_us);
+#endif
+        }
+
+        lvgl_diag_handler_count++;
+        lvgl_diag_pre_handler_total_us += pre_handler_elapsed_us;
+        lvgl_diag_handler_total_us += handler_elapsed_us;
+        if (pre_handler_elapsed_us > lvgl_diag_pre_handler_max_us) {
+            lvgl_diag_pre_handler_max_us = pre_handler_elapsed_us;
+        }
+        if (handler_elapsed_us > lvgl_diag_handler_max_us) {
+            lvgl_diag_handler_max_us = handler_elapsed_us;
+        }
+
+        const int64_t lvgl_diag_now_us = esp_timer_get_time();
+        if (lvgl_diag_now_us - lvgl_diag_window_started_us >=
+            LVGL_LOOP_DIAG_INTERVAL_US) {
+            const uint64_t average_interval_us = lvgl_diag_interval_count > 0U
+                ? lvgl_diag_interval_total_us / lvgl_diag_interval_count : 0U;
+            const uint64_t average_pre_handler_us = lvgl_diag_handler_count > 0U
+                ? lvgl_diag_pre_handler_total_us / lvgl_diag_handler_count : 0U;
+            const uint64_t average_handler_us = lvgl_diag_handler_count > 0U
+                ? lvgl_diag_handler_total_us / lvgl_diag_handler_count : 0U;
+            ESP_LOGI(TAG,
+                     "LVGL loop timing: window=%lld ms calls=%lu "
+                     "interval_avg=%llu us interval_max=%llu us "
+                     "pre_handler_avg=%llu us pre_handler_max=%llu us "
+                     "handler_avg=%llu us handler_max=%llu us",
+                     (long long)((lvgl_diag_now_us - lvgl_diag_window_started_us) / 1000LL),
+                     (unsigned long)lvgl_diag_handler_count,
+                     (unsigned long long)average_interval_us,
+                     (unsigned long long)lvgl_diag_interval_max_us,
+                     (unsigned long long)average_pre_handler_us,
+                     (unsigned long long)lvgl_diag_pre_handler_max_us,
+                     (unsigned long long)average_handler_us,
+                     (unsigned long long)lvgl_diag_handler_max_us);
+            lvgl_diag_window_started_us = lvgl_diag_now_us;
+            lvgl_diag_handler_count = 0U;
+            lvgl_diag_interval_count = 0U;
+            lvgl_diag_interval_total_us = 0U;
+            lvgl_diag_interval_max_us = 0U;
+            lvgl_diag_pre_handler_total_us = 0U;
+            lvgl_diag_pre_handler_max_us = 0U;
+            lvgl_diag_handler_total_us = 0U;
+            lvgl_diag_handler_max_us = 0U;
+        }
+
         if (first_service_pass) {
             const int64_t handler_elapsed_us =
                 esp_timer_get_time() - lvgl_handler_started_us;
@@ -310,10 +419,8 @@ void core1_task(void *arg)
         sys_mon_sample_current_task_stack(
             SYS_MON_TASK_CORE1, SYS_MON_CORE1_TASK_STACK_SIZE_BYTES);
         if (s_login_perf_started_us != 0) {
-            const int64_t handler_elapsed_us =
-                esp_timer_get_time() - lvgl_handler_started_us;
-            if (handler_elapsed_us > 0) {
-                const uint64_t elapsed = (uint64_t)handler_elapsed_us;
+            if (handler_elapsed_us > 0U) {
+                const uint64_t elapsed = handler_elapsed_us;
                 s_login_perf_total_handler_us += elapsed;
                 if (elapsed > s_login_perf_max_handler_us) {
                     s_login_perf_max_handler_us = elapsed;
@@ -354,9 +461,10 @@ void core1_task(void *arg)
         else if (delay_ms > 50) delay_ms = 50;
 
         /*
-         * Round the delay up to at least one FreeRTOS tick. With the active
-         * 100 Hz tick rate, pdMS_TO_TICKS(1..9) truncates to zero; calling
-         * vTaskDelay(0) only yields and makes the LVGL loop busy-spin.
+         * Keep the delay nonzero when the selected FreeRTOS tick rate cannot
+         * represent the requested milliseconds. For example, a 100 Hz tick
+         * truncates delays below 10 ms to zero; vTaskDelay(0) only yields and
+         * would make the LVGL loop busy-spin.
          */
         TickType_t delay_ticks = pdMS_TO_TICKS(delay_ms);
         if (delay_ticks == 0) {

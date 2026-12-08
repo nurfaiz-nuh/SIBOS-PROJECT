@@ -333,7 +333,26 @@
               <div class="storage-dialog-footer"><span id="client-action-footnote">VISITOR LOGIN PAGE ONLY</span><div class="account-dialog-actions"><button class="action-button action-off" id="client-action-cancel" type="button">CANCEL</button></div></div>
             </section>
           </div>
-          <section class="panel users-table account-security"><div class="panel-heading"><div><span class="eyebrow">ACCOUNT SECURITY</span><h3>Current session</h3></div><span class="muted-label">HTTP</span></div><div class="account-security-content"><div class="auth-account-details"><div><span>Account</span><strong id="users-account-detail">—</strong></div><div><span>Role</span><strong id="users-account-role">Member</strong></div><div><span>Session</span><strong>HttpOnly cookie · 8-hour idle expiry · optional 7-day remembered sign-in</strong></div><div><span>Credential storage</span><strong>Salted PBKDF2-SHA256 verifier in NVS</strong></div></div><div class="account-actions"><button class="action-button action-off" id="users-logout-button" type="button">SIGN OUT</button></div></div></section>
+          <section class="panel users-table account-security">
+            <div class="panel-heading"><div><span class="eyebrow">ACCOUNT SECURITY</span><h3>Current session</h3></div><span class="muted-label">HTTP</span></div>
+            <div class="account-security-content">
+              <div class="auth-account-details">
+                <div><span>Account</span><strong id="users-account-detail">—</strong></div>
+                <div><span>Role</span><strong id="users-account-role">Member</strong></div>
+                <div><span>Session</span><strong>HttpOnly cookie · 8-hour idle expiry · optional 7-day remembered sign-in</strong></div>
+                <div><span>Credential storage</span><strong>Salted PBKDF2-SHA256 verifier in NVS</strong></div>
+              </div>
+              <div class="account-actions"><button class="action-button action-off" id="users-logout-button" type="button">SIGN OUT</button></div>
+            </div>
+            <div class="remembered-sessions-panel" id="remembered-sessions-panel" hidden>
+              <div class="panel-heading remembered-panel-heading">
+                <div><span class="eyebrow">PERSISTENT ACCESS · OWNER / CO-OWNER</span><h3>Remembered Sessions</h3><p>Review browsers that can restore sign-in without entering a password.</p></div>
+                <div class="remembered-panel-actions"><span class="muted-label" id="remembered-session-count">0 SESSIONS</span><button class="text-button" id="remembered-session-refresh" type="button">Refresh</button></div>
+              </div>
+              <div class="remembered-session-list" id="remembered-session-list"><div class="client-empty">Loading remembered sessions…</div></div>
+              <div class="remembered-panel-footer"><p>Browser and operating-system labels come from the browser's User-Agent string; IP addresses identify the observed network endpoint. They are not guaranteed physical-device identities. Older saved logins may show metadata as unavailable.</p><button class="action-button action-danger" id="remembered-revoke-all" type="button" disabled>REVOKE ALL REMEMBERED LOGINS</button></div>
+            </div>
+          </section>
           <div class="info-note"><span class="note-icon">i</span><span>Client records identify an IP address and browser family, not a guaranteed physical device. Multiple devices behind the same router may share one IP address. Authenticated entries display their account name and role.</span></div>
           <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>ACCESS CONTROL</span></footer>
         </section>

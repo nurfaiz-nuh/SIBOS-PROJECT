@@ -6,7 +6,7 @@
     filesPending: false, filesRefreshQueued: false, files: null, filesPath: "/", filesSource: "sd",
     filesNamespace: "", filePreviewPending: false, filesUploadPending: false,
     filesManagePending: false, filesSelectedPaths: new Set(),
-    clientsPending: false, accountsPending: false, accountCreatePending: false,
+    clientsPending: false, accountsPending: false, rememberedSessionsPending: false, accountCreatePending: false,
     visitorNudgePending: false, visitorNudgeId: 0, visitorNudgeSequence: 0,
     visitorNudgeSoundPending: false, visitorNudgeTimer: null,
     terminalLogPending: false, terminalLogSequence: 0, terminalLogBootId: 0, terminalLogEntries: [],
@@ -61,6 +61,28 @@
 
     "remember_not_allowed":"Opsi Ingat saya hanya tersedia untuk Owner, Co-owner, dan Admin. Masuk kembali tanpa mencentang opsi tersebut.",
     "session_revoke_forbidden":"Peran Anda tidak diizinkan mencabut sesi akun ini.",
+    "Remembered Sessions":"Sesi yang Diingat",
+    "Review browsers that can restore sign-in without entering a password.":"Tinjau browser yang dapat memulihkan login tanpa memasukkan kata sandi.",
+    "REVOKE ALL REMEMBERED LOGINS":"CABUT SEMUA LOGIN TERSIMPAN",
+    "REVOKE ACCOUNT":"CABUT AKUN",
+    "REVOKE":"CABUT",
+    "Refresh":"Segarkan",
+    "No remembered browser logins are stored.":"Tidak ada login browser yang diingat.",
+    "Browser metadata unavailable":"Metadata browser tidak tersedia",
+    "Unknown browser":"Browser tidak dikenal",
+    "Metadata unavailable":"Metadata tidak tersedia",
+    "IP address unavailable":"Alamat IP tidak tersedia",
+    "Revoke this remembered browser login? The browser will need to sign in again.":"Cabut login browser yang diingat ini? Browser harus masuk kembali.",
+    "Revoke every remembered login for ":"Cabut semua login yang diingat untuk ",
+    "? All of that account's remembered browsers will need to sign in again.":"? Semua browser akun tersebut harus masuk kembali.",
+    "Revoke all remembered logins on this device? Every remembered browser will need to sign in again.":"Cabut semua login yang diingat pada perangkat ini? Semua browser harus masuk kembali.",
+    "Remembered browser login revoked.":"Login browser yang diingat telah dicabut.",
+    "Remembered logins revoked for ":"Login yang diingat telah dicabut untuk ",
+    "All remembered logins have been revoked.":"Semua login yang diingat telah dicabut.",
+    "Added ":"Ditambahkan ",
+    "Expires ":"Kedaluwarsa ",
+    "No stored creation time":"Waktu pembuatan tidak tersimpan",
+    "Persistent access · Owner / Co-owner":"Akses persisten · Owner / Co-owner",
     "This privileged browser session will be remembered for up to 7 days.":"Sesi browser dengan hak istimewa ini akan diingat hingga 7 hari.",
     "Privileged session restored.":"Sesi dengan hak istimewa dipulihkan.",
     "Only the Owner can grant or change Co-owner access.":"Hanya Owner yang dapat memberikan atau mengubah akses Co-owner.",
@@ -72,6 +94,10 @@
     "A saved privileged session was found. Waiting for trusted SNTP or DS3231 time and its reserved session slot before restoring access.":"Sesi dengan hak istimewa tersimpan ditemukan. Menunggu waktu SNTP atau DS3231 tepercaya dan slot sesi yang telah disediakan sebelum memulihkan akses.",
     "The device needs trusted time from SNTP or a valid DS3231 clock before it can remember this session. Sign in without the option or synchronize device time first.":"Perangkat memerlukan waktu tepercaya dari SNTP atau DS3231 yang valid untuk mengingat sesi ini. Masuk tanpa opsi tersebut atau sinkronkan waktu perangkat terlebih dahulu.",
     "Persistent sign-in is available to Owner, Co-owner and Admin accounts only.":"Login persisten hanya tersedia untuk akun Owner, Co-owner, dan Admin.",
+    "Could not revoke the remembered browser login.":"Tidak dapat mencabut login browser yang diingat.",
+    "Could not revoke remembered logins for this account.":"Tidak dapat mencabut login yang diingat untuk akun ini.",
+    "Could not revoke all remembered logins.":"Tidak dapat mencabut semua login yang diingat.",
+    "Could not load remembered browser sessions.":"Tidak dapat memuat sesi browser yang diingat.",
     "This privileged browser session will be remembered for up to 7 days.":"Sesi browser dengan hak istimewa ini akan diingat hingga 7 hari.",
     "Privileged session restored.":"Sesi dengan hak istimewa dipulihkan.",
     "Owner, Co-owner or Admin access is required to manage accounts.":"Akses Owner, Co-owner, atau Admin diperlukan untuk mengelola akun.",
@@ -638,6 +664,7 @@
     if (name === "users" && isAdminRole()) {
       refreshClients();
       refreshUserAccounts();
+      refreshRememberedSessions();
     }
     window.scrollTo({top:0,behavior:"smooth"});
     if (window.location.hash !== "#" + name) history.replaceState(null,"","#" + name);
@@ -2160,6 +2187,202 @@
     }
   }
 
+  function rememberedBrowserLabel(userAgent) {
+    const ua = String(userAgent || "");
+    if (!ua) return translateValue("Browser metadata unavailable");
+    let browser = "";
+    if (/EdgA?\//i.test(ua) || /EdgiOS\//i.test(ua)) browser = "Microsoft Edge";
+    else if (/OPR\//i.test(ua)) browser = "Opera";
+    else if (/SamsungBrowser\//i.test(ua)) browser = "Samsung Internet";
+    else if (/Firefox\//i.test(ua) || /FxiOS\//i.test(ua)) browser = "Firefox";
+    else if (/CriOS\//i.test(ua)) browser = "Chrome";
+    else if (/Chrome\//i.test(ua)) browser = "Chrome";
+    else if (/Safari\//i.test(ua) && /Version\//i.test(ua)) browser = "Safari";
+    else if (/MSIE|Trident\//i.test(ua)) browser = "Internet Explorer";
+    else browser = translateValue("Unknown browser");
+
+    let platform = "";
+    if (/Windows NT/i.test(ua)) platform = "Windows";
+    else if (/Android/i.test(ua)) platform = "Android";
+    else if (/iPhone|iPad|iPod/i.test(ua)) platform = "iOS / iPadOS";
+    else if (/Macintosh|Mac OS X/i.test(ua)) platform = "macOS";
+    else if (/CrOS/i.test(ua)) platform = "ChromeOS";
+    else if (/Linux/i.test(ua)) platform = "Linux";
+    return platform ? browser + " · " + platform : browser;
+  }
+
+  function rememberedDateLabel(epoch) {
+    const timestamp = Number(epoch) || 0;
+    if (timestamp <= 0) return translateValue("No stored creation time");
+    const date = new Date(timestamp * 1000);
+    if (!Number.isFinite(date.getTime())) return translateValue("Metadata unavailable");
+    return date.toLocaleString(state.language === "id" ? "id-ID" : "en-US", {
+      dateStyle: "medium", timeStyle: "short"
+    });
+  }
+
+  function renderRememberedSessions(data) {
+    const list = $("#remembered-session-list");
+    const records = Array.isArray(data.records) ? data.records : [];
+    const count = records.length;
+    $("#remembered-session-count").textContent =
+      count + (count === 1 ? " SESSION" : " SESSIONS");
+    $("#remembered-revoke-all").disabled = count === 0;
+    list.replaceChildren();
+    if (count === 0) {
+      const empty = document.createElement("div");
+      empty.className = "client-empty";
+      empty.textContent = translateValue("No remembered browser logins are stored.");
+      list.append(empty);
+      return;
+    }
+
+    const groups = new Map();
+    records.forEach((record) => {
+      const username = String(record.username || "Unknown account");
+      if (!groups.has(username)) groups.set(username, []);
+      groups.get(username).push(record);
+    });
+
+    groups.forEach((accountRecords, username) => {
+      const group = document.createElement("section");
+      group.className = "remembered-account-group";
+      const heading = document.createElement("div");
+      heading.className = "remembered-account-heading";
+      const headingIdentity = document.createElement("div");
+      const accountName = document.createElement("strong");
+      accountName.dataset.noTranslate = "true";
+      accountName.textContent = username;
+      const accountRole = String(accountRecords[0].role || "member").toUpperCase();
+      const accountMeta = document.createElement("small");
+      accountMeta.textContent = accountRole + " · " + accountRecords.length +
+        (accountRecords.length === 1 ? " remembered browser" : " remembered browsers");
+      headingIdentity.append(accountName, accountMeta);
+      const accountRevoke = document.createElement("button");
+      accountRevoke.type = "button";
+      accountRevoke.className = "client-action-button remembered-account-revoke";
+      accountRevoke.textContent = translateValue("REVOKE ACCOUNT");
+      accountRevoke.addEventListener("click", () => revokeRememberedAccount(username));
+      heading.append(headingIdentity, accountRevoke);
+      group.append(heading);
+
+      accountRecords.forEach((record) => {
+        const row = document.createElement("article");
+        row.className = "remembered-session-row";
+        const identity = document.createElement("div");
+        identity.className = "remembered-session-identity";
+        const browser = document.createElement("strong");
+        browser.textContent = rememberedBrowserLabel(record.user_agent);
+        const ip = document.createElement("span");
+        ip.dataset.noTranslate = "true";
+        ip.textContent = "IP · " + String(record.ip || translateValue("IP address unavailable"));
+        identity.append(browser, ip);
+
+        const details = document.createElement("div");
+        details.className = "remembered-session-details";
+        const created = document.createElement("span");
+        created.textContent = translateValue("Added ") + rememberedDateLabel(record.created_at);
+        const expires = document.createElement("span");
+        expires.textContent = translateValue("Expires ") + rememberedDateLabel(record.expires_at);
+        details.append(created, expires);
+
+        const actions = document.createElement("div");
+        actions.className = "remembered-session-actions";
+        const revoke = document.createElement("button");
+        revoke.type = "button";
+        revoke.className = "client-action-button";
+        revoke.textContent = translateValue("REVOKE");
+        revoke.addEventListener("click", () => revokeRememberedSession(String(record.id || "")));
+        actions.append(revoke);
+        row.append(identity, details, actions);
+        group.append(row);
+      });
+      list.append(group);
+    });
+  }
+
+  async function refreshRememberedSessions() {
+    if (!state.auth.authenticated ||
+        (!isOwnerRole() && !isCoOwnerRole()) ||
+        state.rememberedSessionsPending) return;
+    state.rememberedSessionsPending = true;
+    try {
+      const data = await requestJson("/api/auth/remembered");
+      renderRememberedSessions(data);
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+      } else {
+        const list = $("#remembered-session-list");
+        if (list && !list.children.length) {
+          const message = document.createElement("div");
+          message.className = "client-empty";
+          message.textContent = "Could not load remembered browser sessions.";
+          list.append(message);
+        }
+      }
+    } finally {
+      state.rememberedSessionsPending = false;
+    }
+  }
+
+  async function postRememberedAction(path, fields = {}) {
+    return requestJson(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+      body: new URLSearchParams(fields).toString()
+    });
+  }
+
+  async function completeRememberedRevocation(successMessage) {
+    showToast(translateValue(successMessage));
+    await loadAuthStatus();
+    if (state.auth.authenticated && (isOwnerRole() || isCoOwnerRole())) {
+      await Promise.all([refreshRememberedSessions(), refreshClients()]);
+    }
+  }
+
+  async function revokeRememberedSession(recordId) {
+    if ((!isOwnerRole() && !isCoOwnerRole()) || !/^[0-9a-f]{16}$/i.test(recordId)) return;
+    if (!window.confirm(translateValue(
+        "Revoke this remembered browser login? The browser will need to sign in again."))) return;
+    try {
+      await postRememberedAction("/api/auth/remembered/revoke", { id: recordId });
+      await completeRememberedRevocation("Remembered browser login revoked.");
+    } catch (error) {
+      if (error && error.status === 401) handleAuthenticationExpired();
+      else showToast(translateValue("Could not revoke the remembered browser login."));
+    }
+  }
+
+  async function revokeRememberedAccount(username) {
+    if ((!isOwnerRole() && !isCoOwnerRole()) || !username) return;
+    const prompt = translateValue("Revoke every remembered login for ") +
+      username + translateValue(
+        "? All of that account's remembered browsers will need to sign in again.");
+    if (!window.confirm(prompt)) return;
+    try {
+      await postRememberedAction("/api/auth/remembered/revoke-account", { username });
+      await completeRememberedRevocation("Remembered logins revoked for " + username);
+    } catch (error) {
+      if (error && error.status === 401) handleAuthenticationExpired();
+      else showToast(translateValue("Could not revoke remembered logins for this account."));
+    }
+  }
+
+  async function revokeAllRememberedSessions() {
+    if ((!isOwnerRole() && !isCoOwnerRole()) || $("#remembered-revoke-all").disabled) return;
+    if (!window.confirm(translateValue(
+        "Revoke all remembered logins on this device? Every remembered browser will need to sign in again."))) return;
+    try {
+      await postRememberedAction("/api/auth/remembered/revoke-all");
+      await completeRememberedRevocation("All remembered logins have been revoked.");
+    } catch (error) {
+      if (error && error.status === 401) handleAuthenticationExpired();
+      else showToast(translateValue("Could not revoke all remembered logins."));
+    }
+  }
+
   async function refreshUserAccounts() {
     if (!state.auth.authenticated || !isAdminRole() || state.accountsPending) return;
     state.accountsPending = true;
@@ -2970,6 +3193,7 @@
     if (isOwner) $("#admin-new-username").value = state.auth.username;
     $("#users-account-management").hidden = !isAdmin;
     $("#users-client-panel").hidden = !isAdmin;
+    $("#remembered-sessions-panel").hidden = !(isOwner || isCoOwnerRole());
     showPage(pageMeta[window.location.hash.slice(1)] ? window.location.hash.slice(1) : "home");
     setConnectionUnavailable();
     refreshStatus();
@@ -3455,6 +3679,8 @@
     $("#nvs-pin-form").addEventListener("submit",updateNvsPin);
     $("#member-password-form").addEventListener("submit",updateMemberPassword);
     $("#client-action-submit").addEventListener("click",submitClientAction);
+    $("#remembered-session-refresh").addEventListener("click",refreshRememberedSessions);
+    $("#remembered-revoke-all").addEventListener("click",revokeAllRememberedSessions);
     $("#client-action-close").addEventListener("click",closeClientActionDialog);
     $("#client-action-cancel").addEventListener("click",closeClientActionDialog);
     $("#client-action-dialog").addEventListener("click",(event) => {

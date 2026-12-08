@@ -14,7 +14,6 @@
 
 #define SD_CARD_DMA_BUFFER_SIZE 512U
 #define SD_CARD_DMA_BUFFER_ALIGNMENT 64U
-
 static const char *TAG = "sd_card";
 static sdmmc_card_t *s_card;
 static char s_mount_point[32];
@@ -162,6 +161,8 @@ esp_err_t sd_card_mount(const char *mount_point, bool format_if_mount_failed)
 
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = SPI3_HOST;
+    /* Keep the SDSPI_HOST_DEFAULT() 20 MHz maximum used by the last
+     * successful mount. The driver still probes the card at 400 kHz. */
     host.dma_aligned_buffer = s_dma_buffer;
     host.unaligned_multi_block_rw_max_chunk_size = 1U;
 
@@ -180,7 +181,26 @@ esp_err_t sd_card_mount(const char *mount_point, bool format_if_mount_failed)
         mount_point, &host, &slot, &mount_cfg, &s_card);
     if (error != ESP_OK) {
         ESP_LOGE(TAG, "SDSPI/FATFS mount failed: %s", esp_err_to_name(error));
-        spi_bus_free(SPI3_HOST);
+
+        /*
+         * ESP-IDF's failed SDSPI initialization removes the SPI device, but
+         * its deinit path configures the CS pin as input without revoking the
+         * GPIO driver's reservation. Release the bus and explicitly reset CS
+         * so a later retry starts from an unowned GPIO state.
+         */
+        const esp_err_t bus_error = spi_bus_free(SPI3_HOST);
+        if (bus_error != ESP_OK) {
+            ESP_LOGW(TAG, "SPI3 bus cleanup after failed mount: %s",
+                     esp_err_to_name(bus_error));
+        }
+        const esp_err_t cs_error = gpio_reset_pin(BOARD_SD_CARD_CS);
+        if (cs_error != ESP_OK) {
+            ESP_LOGW(TAG, "Could not release SD CS GPIO%d after failed mount: %s",
+                     (int)BOARD_SD_CARD_CS, esp_err_to_name(cs_error));
+        } else {
+            ESP_LOGI(TAG, "Released SD CS GPIO%d after failed mount; retry is safe",
+                     (int)BOARD_SD_CARD_CS);
+        }
         return error;
     }
 

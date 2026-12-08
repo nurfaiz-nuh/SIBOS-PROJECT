@@ -28,6 +28,51 @@ menu "Board sensors and peripherals"
             Time between monitoring cycles. Each enabled device is polled
             independently within every cycle.
 
+    config QEMU_DUMMY_SENSORS_ENABLE
+        bool "Enable virtual sensor values and dummy RTC in QEMU"
+        depends on DISPLAY_PORT_BACKEND_QEMU
+        default y
+        help
+            Publish simulated DS3231 and ESP32-S3 temperatures, report the
+            DS18B20 probe as unavailable, and provide a software-backed
+            editable RTC clock. No physical sensor drivers or buses are used.
+
+    config QEMU_DUMMY_RTC_START_YEAR
+        int "Virtual RTC starting year"
+        depends on QEMU_DUMMY_SENSORS_ENABLE
+        range 2000 2099
+        default 2026
+
+    config QEMU_DUMMY_RTC_START_MONTH
+        int "Virtual RTC starting month"
+        depends on QEMU_DUMMY_SENSORS_ENABLE
+        range 1 12
+        default 12
+
+    config QEMU_DUMMY_RTC_START_DAY
+        int "Virtual RTC starting day"
+        depends on QEMU_DUMMY_SENSORS_ENABLE
+        range 1 31
+        default 8
+
+    config QEMU_DUMMY_RTC_START_HOUR
+        int "Virtual RTC starting hour"
+        depends on QEMU_DUMMY_SENSORS_ENABLE
+        range 0 23
+        default 12
+
+    config QEMU_DUMMY_RTC_START_MINUTE
+        int "Virtual RTC starting minute"
+        depends on QEMU_DUMMY_SENSORS_ENABLE
+        range 0 59
+        default 0
+
+    config QEMU_DUMMY_RTC_START_SECOND
+        int "Virtual RTC starting second"
+        depends on QEMU_DUMMY_SENSORS_ENABLE
+        range 0 59
+        default 0
+
     config DEVICES_RETRY_INTERVAL_MS
         int "Device recovery retry interval (ms)"
         range 500 60000

@@ -63,6 +63,10 @@ esp_err_t web_auth_user_password_handler(httpd_req_t *request);
 esp_err_t web_auth_user_role_handler(httpd_req_t *request);
 esp_err_t web_auth_admin_credentials_handler(httpd_req_t *request);
 esp_err_t web_auth_nvs_pin_handler(httpd_req_t *request);
+esp_err_t web_auth_remembered_sessions_handler(httpd_req_t *request);
+esp_err_t web_auth_remembered_revoke_handler(httpd_req_t *request);
+esp_err_t web_auth_remembered_revoke_account_handler(httpd_req_t *request);
+esp_err_t web_auth_remembered_revoke_all_handler(httpd_req_t *request);
 
 esp_err_t web_auth_require_session(httpd_req_t *request);
 esp_err_t web_auth_require_admin_session(httpd_req_t *request);
