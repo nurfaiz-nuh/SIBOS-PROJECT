@@ -7,6 +7,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <string.h>
 #include <time.h>
 #include "lwip/inet.h"
@@ -23,6 +24,7 @@
 #include "battery_profiles.h"
 #include "control_manager.h"
 #include "device_data.h"
+#include "telemetry_history.h"
 #include "storage_manager.h"
 #include "wifi_manager.h"
 #include "terminal_command.h"
@@ -1080,6 +1082,178 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
     return send_error;
 }
 
+
+
+static bool telemetry_history_json_append(char *buffer, size_t capacity,
+                                          size_t *used, const char *format, ...)
+{
+    if (buffer == NULL || used == NULL || format == NULL || *used >= capacity)
+        return false;
+    va_list args;
+    va_start(args, format);
+    const int length = vsnprintf(buffer + *used, capacity - *used, format, args);
+    va_end(args);
+    if (length < 0 || (size_t)length >= capacity - *used) return false;
+    *used += (size_t)length;
+    return true;
+}
+
+static esp_err_t telemetry_history_get_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    if (web_auth_require_session(request) != ESP_OK) return ESP_OK;
+
+    char date[TELEMETRY_HISTORY_DATE_LENGTH] = {0};
+    char missing[24] = {0};
+    char query[128] = {0};
+    const size_t query_length = httpd_req_get_url_query_len(request);
+    if (query_length >= sizeof(query)) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "History query is too long.");
+    }
+    if (query_length > 0U &&
+        httpd_req_get_url_query_str(request, query, sizeof(query)) != ESP_OK) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "Invalid history query.");
+    }
+
+    if (query_length > 0U) {
+        (void)httpd_query_key_value(query, "date", date, sizeof(date));
+        (void)httpd_query_key_value(query, "missing", missing, sizeof(missing));
+    }
+
+    if (date[0] == '\0' &&
+        telemetry_history_get_today_date(date) != ESP_OK) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Local date is not available.");
+    }
+
+    telemetry_history_missing_policy_t policy =
+        TELEMETRY_HISTORY_MISSING_UNAVAILABLE;
+    if (missing[0] != '\0') {
+        if (strcmp(missing, "zero") == 0) {
+            policy = TELEMETRY_HISTORY_MISSING_ZERO;
+        } else if (strcmp(missing, "unavailable") != 0) {
+            return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                       "missing must be unavailable or zero.");
+        }
+    }
+
+    telemetry_history_snapshot_t *history =
+        web_server_alloc_buffer(sizeof(*history));
+    if (history == NULL) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Not enough memory for telemetry history.");
+    }
+
+    esp_err_t error = ESP_ERR_NOT_FOUND;
+    if (telemetry_history_copy_today(history) == ESP_OK &&
+        strcmp(history->date, date) == 0) {
+        error = history->file_available ? ESP_OK : ESP_ERR_NOT_FOUND;
+        if (policy == TELEMETRY_HISTORY_MISSING_ZERO) {
+            for (size_t i = 0U; i < history->count; ++i) {
+                telemetry_history_point_t *point = &history->points[i];
+                if (!point->pzem017_voltage_valid) {
+                    point->pzem017_voltage_v = 0.0f;
+                    point->pzem017_voltage_zero_filled = true;
+                }
+                if (!point->pzem004t_power_valid) {
+                    point->pzem004t_active_power_w = 0.0f;
+                    point->pzem004t_power_zero_filled = true;
+                }
+                if (!point->ina226_power_valid) {
+                    point->ina226_power_w = 0.0f;
+                    point->ina226_power_zero_filled = true;
+                }
+            }
+        }
+    } else {
+        error = telemetry_history_read_day(date, policy, history);
+    }
+
+    if (error == ESP_ERR_INVALID_ARG) {
+        heap_caps_free(history);
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                   "The requested history date is invalid.");
+    }
+    if (error != ESP_OK && error != ESP_ERR_NOT_FOUND) {
+        heap_caps_free(history);
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Telemetry history is temporarily unavailable.");
+    }
+
+    const size_t response_size = 32768U;
+    char *response = web_server_alloc_buffer(response_size);
+    if (response == NULL) {
+        heap_caps_free(history);
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Not enough memory to format telemetry history.");
+    }
+
+    size_t used = 0U;
+    bool ok = telemetry_history_json_append(
+        response, response_size, &used,
+        "{\"available\":%s,\"reason\":\"%s\",\"date\":\"%s\","
+        "\"missing_policy\":\"%s\",\"truncated\":%s,\"count\":%u,\"samples\":[",
+        history->file_available ? "true" : "false",
+        history->file_available ? "ok" : "no_file",
+        history->date,
+        policy == TELEMETRY_HISTORY_MISSING_ZERO ? "zero" : "unavailable",
+        history->truncated ? "true" : "false",
+        (unsigned)history->count);
+
+    for (size_t i = 0U; ok && i < history->count; ++i) {
+        const telemetry_history_point_t *point = &history->points[i];
+        char p017[24] = "null";
+        char p004[24] = "null";
+        char ina[24] = "null";
+        if (point->pzem017_voltage_valid || point->pzem017_voltage_zero_filled)
+            (void)snprintf(p017, sizeof(p017), "%.6g",
+                           (double)point->pzem017_voltage_v);
+        if (point->pzem004t_power_valid || point->pzem004t_power_zero_filled)
+            (void)snprintf(p004, sizeof(p004), "%.6g",
+                           (double)point->pzem004t_active_power_w);
+        if (point->ina226_power_valid || point->ina226_power_zero_filled)
+            (void)snprintf(ina, sizeof(ina), "%.6g",
+                           (double)point->ina226_power_w);
+
+        ok = telemetry_history_json_append(
+            response, response_size, &used,
+            "%s{\"epoch_ms\":%llu,\"sequence\":%lu,"
+            "\"pzem017_voltage_v\":%s,\"pzem017_voltage_valid\":%s,"
+            "\"pzem017_voltage_zero_filled\":%s,"
+            "\"pzem004t_active_power_w\":%s,\"pzem004t_power_valid\":%s,"
+            "\"pzem004t_power_zero_filled\":%s,"
+            "\"ina226_power_w\":%s,\"ina226_power_valid\":%s,"
+            "\"ina226_power_zero_filled\":%s}",
+            i == 0U ? "" : ",",
+            (unsigned long long)point->epoch_ms,
+            (unsigned long)point->sequence,
+            p017, point->pzem017_voltage_valid ? "true" : "false",
+            point->pzem017_voltage_zero_filled ? "true" : "false",
+            p004, point->pzem004t_power_valid ? "true" : "false",
+            point->pzem004t_power_zero_filled ? "true" : "false",
+            ina, point->ina226_power_valid ? "true" : "false",
+            point->ina226_power_zero_filled ? "true" : "false");
+    }
+    if (ok) {
+        ok = telemetry_history_json_append(response, response_size, &used, "]}");
+    }
+    heap_caps_free(history);
+
+    if (!ok) {
+        heap_caps_free(response);
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Telemetry history response is too large.");
+    }
+
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(request, "X-Content-Type-Options", "nosniff");
+    const esp_err_t send_error = httpd_resp_send(request, response, used);
+    heap_caps_free(response);
+    return send_error;
+}
 
 #define WEB_SERVER_FILE_LIST_LIMIT 64U
 #define WEB_SERVER_SD_PREVIEW_MAX_BYTES  (64ULL * 1024ULL)
@@ -3532,6 +3706,12 @@ static esp_err_t http_server_start(void)
         .handler = telemetry_get_handler,
         .user_ctx = NULL,
     };
+    static const httpd_uri_t telemetry_history_uri = {
+        .uri = "/api/telemetry/history",
+        .method = HTTP_GET,
+        .handler = telemetry_history_get_handler,
+        .user_ctx = NULL,
+    };
     static const httpd_uri_t files_uri = {
         .uri = "/api/files",
         .method = HTTP_GET,
@@ -3674,6 +3854,7 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &remembered_revoke_all_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &status_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_history_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_read_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_download_uri);

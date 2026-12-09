@@ -6,6 +6,6 @@
  *
  * Keep board/network identity settings here rather than in the top-panel UI.
  */
-#define WIFI_CONFIG_HOSTNAME "HUAWEI MatePad Pro"
+#define WIFI_CONFIG_HOSTNAME "ESP32 SIBOS"
 
 #endif /* WIFI_CONFIG_H */

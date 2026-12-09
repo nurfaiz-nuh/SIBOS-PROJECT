@@ -59,7 +59,7 @@ void discharging_screen_set_data(const lvgl_master_power_data_t *data)
     ui_metric_card_set_energy(&s_energy, valid, data != NULL ? data->energy_wh : 0.0f);
 
     ui_trend_chart_set_data(&s_chart,
-                            valid && data != NULL ? data->power_history_w : NULL,
-                            valid && data != NULL ? data->history_count : 0U,
+                            data != NULL ? data->power_history_w : NULL,
+                            data != NULL ? data->history_count : 0U,
                             NULL, 0U);
 }

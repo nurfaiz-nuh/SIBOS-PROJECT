@@ -3,6 +3,7 @@
 
 #include "lvgl.h"
 #include "lvgl_ui_types.h"
+#include "telemetry_history.h"
 #include "device_data.h"
 
 #ifdef __cplusplus
@@ -36,6 +37,11 @@ void lvgl_master_set_charging_data(const lvgl_master_power_data_t *data);
 
 /** Update the Discharging page. */
 void lvgl_master_set_discharging_data(const lvgl_master_power_data_t *data);
+
+/* Select how missing persisted telemetry samples are rendered in LVGL graphs.
+ * Default: TELEMETRY_HISTORY_MISSING_UNAVAILABLE (line gaps). */
+void lvgl_master_set_telemetry_history_missing_policy(
+    telemetry_history_missing_policy_t policy);
 
 /** Replace the visible file-manager entries. */
 void lvgl_master_set_file_entries(const lvgl_master_file_entry_t *entries, size_t count);

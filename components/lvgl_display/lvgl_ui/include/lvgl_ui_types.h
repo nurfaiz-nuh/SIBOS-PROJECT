@@ -64,10 +64,8 @@ typedef struct {
     float energy_wh;
     float state_of_charge_percent;
     bool valid;
-    const float *history_soc_percent;
+    const float *history_values;
     size_t history_count;
-    const float *forecast_soc_percent;
-    size_t forecast_count;
 } lvgl_master_battery_data_t;
 
 /* power_history_w is copied into the chart during the update call. */

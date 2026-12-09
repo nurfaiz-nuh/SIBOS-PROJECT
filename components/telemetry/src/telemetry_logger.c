@@ -1,4 +1,5 @@
 #include "telemetry_logger.h"
+#include "telemetry_history.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -48,6 +49,7 @@ static bool s_csv_directory_prepared;
 static uint32_t s_unsynced_boot_id;
 static volatile uint32_t s_dropped_samples;
 static uint32_t s_reported_dropped_samples;
+static bool s_history_cache_enabled;
 
 static const char *const CSV_HEADERS[3] = {
     "timestamp_local,epoch_ms,uptime_ms,sequence,ina226_status,ina226_valid,ina226_bus_voltage_v,ina226_shunt_voltage_v,ina226_current_a,ina226_power_w,pzem004t_status,pzem004t_responding,pzem004t_valid,pzem004t_voltage_v,pzem004t_current_a,pzem004t_active_power_w,pzem004t_energy_wh,pzem004t_frequency_hz,pzem004t_power_factor,pzem004t_alarm,pzem017_status,pzem017_responding,pzem017_valid,pzem017_voltage_v,pzem017_current_a,pzem017_power_w,pzem017_energy_wh,pzem017_high_voltage_alarm,pzem017_low_voltage_alarm\r\n",
@@ -428,6 +430,7 @@ static void telemetry_writer_task(void *argument)
     int64_t last_mount_log_us = 0;
     int64_t batch_deadline_us = 0;
     size_t pending_count = 0U;
+    int64_t last_history_refresh_us = 0;
 
     ESP_LOGI(TAG,
              "SD telemetry writer started (queue=%u in PSRAM, "
@@ -440,6 +443,18 @@ static void telemetry_writer_task(void *argument)
              TELEMETRY_TASK_STACK_BYTES);
 
     while (true) {
+        const int64_t history_now_us = esp_timer_get_time();
+        if (s_history_cache_enabled &&
+            history_now_us - last_history_refresh_us >= 10000000LL) {
+            const esp_err_t history_error = telemetry_history_refresh_today();
+            if (history_error != ESP_OK &&
+                history_error != ESP_ERR_NOT_FOUND &&
+                history_error != ESP_ERR_INVALID_STATE) {
+                ESP_LOGW(TAG, "Telemetry history refresh failed: %s",
+                         esp_err_to_name(history_error));
+            }
+            last_history_refresh_us = history_now_us;
+        }
         if (csv_buffers_pending() && s_csv_directory[0] != '\0') {
             const esp_err_t retry_error = flush_group(s_csv_directory);
             if (retry_error != ESP_OK) {
@@ -656,11 +671,20 @@ esp_err_t telemetry_logger_start(void)
      * 12 KiB safety margin; the queue and batch snapshots remain in PSRAM.
      * vTaskDeleteWithCaps() below releases this capability-allocated stack.
      */
+    const esp_err_t history_start_error = telemetry_history_start();
+    s_history_cache_enabled = history_start_error == ESP_OK;
+    if (!s_history_cache_enabled) {
+        ESP_LOGW(TAG, "Telemetry history cache unavailable: %s",
+                 esp_err_to_name(history_start_error));
+    }
+
     const BaseType_t result = xTaskCreatePinnedToCoreWithCaps(
         telemetry_writer_task, "telemetry_writer",
         TELEMETRY_TASK_STACK_BYTES, NULL, TELEMETRY_TASK_PRIORITY,
         &s_task, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (result != pdPASS) {
+        telemetry_history_stop();
+        s_history_cache_enabled = false;
         s_task = NULL;
         vQueueDelete(s_queue);
         s_queue = NULL;
@@ -705,6 +729,8 @@ void telemetry_logger_stop(void)
         vTaskDeleteWithCaps(s_task);
         s_task = NULL;
     }
+    telemetry_history_stop();
+    s_history_cache_enabled = false;
     close_csv_files();
     if (s_queue != NULL) {
         vQueueDelete(s_queue);

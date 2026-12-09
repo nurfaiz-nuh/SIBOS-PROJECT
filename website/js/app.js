@@ -3,6 +3,7 @@
   const state = {
     status: null, apiAvailable: false, pending: false,
     telemetry: null, telemetryPending: false,
+    historyPending: false, historyAvailable: false, historyMissingPolicy: "unavailable",
     filesPending: false, filesRefreshQueued: false, files: null, filesPath: "/", filesSource: "sd",
     filesNamespace: "", filePreviewPending: false, filesUploadPending: false,
     filesManagePending: false, filesSelectedPaths: new Set(),
@@ -184,9 +185,9 @@
     "ALARM":"ALARM","Battery voltage":"Tegangan baterai","Battery current":"Arus baterai",
     "Battery power":"Daya baterai","Stored energy":"Energi tersimpan","RECENT SAMPLES":"SAMPEL TERBARU",
     "Battery voltage history":"Riwayat tegangan baterai",
-    "PZEM-017 voltage (V) · collected in this browser session":"Tegangan PZEM-017 (V) · dikumpulkan selama sesi peramban ini",
-    "COLLECTING":"MENGUMPULKAN","Collecting battery voltage samples":"Mengumpulkan sampel tegangan baterai",
-    "Samples are kept in browser memory while this page is open. Rated capacity is 80 Ah; SOC initialization is required before a percentage can be calculated.":"Sampel disimpan di memori peramban selama halaman ini terbuka. Kapasitas terukur adalah 80 Ah; inisialisasi SOC diperlukan sebelum persentase dapat dihitung.",
+    "SAVED HISTORY":"RIWAYAT TERSIMPAN","DATE":"TANGGAL","MISSING DATA":"DATA HILANG","Unavailable / gaps":"Tidak tersedia / jeda","Zero-fill":"Isi dengan nol","LOAD HISTORY":"MUAT RIWAYAT","VALID":"VALID","ROWS":"BARIS","ZERO-FILLED":"DIISI NOL","NO CSV FILE":"FILE CSV TIDAK ADA","NO HISTORY":"TIDAK ADA RIWAYAT","HISTORY UNAVAILABLE":"RIWAYAT TIDAK TERSEDIA","No telemetry history":"Riwayat telemetri tidak tersedia","One valid sample":"Satu sampel valid","No valid samples":"Tidak ada sampel valid","1 VALID SAMPLE":"1 SAMPEL VALID","NO VALID SAMPLES":"TIDAK ADA SAMPEL VALID","No readable electrical.csv history exists for the selected date.":"Riwayat electrical.csv yang dapat dibaca tidak tersedia untuk tanggal yang dipilih.","Unavailable measurements remain gaps; choose Zero-fill only when zero is an intentional assumption.":"Pengukuran yang tidak tersedia tetap menjadi jeda; pilih Isi dengan nol hanya bila nol memang diasumsikan.","PZEM-017 voltage (V) · stored on the SD card":"Tegangan PZEM-017 (V) · tersimpan di kartu SD",
+    "COLLECTING":"MENGUMPULKAN","Waiting for saved battery-voltage history":"Menunggu riwayat tegangan baterai tersimpan",
+    "History is read from the selected day's electrical.csv. Rated capacity is 80 Ah; SOC initialization is still required before a percentage can be calculated.":"Riwayat dibaca dari electrical.csv pada tanggal yang dipilih. Kapasitas terukur adalah 80 Ah; SOC tetap perlu diinisialisasi sebelum persentase dapat dihitung.",
     "MAIN BATTERY · PZEM-017":"BATERAI UTAMA · PZEM-017",
     "ENERGY FLOW / OUTPUT":"ALIRAN ENERGI / KELUAR",
     "Output electrical characteristics and connected load.":"Karakteristik output listrik dan beban terhubung.",
@@ -194,8 +195,8 @@
     "FREQUENCY":"FREKUENSI","Line frequency":"Frekuensi jaringan","POWER FACTOR":"FAKTOR DAYA",
     "Load power factor":"Faktor daya beban","Delivered energy":"Energi tersalurkan",
     "Meter alarm:":"Alarm meter:","Waiting for PZEM-004T":"Menunggu PZEM-004T",
-    "Power delivered (W)":"Daya yang disalurkan (W)","Collecting output power samples":"Mengumpulkan sampel daya output",
-    "Recent PZEM-004T samples are kept in browser memory while this page is open.":"Sampel terbaru PZEM-004T disimpan di memori peramban selama halaman ini terbuka.",
+    "Power delivered (W)":"Daya yang disalurkan (W)","Waiting for saved output-power history":"Menunggu riwayat daya output tersimpan",
+    "Unavailable intervals remain gaps unless Zero-fill is selected in the history controls.":"Interval yang tidak tersedia tetap menjadi jeda kecuali Isi dengan nol dipilih pada kontrol riwayat.","PZEM-004T power delivered (W) · SD card":"Daya yang disalurkan PZEM-004T (W) · kartu SD",
     "OUTPUT LOAD · PZEM-004T":"BEBAN OUTPUT · PZEM-004T",
     "CONTROLLER / AUXILIARY POWER":"DAYA PENGENDALI / TAMBAHAN",
     "Monitor the controller supply and auxiliary battery.":"Pantau catu daya pengendali dan baterai tambahan.",
@@ -204,9 +205,9 @@
     "MONITOR":"MONITOR","DIE TEMP":"SUHU CHIP","Supply voltage":"Tegangan catu daya",
     "Rail current":"Arus jalur","Supply power":"Daya catu daya","SHUNT VOLTAGE":"TEGANGAN SHUNT",
     "INA226 shunt voltage":"Tegangan shunt INA226","MCU rail power history":"Riwayat daya jalur MCU",
-    "INA226 power (W) · collected in this browser session":"Daya INA226 (W) · dikumpulkan selama sesi peramban ini",
-    "Collecting INA226 power samples":"Mengumpulkan sampel daya INA226",
-    "Recent valid samples are kept in browser memory while this page is open.":"Sampel valid terbaru disimpan di memori peramban selama halaman ini terbuka.",
+    "INA226 power (W) · SD card":"Daya INA226 (W) · kartu SD",
+    "Waiting for saved rail-power history":"Menunggu riwayat daya jalur tersimpan",
+    "Unavailable intervals remain gaps unless Zero-fill is selected in the history controls.":"Interval yang tidak tersedia tetap menjadi jeda kecuali Isi dengan nol dipilih pada kontrol riwayat.",
     "MCU BATTERY · INA226":"BATERAI MCU · INA226",
     "STORAGE / BROWSER":"PENYIMPANAN / PERAMBAN",
     "DIAGNOSTICS / LIVE OUTPUT":"DIAGNOSTIK / OUTPUT LANGSUNG",
@@ -1084,7 +1085,6 @@
       indicator.textContent = "LIVE SNAPSHOT · #" + (Number(data.sequence) || 0) +
         (Number.isFinite(age) ? " · " + age + " ms old" : "");
     }
-    recordTelemetrySample(data);
     const batteryAlarm = $("#pzem017-alarm-state");
     if (batteryAlarm) {
       if (!data.pzem017 || data.pzem017.valid !== true) {
@@ -1113,40 +1113,111 @@
     }
   }
 
-  function recordTelemetrySample(data) {
-    const sequence = Number(data.sequence);
-    if (!Number.isFinite(sequence) || sequence === state.lastHistorySequence) return;
-    state.lastHistorySequence = sequence;
-    const sources = {
-      "pzem017.voltage_v": data.pzem017,
-      "pzem004t.active_power_w": data.pzem004t,
-      "ina226.power_w": data.ina226
-    };
-    Object.entries(sources).forEach(([key, source]) => {
-      if (!source || source.valid !== true) return;
-      const field = key.slice(key.lastIndexOf(".") + 1);
-      const value = Number(source[field]);
-      if (!Number.isFinite(value)) return;
-      const samples = state.history[key];
-      samples.push({ sequence: sequence, value: value });
-      if (samples.length > 96) samples.shift();
-    });
-    renderCharts();
+
+  async function refreshTelemetryHistory(forceRefresh = false) {
+    if (!state.auth.authenticated || state.historyPending) return;
+
+    const dateInput = $("#telemetry-history-date");
+    const requestedDate = dateInput ? dateInput.value : "";
+    if (!forceRefresh && requestedDate) return;
+
+    const policyInput = $("#telemetry-history-missing");
+    const policy = policyInput && policyInput.value === "zero"
+      ? "zero" : "unavailable";
+    state.historyMissingPolicy = policy;
+    state.historyPending = true;
+
+    try {
+      const query = "missing=" + encodeURIComponent(policy) +
+        (requestedDate ? "&date=" + encodeURIComponent(requestedDate) : "");
+      const data = await requestJson("/api/telemetry/history?" + query);
+      state.historyAvailable = data && data.available === true;
+      state.historyDate = data && typeof data.date === "string" ? data.date : "";
+      if (!state.historyAvailable) {
+        state.history = {
+          "pzem017.voltage_v": [],
+          "pzem004t.active_power_w": [],
+          "ina226.power_w": []
+        };
+        renderCharts(data && data.reason === "no_file" ? "NO CSV FILE" : "NO HISTORY");
+        return;
+      }
+
+      const samples = Array.isArray(data.samples) ? data.samples : [];
+      state.history = {
+        "pzem017.voltage_v": samples.map((sample) => ({
+          sequence: Number(sample.sequence),
+          value: sample.pzem017_voltage_v === null ? null : Number(sample.pzem017_voltage_v),
+          valid: sample.pzem017_voltage_valid === true,
+          zeroFilled: sample.pzem017_voltage_zero_filled === true
+        })),
+        "pzem004t.active_power_w": samples.map((sample) => ({
+          sequence: Number(sample.sequence),
+          value: sample.pzem004t_active_power_w === null ? null : Number(sample.pzem004t_active_power_w),
+          valid: sample.pzem004t_power_valid === true,
+          zeroFilled: sample.pzem004t_power_zero_filled === true
+        })),
+        "ina226.power_w": samples.map((sample) => ({
+          sequence: Number(sample.sequence),
+          value: sample.ina226_power_w === null ? null : Number(sample.ina226_power_w),
+          valid: sample.ina226_power_valid === true,
+          zeroFilled: sample.ina226_power_zero_filled === true
+        }))
+      };
+      renderCharts();
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
+      state.historyAvailable = false;
+      renderCharts("HISTORY UNAVAILABLE");
+    } finally {
+      state.historyPending = false;
+    }
   }
 
-  function renderCharts() {
+  function renderCharts(unavailableLabel) {
     Object.entries(state.history).forEach(([key, samples]) => {
       const line = $('[data-chart-line="' + key + '"]');
+      const area = $('[data-chart-area="' + key + '"]');
       const empty = $('[data-chart-empty="' + key + '"]');
       const status = $('[data-chart-status="' + key + '"]');
       if (!line) return;
-      if (samples.length < 2) {
+
+      const drawable = samples.filter((sample) =>
+        Number.isFinite(sample.value) &&
+        (sample.valid === true || sample.zeroFilled === true));
+      const measuredCount = samples.filter((sample) => sample.valid === true).length;
+      const zeroCount = samples.filter((sample) => sample.zeroFilled === true).length;
+
+      if (!state.historyAvailable || drawable.length < 2) {
         line.setAttribute("d", "");
-        if (empty) empty.hidden = false;
-        if (status) status.textContent = samples.length === 1 ? "1 SAMPLE · COLLECTING" : "COLLECTING";
+        if (area) area.setAttribute("d", "");
+        if (empty) {
+          empty.hidden = false;
+          const title = $("strong", empty);
+          const detail = $("small", empty);
+          if (title) {
+            title.textContent = translateValue(!state.historyAvailable
+              ? (unavailableLabel || "No telemetry history")
+              : (drawable.length === 1 ? "One valid sample" : "No valid samples"));
+          }
+          if (detail) {
+            detail.textContent = translateValue(!state.historyAvailable
+              ? "No readable electrical.csv history exists for the selected date."
+              : "Unavailable measurements remain gaps; choose Zero-fill only when zero is an intentional assumption.");
+          }
+        }
+        if (status) {
+          status.textContent = translateValue(!state.historyAvailable
+            ? (unavailableLabel || "NO HISTORY")
+            : (drawable.length === 1 ? "1 VALID SAMPLE" : "NO VALID SAMPLES"));
+        }
         return;
       }
-      const values = samples.map((sample) => sample.value);
+
+      const values = drawable.map((sample) => sample.value);
       let min = Math.min.apply(null, values);
       let max = Math.max.apply(null, values);
       if (max === min) {
@@ -1155,16 +1226,53 @@
         max += padding;
       }
       const range = max - min;
-      const path = samples.map((sample, index) => {
-        const x = (index / (samples.length - 1)) * 900;
+      const denominator = Math.max(samples.length - 1, 1);
+      let penDown = false;
+      const path = [];
+      const areaPaths = [];
+      let segment = [];
+      const finishAreaSegment = () => {
+        if (segment.length >= 2) {
+          const first = segment[0];
+          const last = segment[segment.length - 1];
+          const upperEdge = segment.slice(1)
+            .map((point) => "L" + point.x.toFixed(1) + " " + point.y.toFixed(1))
+            .join(" ");
+          areaPaths.push(
+            "M" + first.x.toFixed(1) + " " + first.y.toFixed(1) + " " +
+            upperEdge + " L" + last.x.toFixed(1) + " 230 L" +
+            first.x.toFixed(1) + " 230 Z"
+          );
+        }
+        segment = [];
+      };
+      samples.forEach((sample, index) => {
+        const isDrawable = Number.isFinite(sample.value) &&
+          (sample.valid === true || sample.zeroFilled === true);
+        if (!isDrawable) {
+          penDown = false;
+          finishAreaSegment();
+          return;
+        }
+        const x = (index / denominator) * 900;
         const y = 230 - ((sample.value - min) / range) * 200;
-        return (index === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
-      }).join(" ");
-      line.setAttribute("d", path);
+        path.push((penDown ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1));
+        segment.push({ x, y });
+        penDown = true;
+      });
+      finishAreaSegment();
+      line.setAttribute("d", path.join(" "));
+      if (area) area.setAttribute("d", areaPaths.join(" "));
       if (empty) empty.hidden = true;
-      if (status) status.textContent = "LIVE · " + samples.length + " SAMPLES";
+      if (status) {
+        status.textContent = measuredCount + " " + translateValue("VALID") +
+          " · " + samples.length + " " + translateValue("ROWS") +
+          (zeroCount > 0 ? " · " + zeroCount + " " + translateValue("ZERO-FILLED") : "");
+      }
     });
   }
+
+
 
   function updateFileState(text, tone) {
     const stateBadge = $("#files-state");
@@ -3198,6 +3306,7 @@
     setConnectionUnavailable();
     refreshStatus();
     refreshTelemetry();
+    refreshTelemetryHistory(true);
   }
 
   async function loadAuthStatus() {
@@ -3641,6 +3750,8 @@
   function bindEvents() {
     $("#auth-form").addEventListener("submit", submitAuthentication);
     $("#logout-button").addEventListener("click", logout);
+    $("#telemetry-history-load").addEventListener("click", () => refreshTelemetryHistory(true));
+    $("#telemetry-history-missing").addEventListener("change", () => refreshTelemetryHistory(true));
     $("#users-logout-button").addEventListener("click", logout);
     $$("[data-page-target]").forEach((button) => button.addEventListener("click",() => showPage(button.dataset.pageTarget)));
     $("#menu-button").addEventListener("click",() => $("#sidebar").classList.contains("is-open") ? closeSidebar() : openSidebar());
@@ -3765,6 +3876,7 @@
     loadAuthStatus();
     window.setInterval(refreshStatus,1000);
     window.setInterval(refreshTelemetry,1000);
+    window.setInterval(refreshTelemetryHistory,15000);
     window.setInterval(() => { if (state.activePage === "files" && !state.filesUploadPending) refreshFiles(); },15000);
     window.setInterval(() => { if (state.activePage === "users") refreshClients(); },1000);
     window.setInterval(() => {

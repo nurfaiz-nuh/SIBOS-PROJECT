@@ -15,6 +15,7 @@
 #include "widgets/top_panel/top_panel_config.h"
 #include "widgets/ui_components.h"
 #include "device_data.h"
+#include "telemetry_history.h"
 #include "storage_manager.h"
 #include "widgets/ui_theme.h"
 #include "widgets/ui_language.h"
@@ -22,6 +23,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 static const char *TAG = "lvgl_master";
 
@@ -44,6 +46,70 @@ static lv_timer_t *s_login_notification_timer;
 
 static bool s_display_asleep;
 static lv_timer_t *s_display_power_timer;
+static float s_main_voltage_history[UI_CHART_POINT_COUNT];
+static float s_mcu_power_history[UI_CHART_POINT_COUNT];
+static float s_discharging_power_history[UI_CHART_POINT_COUNT];
+#if !SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE
+static telemetry_history_snapshot_t s_history_snapshot;
+#endif
+static size_t s_history_count;
+static telemetry_history_missing_policy_t s_history_missing_policy =
+    TELEMETRY_HISTORY_MISSING_UNAVAILABLE;
+
+
+static void master_refresh_telemetry_history(void)
+{
+#if SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE
+    /* QEMU has no SD-backed sensor history; use demo waveforms. */
+    static float demo_phase;
+    s_history_count = UI_CHART_POINT_COUNT;
+    for (size_t i = 0U; i < UI_CHART_POINT_COUNT; ++i) {
+        const float angle = (float)i * 0.16f + demo_phase;
+        s_main_voltage_history[i] = 25.6f + 1.05f * sinf(angle) + 0.22f * sinf(angle * 0.37f);
+        s_mcu_power_history[i] = 1.35f + 0.42f * sinf(angle * 0.72f + 0.8f);
+        s_discharging_power_history[i] = 82.0f + 31.0f * sinf(angle * 0.58f - 0.4f) + 7.0f * cosf(angle * 1.31f);
+    }
+    demo_phase += 0.075f;
+    if (demo_phase >= 6.2831853f) demo_phase -= 6.2831853f;
+    return;
+#else
+    const esp_err_t error = telemetry_history_copy_today(&s_history_snapshot);
+    if (error == ESP_ERR_TIMEOUT) return;
+    if (error != ESP_OK || !s_history_snapshot.file_available) {
+        s_history_count = 0U;
+        for (size_t i = 0U; i < UI_CHART_POINT_COUNT; ++i) {
+            s_main_voltage_history[i] = NAN;
+            s_mcu_power_history[i] = NAN;
+            s_discharging_power_history[i] = NAN;
+        }
+        return;
+    }
+
+    s_history_count = s_history_snapshot.count > UI_CHART_POINT_COUNT
+        ? UI_CHART_POINT_COUNT : s_history_snapshot.count;
+    const size_t first = s_history_snapshot.count - s_history_count;
+    for (size_t i = 0U; i < UI_CHART_POINT_COUNT; ++i) {
+        s_main_voltage_history[i] = NAN;
+        s_mcu_power_history[i] = NAN;
+        s_discharging_power_history[i] = NAN;
+    }
+    for (size_t i = 0U; i < s_history_count; ++i) {
+        const telemetry_history_point_t *point = &s_history_snapshot.points[first + i];
+        s_main_voltage_history[i] = point->pzem017_voltage_valid
+            ? point->pzem017_voltage_v
+            : (s_history_missing_policy == TELEMETRY_HISTORY_MISSING_ZERO
+                   ? 0.0f : NAN);
+        s_mcu_power_history[i] = point->ina226_power_valid
+            ? point->ina226_power_w
+            : (s_history_missing_policy == TELEMETRY_HISTORY_MISSING_ZERO
+                   ? 0.0f : NAN);
+        s_discharging_power_history[i] = point->pzem004t_power_valid
+            ? point->pzem004t_active_power_w
+            : (s_history_missing_policy == TELEMETRY_HISTORY_MISSING_ZERO
+                   ? 0.0f : NAN);
+    }
+#endif
+}
 
 static void master_display_set_asleep(bool asleep)
 {
@@ -379,6 +445,7 @@ void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot)
                                    : UI_DEVICE_STATUS_RED);
 
     dashboard_screen_set_system_monitor(snapshot);
+    master_refresh_telemetry_history();
 
     /* Forward live battery measurements to their pages. State of charge stays
      * unavailable until a chemistry-specific profile is configured. */
@@ -389,6 +456,8 @@ void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot)
         .energy_wh = (float)snapshot->pzem017.energy_wh,
         .state_of_charge_percent = -1.0f,
         .valid = snapshot->pzem017_valid,
+        .history_values = s_main_voltage_history,
+        .history_count = s_history_count,
     };
     battery_screen_set_data(LVGL_BATTERY_MAIN, &main_battery);
     dashboard_screen_set_battery(&main_battery);
@@ -404,8 +473,22 @@ void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot)
         .energy_wh = 0.0f,
         .state_of_charge_percent = -1.0f,
         .valid = snapshot->ina226_valid,
+        .history_values = s_mcu_power_history,
+        .history_count = s_history_count,
     };
     battery_screen_set_data(LVGL_BATTERY_MCU, &mcu_battery);
+    lvgl_master_power_data_t discharging = {
+        .voltage_v = snapshot->pzem004t.voltage_v,
+        .current_a = snapshot->pzem004t.current_a,
+        .power_w = snapshot->pzem004t.active_power_w,
+        .energy_wh = (float)snapshot->pzem004t.energy_wh,
+        .frequency_hz = snapshot->pzem004t.frequency_hz,
+        .power_factor = snapshot->pzem004t.power_factor,
+        .valid = snapshot->pzem004t_valid,
+        .power_history_w = s_discharging_power_history,
+        .history_count = s_history_count,
+    };
+    discharging_screen_set_data(&discharging);
     navigation_sidebar_set_battery(&s_sidebar, LVGL_BATTERY_MCU,
                                    mcu_battery.valid &&
                                        mcu_battery.state_of_charge_percent >= 0.0f,
@@ -440,6 +523,23 @@ void lvgl_master_set_charging_data(const lvgl_master_power_data_t *data)
 void lvgl_master_set_discharging_data(const lvgl_master_power_data_t *data)
 {
     discharging_screen_set_data(data);
+}
+
+void lvgl_master_set_telemetry_history_missing_policy(
+    telemetry_history_missing_policy_t policy)
+{
+    if (policy != TELEMETRY_HISTORY_MISSING_UNAVAILABLE &&
+        policy != TELEMETRY_HISTORY_MISSING_ZERO) {
+        return;
+    }
+    if (s_history_missing_policy == policy) {
+        return;
+    }
+
+    s_history_missing_policy = policy;
+    master_refresh_telemetry_history();
+    /* The normal Core-1 snapshot pass forwards the refreshed arrays to the
+     * three graph widgets without blocking the LVGL service loop. */
 }
 
 void lvgl_master_set_file_entries(const lvgl_master_file_entry_t *entries, size_t count)

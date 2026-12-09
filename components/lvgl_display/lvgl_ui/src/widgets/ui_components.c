@@ -1,4 +1,5 @@
 #include "widgets/ui_components.h"
+#include "widgets/chart_gradient.h"
 #include "widgets/ui_language.h"
 #include "widgets/ui_theme.h"
 
@@ -328,6 +329,7 @@ void ui_trend_chart_create(lv_obj_t *parent, const char *title,
     lv_obj_set_size(chart->chart, lv_pct(100), 88);
     lv_obj_align(chart->chart, LV_ALIGN_BOTTOM_MID, 0, -1);
     lv_chart_set_type(chart->chart, LV_CHART_TYPE_LINE);
+    ui_chart_gradient_enable(chart->chart);
     lv_chart_set_point_count(chart->chart, UI_CHART_POINT_COUNT);
     lv_chart_set_axis_range(chart->chart, LV_CHART_AXIS_PRIMARY_Y, 0, with_forecast ? 100 : 1000);
     lv_chart_set_div_line_count(chart->chart, 3, 4);
@@ -421,18 +423,24 @@ void ui_trend_chart_set_data(ui_trend_chart_t *chart, const float *history,
     }
 
     float max_value = chart->has_forecast ? 100.0f : 0.0f;
+    size_t valid_history_count = 0U;
+    size_t valid_forecast_count = 0U;
     for (size_t i = 0; i < history_count; ++i) {
         float sample = history[i];
+        if (!isfinite(sample)) continue;
         if (sample < 0.0f) sample = 0.0f;
         if (sample > max_value) max_value = sample;
         next_history[i] = (int32_t)(sample + 0.5f);
+        valid_history_count++;
     }
 
     for (size_t i = 0; i < forecast_count; ++i) {
         float sample = forecast[i];
+        if (!isfinite(sample)) continue;
         if (sample < 0.0f) sample = 0.0f;
         if (sample > max_value) max_value = sample;
         next_forecast[i] = (int32_t)(sample + 0.5f);
+        valid_forecast_count++;
     }
 
     int32_t next_range_max = chart->axis_range_max_cache;
@@ -454,7 +462,8 @@ void ui_trend_chart_set_data(ui_trend_chart_t *chart, const float *history,
     const bool range_changed =
         !chart->has_forecast &&
         (first_update || chart->axis_range_max_cache != next_range_max);
-    const bool has_data = history_count > 0U || forecast_count > 0U;
+    const bool has_data = valid_history_count > 0U ||
+                          valid_forecast_count > 0U;
     const bool empty_state_changed =
         first_update || lv_obj_is_hidden(chart->empty_label) != has_data;
 
@@ -466,6 +475,7 @@ void ui_trend_chart_set_data(ui_trend_chart_t *chart, const float *history,
     if (history_changed) {
         lv_chart_set_all_values(chart->chart, chart->history, LV_CHART_POINT_NONE);
         for (size_t i = 0; i < history_count; ++i) {
+            if (next_history[i] == LV_CHART_POINT_NONE) continue;
             lv_chart_set_series_value_by_id(chart->chart, chart->history,
                                             (uint32_t)i, next_history[i]);
         }
@@ -476,6 +486,7 @@ void ui_trend_chart_set_data(ui_trend_chart_t *chart, const float *history,
     if (forecast_changed) {
         lv_chart_set_all_values(chart->chart, chart->forecast, LV_CHART_POINT_NONE);
         for (size_t i = 0; i < forecast_count; ++i) {
+            if (next_forecast[i] == LV_CHART_POINT_NONE) continue;
             lv_chart_set_series_value_by_id(chart->chart, chart->forecast,
                                             (uint32_t)i, next_forecast[i]);
         }

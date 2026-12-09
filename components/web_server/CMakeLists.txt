@@ -44,6 +44,7 @@ idf_component_register(
         algorithm
         sensors
         storage
+        telemetry
         esp_timer
         mbedtls
         nvs_flash

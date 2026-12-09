@@ -20,6 +20,7 @@ set(widgets
     top_panel/top_panel_config.c
     top_panel/rtc_editor.c
     top_panel/temperature_source.c
+    chart_gradient.c
     ui_components.c
     ui_theme.c
     ui_time_format.c
@@ -36,7 +37,7 @@ list(TRANSFORM widgets PREPEND "src/widgets/")
 idf_component_register(
     SRCS ${master} ${screens} ${widgets}
     INCLUDE_DIRS "include"
-    REQUIRES common control LVGL_copy lvgl_graphics sensors storage wifi_manager web_server heap esp_hw_support nvs_flash
+    REQUIRES common control LVGL_copy lvgl_graphics sensors storage telemetry wifi_manager web_server heap esp_hw_support nvs_flash
 )
 
 # LVGL and lvgl_ui are mutually dependent static libraries. Force extraction

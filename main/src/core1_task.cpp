@@ -125,7 +125,7 @@ void core1_task(void *arg)
     ESP_LOGI(TAG, "Graphics test launcher started");
 #else
     lvgl_master_create();
-    // lv_example_keyboard_3();
+    // lv_example_chart_1();
     // color_test_start(display);
     ESP_LOGI(TAG, "Application UI started");
 #endif

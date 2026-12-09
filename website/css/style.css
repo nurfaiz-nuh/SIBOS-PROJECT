@@ -69,7 +69,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 /* Browser-session trend lines and read-only storage listing. */
-.chart-series{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 2px 3px color-mix(in srgb,var(--accent) 24%,transparent))}
+.chart-series-area{stroke:none;filter:none}.chart-series{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 2px 3px color-mix(in srgb,var(--accent) 24%,transparent))}
 .file-toolbar-actions{display:flex;align-items:center;gap:14px}
 .file-toolbar-actions .text-button:disabled{opacity:.5;cursor:wait}
 .file-rows{display:flex;flex-direction:column}
@@ -850,3 +850,11 @@ html[data-theme="light"] .capacity-model-notice {
   .storage-summary-status{margin-left:auto;align-items:flex-end}
   .terminal-command-actions{align-self:flex-end;flex-wrap:wrap}
 }
+
+/* Shared persisted telemetry-history controls. */
+.history-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin:0 0 13px;padding:10px 12px;background:var(--panel);border:1px solid var(--border);border-radius:10px}
+.history-controls label{color:var(--muted);font-size:8px;font-weight:850;letter-spacing:.1em}
+.history-controls input,.history-controls select{min-height:32px;max-width:160px;padding:0 8px;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:7px;font:inherit;font-size:9px}
+.history-controls button{min-height:32px;padding:0 11px;color:#062d21;background:#53d89a;border:1px solid #53d89a;border-radius:7px;font-size:8px;font-weight:900;letter-spacing:.06em;cursor:pointer}
+.history-controls button:disabled{opacity:.5;cursor:wait}
+@media(max-width:590px){.history-controls{gap:8px}.history-controls input{flex:1;min-width:125px}.history-controls select{flex:1;min-width:140px}.history-controls button{width:100%}}

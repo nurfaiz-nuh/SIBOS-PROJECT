@@ -52,9 +52,11 @@ lv_obj_t *battery_screen_create(lv_obj_t *parent, lvgl_battery_id_t battery)
     ui_metric_card_create(metrics, "POWER", "W", &state->power);
     ui_metric_card_create(metrics, "ENERGY", "Wh", &state->energy);
 
-    ui_trend_chart_create(page, "Battery prediction",
-                          "State of charge (%)",
-                          true, &state->chart);
+    ui_trend_chart_create(
+        page,
+        is_main ? "Battery voltage history" : "MCU rail power history",
+        is_main ? "Battery voltage (V)" : "Supply power (W)",
+        false, &state->chart);
     state->created = true;
     return page;
 }
@@ -78,8 +80,7 @@ void battery_screen_set_data(lvgl_battery_id_t battery,
     ui_metric_card_set_energy(&state->energy, valid, data != NULL ? data->energy_wh : 0.0f);
 
     ui_trend_chart_set_data(&state->chart,
-                            valid && data != NULL ? data->history_soc_percent : NULL,
-                            valid && data != NULL ? data->history_count : 0U,
-                            valid && data != NULL ? data->forecast_soc_percent : NULL,
-                            valid && data != NULL ? data->forecast_count : 0U);
+                            data != NULL ? data->history_values : NULL,
+                            data != NULL ? data->history_count : 0U,
+                            NULL, 0U);
 }
