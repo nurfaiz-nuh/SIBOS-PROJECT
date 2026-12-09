@@ -39,6 +39,12 @@ static StaticQueue_t s_queue_control;
 static uint8_t *s_queue_storage;
 static device_data_snapshot_t *s_batch_snapshots;
 static char *s_batch_buffers;
+static bool s_csv_buffers_internal;
+static storage_manager_sd_append_file_t s_csv_files[3];
+static size_t s_csv_used[3];
+static size_t s_csv_written[3];
+static char s_csv_directory[96];
+static bool s_csv_directory_prepared;
 static uint32_t s_unsynced_boot_id;
 static volatile uint32_t s_dropped_samples;
 static uint32_t s_reported_dropped_samples;
@@ -243,84 +249,95 @@ static bool format_system_row(const device_data_snapshot_t *snapshot,
     return length > 0 && (size_t)length < row_size;
 }
 
-static esp_err_t flush_group(const char *directory, char *buffers[3], size_t used[3])
+static esp_err_t close_csv_files(void)
+{
+    esp_err_t first_error = ESP_OK;
+    for (size_t index = 0U; index < 3U; ++index) {
+        const esp_err_t error = storage_manager_sd_append_file_close(&s_csv_files[index]);
+        if (error != ESP_OK && first_error == ESP_OK) first_error = error;
+        if (error != ESP_OK) {
+            ESP_LOGW(TAG, "Could not close telemetry CSV handle %u: %s",
+                     (unsigned)index, esp_err_to_name(error));
+        }
+    }
+    return first_error;
+}
+
+static bool csv_buffers_pending(void)
+{
+    return s_csv_used[0] != 0U || s_csv_used[1] != 0U || s_csv_used[2] != 0U;
+}
+
+static esp_err_t flush_group(const char *directory)
 {
     if (directory == NULL || directory[0] == '\0') return ESP_OK;
+    if (s_csv_directory[0] == '\0' || strcmp(s_csv_directory, directory) != 0) {
+        return ESP_ERR_INVALID_STATE;
+    }
 
-    ESP_LOGI(TAG, "Telemetry directory preparation start: %s", directory);
-    const int64_t directory_started_us = esp_timer_get_time();
-    esp_err_t error = storage_manager_sd_ensure_directory(directory);
-    const int64_t directory_elapsed_us =
-        esp_timer_get_time() - directory_started_us;
-    ESP_LOGI(TAG,
-             "Telemetry directory preparation done: %lld.%03lld ms (%s)",
-             (long long)(directory_elapsed_us / 1000LL),
-             (long long)(directory_elapsed_us % 1000LL),
-             esp_err_to_name(error));
-    if (error != ESP_OK) {
-        for (size_t index = 0U; index < 3U; ++index) {
-            used[index] = 0U;
-            buffers[index][0] = '\0';
-        }
-        return error;
+    if (!s_csv_directory_prepared) {
+        const int64_t started_us = esp_timer_get_time();
+        const esp_err_t error = storage_manager_sd_ensure_directory(directory);
+        ESP_LOGI(TAG, "Telemetry directory ready: %s duration=%lld.%03lld ms result=%s",
+                 directory,
+                 (long long)((esp_timer_get_time() - started_us) / 1000LL),
+                 (long long)((esp_timer_get_time() - started_us) % 1000LL),
+                 esp_err_to_name(error));
+        if (error != ESP_OK) return error;
+        s_csv_directory_prepared = true;
     }
 
     static const char *const names[3] = {
         "electrical.csv", "environment.csv", "system.csv"
     };
     esp_err_t first_error = ESP_OK;
-    bool first_file = true;
     for (size_t index = 0U; index < 3U; ++index) {
-        if (used[index] == 0U) continue;
+        if (s_csv_used[index] == 0U) continue;
 
-        /*
-         * Spread the three independent FATFS append/sync operations over
-         * time instead of issuing them back-to-back every batch interval.
-         * The SD mutex is acquired/released inside append_text(), so this
-         * delay never holds the card lock and other SD users can run.
-         */
-        if (!first_file) {
-            vTaskDelay(pdMS_TO_TICKS(TELEMETRY_FILE_FLUSH_GAP_MS));
+        if (s_csv_files[index].stream == NULL) {
+            char relative_path[128];
+            const int length = snprintf(relative_path, sizeof(relative_path),
+                                        "%s/%s", directory, names[index]);
+            if (length < 0 || (size_t)length >= sizeof(relative_path)) {
+                first_error = ESP_ERR_INVALID_SIZE;
+                break;
+            }
+            const esp_err_t open_error = storage_manager_sd_append_file_open(
+                relative_path, CSV_HEADERS[index], &s_csv_files[index]);
+            if (open_error != ESP_OK) {
+                first_error = open_error;
+                ESP_LOGW(TAG, "Telemetry CSV open failed: %s (%s)",
+                         relative_path, esp_err_to_name(open_error));
+                break;
+            }
         }
-        first_file = false;
 
-        char relative_path[128];
-        const int length = snprintf(relative_path, sizeof(relative_path),
-                                    "%s/%s", directory, names[index]);
-        size_t written = 0U;
-        if (length < 0 || (size_t)length >= sizeof(relative_path)) {
-            error = ESP_ERR_INVALID_SIZE;
-        } else {
-            ESP_LOGI(TAG, "CSV append start: %s (data=%u bytes)",
-                     names[index], (unsigned)used[index]);
-            const int64_t append_started_us = esp_timer_get_time();
-            error = storage_manager_sd_append_text(relative_path,
-                                                   CSV_HEADERS[index],
-                                                   buffers[index], used[index],
-                                                   &written);
-            const int64_t append_elapsed_us =
-                esp_timer_get_time() - append_started_us;
-            ESP_LOGI(TAG,
-                     "CSV append done: %s duration=%lld.%03lld ms "
-                     "data=%u written=%u result=%s",
-                     names[index],
-                     (long long)(append_elapsed_us / 1000LL),
-                     (long long)(append_elapsed_us % 1000LL),
-                     (unsigned)used[index], (unsigned)written,
-                     esp_err_to_name(error));
+        const size_t remaining = s_csv_used[index] - s_csv_written[index];
+        size_t written_now = 0U;
+        const int64_t write_started_us = esp_timer_get_time();
+        const esp_err_t write_error = storage_manager_sd_append_file_write(
+            &s_csv_files[index], s_batch_buffers + (index * TELEMETRY_BUFFER_BYTES) +
+                                 s_csv_written[index],
+            remaining, &written_now);
+        s_csv_written[index] += written_now;
+        const int64_t write_elapsed_us = esp_timer_get_time() - write_started_us;
+        ESP_LOGI(TAG,
+                 "CSV batch write: %s data=%u progress=%u/%u duration=%lld.%03lld ms result=%s",
+                 names[index], (unsigned)remaining, (unsigned)s_csv_written[index],
+                 (unsigned)s_csv_used[index], (long long)(write_elapsed_us / 1000LL),
+                 (long long)(write_elapsed_us % 1000LL), esp_err_to_name(write_error));
+
+        if (write_error != ESP_OK || s_csv_written[index] < s_csv_used[index]) {
+            first_error = write_error != ESP_OK ? write_error : ESP_FAIL;
+            break;
         }
-        if ((error != ESP_OK || written < used[index]) && first_error == ESP_OK) {
-            first_error = error != ESP_OK ? error : ESP_FAIL;
-            ESP_LOGE(TAG, "Could not append %s telemetry (%s, %u/%u bytes)",
-                     names[index], esp_err_to_name(error),
-                     (unsigned)written, (unsigned)used[index]);
-        }
-        /* Never carry a failed day/session buffer into the next directory. */
-        used[index] = 0U;
-        buffers[index][0] = '\0';
+        s_csv_used[index] = 0U;
+        s_csv_written[index] = 0U;
+        s_batch_buffers[index * TELEMETRY_BUFFER_BYTES] = '\0';
     }
-    if (first_error == ESP_OK) {
-        ESP_LOGD(TAG, "Flushed telemetry batch to %s", directory);
+
+    if (first_error == ESP_OK && !csv_buffers_pending()) {
+        ESP_LOGD(TAG, "Telemetry batch flushed to %s", directory);
     }
     return first_error;
 }
@@ -329,31 +346,24 @@ static void process_batch(device_data_snapshot_t *batch, size_t batch_count)
 {
     if (batch_count == 0U || s_batch_buffers == NULL) return;
 
-    char *buffers[3] = {
-        s_batch_buffers,
-        s_batch_buffers + TELEMETRY_BUFFER_BYTES,
-        s_batch_buffers + (2U * TELEMETRY_BUFFER_BYTES)
-    };
-    size_t used[3] = {0U, 0U, 0U};
-    for (size_t index = 0U; index < 3U; ++index) buffers[index][0] = '\0';
-
-    char active_directory[96] = {0};
     for (size_t sample = 0U; sample < batch_count; ++sample) {
         const telemetry_time_t time_info = make_time_info(&batch[sample]);
-        if (active_directory[0] != '\0' &&
-            strcmp(active_directory, time_info.directory) != 0) {
-            const esp_err_t flush_error = flush_group(active_directory, buffers, used);
-            if (flush_error != ESP_OK) {
-                ESP_LOGE(TAG, "Telemetry flush failed: %s", esp_err_to_name(flush_error));
+        if (s_csv_directory[0] == '\0') {
+            (void)strlcpy(s_csv_directory, time_info.directory, sizeof(s_csv_directory));
+        } else if (strcmp(s_csv_directory, time_info.directory) != 0) {
+            while (flush_group(s_csv_directory) != ESP_OK) {
+                ESP_LOGW(TAG, "Waiting to flush previous telemetry directory %s",
+                         s_csv_directory);
+                vTaskDelay(pdMS_TO_TICKS(1000U));
             }
-        }
-        if (active_directory[0] == '\0' ||
-            strcmp(active_directory, time_info.directory) != 0) {
-            (void)strlcpy(active_directory, time_info.directory,
-                          sizeof(active_directory));
+            while (close_csv_files() != ESP_OK) {
+                vTaskDelay(pdMS_TO_TICKS(250U));
+            }
+            (void)strlcpy(s_csv_directory, time_info.directory, sizeof(s_csv_directory));
+            s_csv_directory_prepared = false;
         }
 
-        /* Format one category at a time: avoid a 3 x 768-byte stack allocation. */
+        /* Format one category at a time to keep the task stack small. */
         char row[768];
         for (size_t category = 0U; category < 3U; ++category) {
             bool valid = false;
@@ -374,27 +384,30 @@ static void process_batch(device_data_snapshot_t *batch, size_t batch_count)
                     break;
             }
             const size_t length = valid ? strlen(row) : 0U;
-            if (length == 0U) {
+            if (length == 0U || length >= TELEMETRY_BUFFER_BYTES) {
                 ESP_LOGE(TAG, "Telemetry row formatting failed (category=%u, sequence=%lu)",
                          (unsigned)category, (unsigned long)batch[sample].sequence);
                 continue;
             }
-            if (length >= TELEMETRY_BUFFER_BYTES) continue;
-            if (used[category] + length >= TELEMETRY_BUFFER_BYTES) {
-                const esp_err_t flush_error = flush_group(active_directory, buffers, used);
-                if (flush_error != ESP_OK) {
-                    ESP_LOGE(TAG, "Telemetry batch append failed: %s",
-                             esp_err_to_name(flush_error));
+            if (s_csv_used[category] + length >= TELEMETRY_BUFFER_BYTES) {
+                while (flush_group(s_csv_directory) != ESP_OK) {
+                    ESP_LOGW(TAG, "Waiting for telemetry CSV buffer space (%s)",
+                             s_csv_directory);
+                    vTaskDelay(pdMS_TO_TICKS(1000U));
                 }
             }
-            (void)append_text(buffers[category], TELEMETRY_BUFFER_BYTES - 1U,
-                              &used[category], row, length);
+            if (!append_text(s_batch_buffers + (category * TELEMETRY_BUFFER_BYTES),
+                             TELEMETRY_BUFFER_BYTES - 1U, &s_csv_used[category],
+                             row, length)) {
+                ESP_LOGE(TAG, "Telemetry staging buffer full (category=%u)",
+                         (unsigned)category);
+            }
         }
     }
 
-    const esp_err_t flush_error = flush_group(active_directory, buffers, used);
+    const esp_err_t flush_error = flush_group(s_csv_directory);
     if (flush_error != ESP_OK) {
-        ESP_LOGW(TAG, "Telemetry batch remains unflushed: %s",
+        ESP_LOGW(TAG, "Telemetry batch retained in RAM for retry: %s",
                  esp_err_to_name(flush_error));
     }
     const uint32_t dropped = s_dropped_samples;
@@ -417,13 +430,24 @@ static void telemetry_writer_task(void *argument)
     size_t pending_count = 0U;
 
     ESP_LOGI(TAG,
-             "SD telemetry writer started (queue=%u in PSRAM, batch=%u in PSRAM, "
-             "flush interval=%u ms, initial mount delay=%u ms, stack=%u bytes)",
+             "SD telemetry writer started (queue=%u in PSRAM, "
+             "batch=%u in PSRAM, CSV buffers=%s, "
+             "flush interval=%u ms, initial mount delay=%u ms, "
+             "stack=%u bytes PSRAM)",
              TELEMETRY_QUEUE_DEPTH, TELEMETRY_BATCH_SIZE,
+             s_csv_buffers_internal ? "internal SRAM" : "PSRAM",
              TELEMETRY_FLUSH_INTERVAL_MS, TELEMETRY_INITIAL_MOUNT_DELAY_MS,
              TELEMETRY_TASK_STACK_BYTES);
 
     while (true) {
+        if (csv_buffers_pending() && s_csv_directory[0] != '\0') {
+            const esp_err_t retry_error = flush_group(s_csv_directory);
+            if (retry_error != ESP_OK) {
+                vTaskDelay(pdMS_TO_TICKS(1000U));
+                continue;
+            }
+        }
+
         /*
          * Start a batch on the first received sample, then collect until either
          * the five-second flush deadline or the bounded batch capacity is
@@ -535,14 +559,50 @@ esp_err_t telemetry_logger_start(void)
 
     const size_t queue_storage_bytes =
         TELEMETRY_QUEUE_DEPTH * sizeof(device_data_snapshot_t);
-    s_queue_storage = heap_caps_malloc(
-        queue_storage_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    const size_t csv_buffer_bytes = 3U * TELEMETRY_BUFFER_BYTES;
+    const uint32_t internal_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    const uint32_t psram_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    const size_t internal_free_before =
+        heap_caps_get_free_size(internal_caps);
+    const size_t internal_largest_before =
+        heap_caps_get_largest_free_block(internal_caps);
+    const size_t internal_safety_margin = 12U * 1024U;
+
+    /*
+     * For this test the writer stack is allocated in PSRAM, so the internal
+     * heap check only needs to reserve the CSV staging buffer and safety margin.
+     */
+    bool use_internal_csv_buffers =
+        internal_free_before >= csv_buffer_bytes + internal_safety_margin &&
+        internal_largest_before >= csv_buffer_bytes;
+
+    ESP_LOGI(TAG,
+             "Telemetry CSV staging buffer: request=%u bytes; "
+             "internal free=%u, largest=%u, reserve=%u; placement=%s",
+             (unsigned)csv_buffer_bytes, (unsigned)internal_free_before,
+             (unsigned)internal_largest_before,
+             (unsigned)internal_safety_margin,
+             use_internal_csv_buffers ? "internal SRAM" : "PSRAM");
+
+    /* Keep the large queue and batch snapshots in PSRAM for this test. */
+    s_queue_storage = heap_caps_malloc(queue_storage_bytes, psram_caps);
     s_batch_snapshots = heap_caps_calloc(
-        TELEMETRY_BATCH_SIZE, sizeof(device_data_snapshot_t),
-        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    s_batch_buffers = heap_caps_malloc(
-        3U * TELEMETRY_BUFFER_BYTES,
-        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        TELEMETRY_BATCH_SIZE, sizeof(device_data_snapshot_t), psram_caps);
+
+    if (use_internal_csv_buffers) {
+        s_batch_buffers = heap_caps_malloc(csv_buffer_bytes, internal_caps);
+        if (s_batch_buffers == NULL) {
+            use_internal_csv_buffers = false;
+            ESP_LOGW(TAG,
+                     "Internal CSV staging allocation failed; "
+                     "falling back to PSRAM");
+        }
+    }
+
+    if (!use_internal_csv_buffers) {
+        s_batch_buffers = heap_caps_malloc(csv_buffer_bytes, psram_caps);
+    }
+
     if (s_queue_storage == NULL || s_batch_snapshots == NULL ||
         s_batch_buffers == NULL) {
         if (s_queue_storage != NULL) heap_caps_free(s_queue_storage);
@@ -551,11 +611,20 @@ esp_err_t telemetry_logger_start(void)
         s_queue_storage = NULL;
         s_batch_snapshots = NULL;
         s_batch_buffers = NULL;
+        s_csv_buffers_internal = false;
         return ESP_ERR_NO_MEM;
     }
 
+    s_csv_buffers_internal = use_internal_csv_buffers;
+    ESP_LOGI(TAG,
+             "Telemetry buffers allocated: queue=PSRAM batch=PSRAM "
+             "CSV=%s; internal free=%u, largest=%u",
+             s_csv_buffers_internal ? "internal SRAM" : "PSRAM",
+             (unsigned)heap_caps_get_free_size(internal_caps),
+             (unsigned)heap_caps_get_largest_free_block(internal_caps));
+
     /* xQueueCreateStatic keeps its control structure in internal BSS while
-     * the supplied queue payload storage resides in PSRAM. */
+     * the supplied queue payload storage remains in PSRAM for this test. */
     s_queue = xQueueCreateStatic(
         TELEMETRY_QUEUE_DEPTH, sizeof(device_data_snapshot_t),
         s_queue_storage, &s_queue_control);
@@ -572,14 +641,20 @@ esp_err_t telemetry_logger_start(void)
     memset(s_batch_snapshots, 0,
            TELEMETRY_BATCH_SIZE * sizeof(device_data_snapshot_t));
     memset(s_batch_buffers, 0, 3U * TELEMETRY_BUFFER_BYTES);
+    memset(s_csv_files, 0, sizeof(s_csv_files));
+    memset(s_csv_used, 0, sizeof(s_csv_used));
+    memset(s_csv_written, 0, sizeof(s_csv_written));
+    s_csv_directory[0] = '\0';
+    s_csv_directory_prepared = false;
     s_unsynced_boot_id = esp_random();
     s_dropped_samples = 0U;
     s_reported_dropped_samples = 0U;
 
     /*
-     * Experimental: keep only this task's complete execution stack in PSRAM.
-     * ESP-IDF keeps the Task Control Block (TCB) in internal RAM, as required
-     * by FreeRTOS. The external-stack API requires vTaskDeleteWithCaps().
+     * Keep the writer stack in PSRAM for this isolation test. This permits
+     * the 6 KiB CSV staging buffers to use internal SRAM while retaining a
+     * 12 KiB safety margin; the queue and batch snapshots remain in PSRAM.
+     * vTaskDeleteWithCaps() below releases this capability-allocated stack.
      */
     const BaseType_t result = xTaskCreatePinnedToCoreWithCaps(
         telemetry_writer_task, "telemetry_writer",
@@ -630,6 +705,7 @@ void telemetry_logger_stop(void)
         vTaskDeleteWithCaps(s_task);
         s_task = NULL;
     }
+    close_csv_files();
     if (s_queue != NULL) {
         vQueueDelete(s_queue);
         s_queue = NULL;

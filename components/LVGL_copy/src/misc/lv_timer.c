@@ -9,6 +9,21 @@
 #include "lv_timer_private.h"
 #include "../core/lv_global.h"
 
+#include "esp_log.h"
+#include "esp_timer.h"
+
+#define LV_TIMER_DIAG_TAG "lv_timer_diag"
+
+typedef struct {
+    uint64_t callback_total_us;
+    uint64_t callback_max_us;
+    lv_timer_cb_t callback_max_fn;
+    uint32_t callback_count;
+    uint32_t due_timer_count;
+} lv_timer_diag_t;
+
+static lv_timer_diag_t s_timer_diag;
+
 /*********************
  *      DEFINES
  *********************/
@@ -67,13 +82,19 @@ LV_ATTRIBUTE_TIMER_HANDLER uint32_t lv_timer_handler(void)
     }
     state_p->already_running = true;
 
+    const int64_t diag_handler_start_us = esp_timer_get_time();
+    s_timer_diag = (lv_timer_diag_t) {0};
+
     if(state_p->lv_timer_run == false) {
         state_p->already_running = false; /*Release mutex*/
         return 1;
     }
 
     LV_PROFILER_TIMER_BEGIN;
+    const int64_t diag_lock_start_us = esp_timer_get_time();
     lv_lock();
+    const uint64_t diag_lock_wait_us =
+        (uint64_t)(esp_timer_get_time() - diag_lock_start_us);
 
     uint32_t handler_start = lv_tick_get();
 
@@ -86,6 +107,7 @@ LV_ATTRIBUTE_TIMER_HANDLER uint32_t lv_timer_handler(void)
     }
 
     /*Run all timer from the list*/
+    const int64_t diag_timer_loop_start_us = esp_timer_get_time();
     lv_timer_t * next;
     lv_timer_t * timer_active;
     lv_ll_t * timer_head = timer_ll_p;
@@ -110,8 +132,13 @@ LV_ATTRIBUTE_TIMER_HANDLER uint32_t lv_timer_handler(void)
             timer_active = next; /*Load the next timer*/
         }
     } while(timer_active);
+    const uint64_t diag_timer_loop_us =
+        (uint64_t)(esp_timer_get_time() - diag_timer_loop_start_us);
 
+    const int64_t diag_next_start_us = esp_timer_get_time();
     uint32_t time_until_next = lv_timer_get_time_to_next();
+    const uint64_t diag_next_us =
+        (uint64_t)(esp_timer_get_time() - diag_next_start_us);
 
     state_p->busy_time += lv_tick_elaps(handler_start);
     uint32_t idle_period_time = lv_tick_elaps(state_p->idle_period_start);
@@ -129,6 +156,24 @@ LV_ATTRIBUTE_TIMER_HANDLER uint32_t lv_timer_handler(void)
     lv_unlock();
 
     LV_PROFILER_TIMER_END;
+
+    const uint64_t diag_handler_us =
+        (uint64_t)(esp_timer_get_time() - diag_handler_start_us);
+    if(diag_handler_us >= 20000U) {
+        ESP_LOGW(LV_TIMER_DIAG_TAG,
+                 "handler=%llu us lock_wait=%llu us timer_loop=%llu us "
+                 "callbacks=%lu callback_total=%llu us callback_max=%llu us "
+                 "callback_fn=%p due_timers=%lu next_scan=%llu us",
+                 (unsigned long long)diag_handler_us,
+                 (unsigned long long)diag_lock_wait_us,
+                 (unsigned long long)diag_timer_loop_us,
+                 (unsigned long)s_timer_diag.callback_count,
+                 (unsigned long long)s_timer_diag.callback_total_us,
+                 (unsigned long long)s_timer_diag.callback_max_us,
+                 *((void **)&s_timer_diag.callback_max_fn),
+                 (unsigned long)s_timer_diag.due_timer_count,
+                 (unsigned long long)diag_next_us);
+    }
     return time_until_next;
 }
 
@@ -348,11 +393,22 @@ static bool lv_timer_exec(lv_timer_t * timer)
         int32_t original_repeat_count = timer->repeat_count;
         if(timer->repeat_count > 0) timer->repeat_count--;
         timer->last_run = lv_tick_get();
+        s_timer_diag.due_timer_count++;
         LV_TRACE_TIMER("calling timer callback: %p", *((void **)&timer->timer_cb));
 
         if(timer->timer_cb && original_repeat_count != 0) {
+            lv_timer_cb_t callback_fn = timer->timer_cb;
             LV_PROFILER_TIMER_BEGIN_TAG("timer_cb");
-            timer->timer_cb(timer);
+            const int64_t diag_callback_start_us = esp_timer_get_time();
+            callback_fn(timer);
+            const uint64_t diag_callback_us =
+                (uint64_t)(esp_timer_get_time() - diag_callback_start_us);
+            s_timer_diag.callback_count++;
+            s_timer_diag.callback_total_us += diag_callback_us;
+            if(diag_callback_us > s_timer_diag.callback_max_us) {
+                s_timer_diag.callback_max_us = diag_callback_us;
+                s_timer_diag.callback_max_fn = callback_fn;
+            }
             LV_PROFILER_TIMER_END_TAG("timer_cb");
         }
 

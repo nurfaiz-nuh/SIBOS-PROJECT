@@ -19,6 +19,12 @@
 #include "../lvgl_public.h"
 #include "lv_obj_style_internal.h"
 
+#ifdef ESP_PLATFORM
+    #include "esp_log.h"
+    #include "esp_timer.h"
+    #define LV_REFR_DIAG_TAG "lv_refr_diag"
+#endif
+
 /*********************
  *      DEFINES
  *********************/
@@ -807,6 +813,14 @@ static void refr_invalid_areas(void)
 {
     if(disp_refr->inv_p == 0) return;
     LV_PROFILER_REFR_BEGIN;
+#ifdef ESP_PLATFORM
+    const int64_t diag_refresh_start_us = esp_timer_get_time();
+    uint64_t diag_refr_area_us = 0;
+    uint64_t diag_draw_buf_flush_us = 0;
+    uint32_t diag_refr_area_count = 0;
+    uint32_t diag_draw_buf_flush_count = 0;
+    uint32_t diag_invalid_area_count = 0;
+#endif
 
     /*Notify the display driven rendering has started*/
     lv_display_send_event(disp_refr, LV_EVENT_RENDER_START, NULL);
@@ -832,6 +846,9 @@ static void refr_invalid_areas(void)
         if(i == last_i) disp_refr->last_area = 1;
         disp_refr->last_part = 0;
 
+#ifdef ESP_PLATFORM
+        diag_invalid_area_count++;
+#endif
         lv_area_t inv_a = disp_refr->inv_areas[i];
         if(disp_refr->render_mode == LV_DISPLAY_RENDER_MODE_PARTIAL) {
             /*Calculate the max row num*/
@@ -853,9 +870,21 @@ static void refr_invalid_areas(void)
                 if(sub_area.y2 > inv_a.y2) sub_area.y2 = inv_a.y2;
                 row_last = sub_area.y2;
                 if(inv_a.y2 == row_last) disp_refr->last_part = 1;
+#ifdef ESP_PLATFORM
+                int64_t diag_stage_start_us = esp_timer_get_time();
+#endif
                 refr_area(&sub_area, y_off);
+#ifdef ESP_PLATFORM
+                diag_refr_area_us += (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+                diag_refr_area_count++;
+                diag_stage_start_us = esp_timer_get_time();
+#endif
                 y_off += lv_area_get_height(&sub_area);
                 draw_buf_flush(disp_refr);
+#ifdef ESP_PLATFORM
+                diag_draw_buf_flush_us += (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+                diag_draw_buf_flush_count++;
+#endif
             }
 
             /*If the last y coordinates are not handled yet ...*/
@@ -864,21 +893,55 @@ static void refr_invalid_areas(void)
                 sub_area.y1 = row;
                 sub_area.y2 = inv_a.y2;
                 disp_refr->last_part = 1;
+#ifdef ESP_PLATFORM
+                int64_t diag_stage_start_us = esp_timer_get_time();
+#endif
                 refr_area(&sub_area, y_off);
+#ifdef ESP_PLATFORM
+                diag_refr_area_us += (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+                diag_refr_area_count++;
+                diag_stage_start_us = esp_timer_get_time();
+#endif
                 y_off += lv_area_get_height(&sub_area);
                 draw_buf_flush(disp_refr);
+#ifdef ESP_PLATFORM
+                diag_draw_buf_flush_us += (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+                diag_draw_buf_flush_count++;
+#endif
             }
         }
         else if(disp_refr->render_mode == LV_DISPLAY_RENDER_MODE_FULL ||
                 disp_refr->render_mode == LV_DISPLAY_RENDER_MODE_DIRECT) {
             disp_refr->last_part = 1;
+#ifdef ESP_PLATFORM
+            int64_t diag_stage_start_us = esp_timer_get_time();
+#endif
             refr_area(&disp_refr->inv_areas[i], 0);
+#ifdef ESP_PLATFORM
+            diag_refr_area_us += (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+            diag_refr_area_count++;
+            diag_stage_start_us = esp_timer_get_time();
+#endif
             draw_buf_flush(disp_refr);
+#ifdef ESP_PLATFORM
+            diag_draw_buf_flush_us += (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+            diag_draw_buf_flush_count++;
+#endif
         }
     }
 
     lv_display_send_event(disp_refr, LV_EVENT_RENDER_READY, NULL);
     disp_refr->rendering_in_progress = false;
+#ifdef ESP_PLATFORM
+    int64_t diag_refresh_total_us = esp_timer_get_time() - diag_refresh_start_us;
+    if(diag_refresh_total_us >= 10000) {
+        ESP_LOGW(LV_REFR_DIAG_TAG,
+                 "refresh total=%lldus invalid=%u area=%u/%lluus flush=%u/%lluus",
+                 (long long)diag_refresh_total_us, (unsigned)diag_invalid_area_count,
+                 (unsigned)diag_refr_area_count, (unsigned long long)diag_refr_area_us,
+                 (unsigned)diag_draw_buf_flush_count, (unsigned long long)diag_draw_buf_flush_us);
+    }
+#endif
     LV_PROFILER_REFR_END;
 }
 
@@ -1412,10 +1475,29 @@ static void draw_buf_flush(lv_display_t * disp)
 {
     /*Flush the rendered content to the display*/
     lv_layer_t * layer = disp->layer_head;
+#ifdef ESP_PLATFORM
+    const int64_t diag_flush_start_us = esp_timer_get_time();
+    uint64_t diag_dispatch_wait_us = 0;
+    uint64_t diag_dispatch_us = 0;
+    uint64_t diag_double_buffer_wait_us = 0;
+    uint64_t diag_flush_cb_us = 0;
+    uint32_t diag_dispatch_loops = 0;
+#endif
 
     while(layer->draw_task_head) {
+#ifdef ESP_PLATFORM
+        int64_t diag_stage_start_us = esp_timer_get_time();
+#endif
         lv_draw_dispatch_wait_for_request();
+#ifdef ESP_PLATFORM
+        diag_dispatch_wait_us += (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+        diag_stage_start_us = esp_timer_get_time();
+#endif
         lv_draw_dispatch();
+#ifdef ESP_PLATFORM
+        diag_dispatch_us += (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+        diag_dispatch_loops++;
+#endif
     }
 
     /* Every layer must've been drawn*/
@@ -1426,7 +1508,13 @@ static void draw_buf_flush(lv_display_t * disp)
      * If we need to wait here it means that the content of one buffer is being sent to display
      * and other buffer already contains the new rendered image. */
     if(lv_display_is_double_buffered(disp)) {
+#ifdef ESP_PLATFORM
+        int64_t diag_stage_start_us = esp_timer_get_time();
+#endif
         wait_for_flushing(disp_refr);
+#ifdef ESP_PLATFORM
+        diag_double_buffer_wait_us += (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+#endif
     }
 
     disp->flushing = 1;
@@ -1437,8 +1525,26 @@ static void draw_buf_flush(lv_display_t * disp)
     bool flushing_last = disp->flushing_last;
 
     if(disp->flush_cb) {
+#ifdef ESP_PLATFORM
+        int64_t diag_stage_start_us = esp_timer_get_time();
+#endif
         call_flush_cb(disp, &disp->refreshed_area, layer->draw_buf->data);
+#ifdef ESP_PLATFORM
+        diag_flush_cb_us += (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+#endif
     }
+#ifdef ESP_PLATFORM
+    int64_t diag_flush_total_us = esp_timer_get_time() - diag_flush_start_us;
+    if(diag_flush_total_us >= 10000) {
+        ESP_LOGW(LV_REFR_DIAG_TAG,
+                 "draw_buf_flush total=%lldus dispatch_wait=%lluus dispatch=%lluus loops=%u db_wait=%lluus flush_cb=%lluus",
+                 (long long)diag_flush_total_us,
+                 (unsigned long long)diag_dispatch_wait_us,
+                 (unsigned long long)diag_dispatch_us, (unsigned)diag_dispatch_loops,
+                 (unsigned long long)diag_double_buffer_wait_us,
+                 (unsigned long long)diag_flush_cb_us);
+    }
+#endif
     /*If there are 2 buffers swap them. With direct mode swap only on the last area*/
     if(lv_display_is_double_buffered(disp) && (disp->render_mode != LV_DISPLAY_RENDER_MODE_DIRECT || flushing_last)) {
         if(disp->buf_act == disp->buf_1) {

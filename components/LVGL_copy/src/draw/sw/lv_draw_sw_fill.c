@@ -14,6 +14,9 @@
 
 #include "blend/lv_draw_sw_blend_private.h"
 #include "lv_draw_sw_grad.h"
+#ifdef ESP_PLATFORM
+#include "esp_log.h"
+#endif
 #include "../../misc/lv_text_ap.h"
 
 /*********************
@@ -60,6 +63,18 @@ void lv_draw_sw_fill(lv_draw_task_t * t, lv_draw_fill_dsc_t * dsc, const lv_area
     if(dsc->radius == 0 && (grad_dir == LV_GRAD_DIR_NONE)) {
         blend_dsc.blend_area = &bg_coords;
         blend_dsc.opa = dsc->opa;
+#ifdef ESP_PLATFORM
+        if(lv_area_get_width(&bg_coords) >= 250 && lv_area_get_height(&bg_coords) >= 200) {
+            ESP_LOGW("lv_fill_diag",
+                     "large plain fill: area=%ldx%ld clip=%ldx%ld radius=%ld opa=%u grad=%d layer_cf=%d stride=%lu dst=%p",
+                     (long)lv_area_get_width(&bg_coords), (long)lv_area_get_height(&bg_coords),
+                     (long)lv_area_get_width(&clipped_coords), (long)lv_area_get_height(&clipped_coords),
+                     (long)dsc->radius, (unsigned)dsc->opa, (int)grad_dir,
+                     (int)t->target_layer->color_format,
+                     (unsigned long)t->target_layer->draw_buf->header.stride,
+                     t->target_layer->draw_buf->data);
+        }
+#endif
         lv_draw_sw_blend(t, &blend_dsc);
         return;
     }

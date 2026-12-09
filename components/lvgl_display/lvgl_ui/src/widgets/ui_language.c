@@ -322,17 +322,21 @@ bool ui_language_is_dynamic_label(const lv_obj_t *label)
     return false;
 }
 
-static void translate_tree(lv_obj_t *object)
+static void translate_tree_recursive(lv_obj_t *object, bool include_hidden)
 {
-    if (object == NULL) return;
+    if (object == NULL ||
+        (!include_hidden && lv_obj_is_hidden(object))) {
+        return;
+    }
 
     if (lv_obj_check_type(object, &lv_label_class)) {
-        if (ui_language_is_dynamic_label(object)) return;
-        const char *current = lv_label_get_text(object);
-        const char *translated = ui_language_translate_label_text(object, current);
-        if (translated != current && current != NULL &&
-            strcmp(current, translated) != 0) {
-            lv_label_set_text(object, translated);
+        if (!ui_language_is_dynamic_label(object)) {
+            const char *current = lv_label_get_text(object);
+            const char *translated = ui_language_translate_label_text(object, current);
+            if (translated != current && current != NULL &&
+                strcmp(current, translated) != 0) {
+                lv_label_set_text(object, translated);
+            }
         }
     } else if (lv_obj_check_type(object, &lv_textarea_class)) {
         const char *current = lv_textarea_get_placeholder_text(object);
@@ -345,8 +349,21 @@ static void translate_tree(lv_obj_t *object)
 
     const uint32_t child_count = lv_obj_get_child_count(object);
     for (uint32_t index = 0U; index < child_count; ++index) {
-        translate_tree(lv_obj_get_child(object, (int32_t)index));
+        translate_tree_recursive(lv_obj_get_child(object, (int32_t)index),
+                                 include_hidden);
     }
+}
+
+/* Explicit refreshes also prepare hidden pages and dialogs for their next use. */
+static void translate_tree(lv_obj_t *object)
+{
+    translate_tree_recursive(object, true);
+}
+
+/* The periodic pass only needs to visit content that can currently be seen. */
+static void translate_visible_tree(lv_obj_t *object)
+{
+    translate_tree_recursive(object, false);
 }
 
 static const char *ui_language_to_english(const char *text)
@@ -567,7 +584,19 @@ void ui_language_refresh(void)
 static void language_refresh_timer_cb(lv_timer_t *timer)
 {
     (void)timer;
-    ui_language_refresh();
+
+    /*
+     * Refresh the complete active screen and overlay layers, but do not walk
+     * hidden page/dialog subtrees. They are translated by the explicit
+     * full-tree refresh on startup/language changes and when a page is shown.
+     */
+    translate_visible_tree(lv_screen_active());
+
+    lv_display_t *display = lv_display_get_default();
+    if (display != NULL) {
+        translate_visible_tree(lv_display_get_layer_top(display));
+        translate_visible_tree(lv_display_get_layer_sys(display));
+    }
 }
 
 void ui_language_start_refresh(void)

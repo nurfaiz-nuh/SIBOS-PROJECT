@@ -14,6 +14,14 @@
 #include "../../core/lv_global.h"
 #include "../../misc/lv_area_private.h"
 
+#ifdef ESP_PLATFORM
+    #include "esp_log.h"
+    #include "esp_timer.h"
+    #include "freertos/FreeRTOS.h"
+    #include "freertos/task.h"
+    #define LV_SW_DIAG_TAG "lv_draw_sw_diag"
+#endif
+
 #if LV_USE_THORVG
     #if LV_USE_THORVG_INTERNAL
         #include "../../libs/thorvg/thorvg_capi.h"
@@ -322,6 +330,9 @@ static int32_t dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
         all_idle = false;
         taken_cnt++;
         t->state = LV_DRAW_TASK_STATE_IN_PROGRESS;
+#ifdef ESP_PLATFORM
+        thread_dsc->task_queued_us = esp_timer_get_time();
+#endif
         thread_dsc->task_act = t;
 
         /*
@@ -385,6 +396,11 @@ static int32_t dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
 static void render_thread_cb(void * ptr)
 {
     lv_draw_sw_thread_dsc_t * thread_dsc = ptr;
+#ifdef ESP_PLATFORM
+    ESP_LOGI(LV_SW_DIAG_TAG, "software renderer worker started: core=%d priority=%u",
+             (int)xPortGetCoreID(),
+             (unsigned)uxTaskPriorityGet(NULL));
+#endif
 
     while(1) {
         while(thread_dsc->task_act == NULL) {
@@ -399,7 +415,32 @@ static void render_thread_cb(void * ptr)
             break;
         }
 
+#ifdef ESP_PLATFORM
+        lv_draw_task_t * task = thread_dsc->task_act;
+        const int64_t worker_start_us = esp_timer_get_time();
+        const uint64_t queue_wait_us = (uint64_t)(
+            worker_start_us - thread_dsc->task_queued_us);
+        execute_drawing(task);
+        const uint64_t render_us = (uint64_t)(
+            esp_timer_get_time() - worker_start_us);
+        const uint32_t task_width = (uint32_t)lv_area_get_width(&task->area);
+        const uint32_t task_height = (uint32_t)lv_area_get_height(&task->area);
+        const uint64_t task_pixels = (uint64_t)task_width * task_height;
+        if(queue_wait_us >= 1500U || render_us >= 1500U) {
+            ESP_LOGW(LV_SW_DIAG_TAG,
+                     "worker task: core=%d priority=%u type=%d area=%ux%u pixels=%llu queue_wait=%llu us render=%llu us",
+                     (int)xPortGetCoreID(),
+                     (unsigned)uxTaskPriorityGet(NULL),
+                     (int)task->type,
+                     (unsigned)task_width,
+                     (unsigned)task_height,
+                     (unsigned long long)task_pixels,
+                     (unsigned long long)queue_wait_us,
+                     (unsigned long long)render_us);
+        }
+#else
         execute_drawing(thread_dsc->task_act);
+#endif
 
 #if LV_USE_PARALLEL_DRAW_DEBUG
         parallel_debug_draw(thread_dsc->task_act, thread_dsc->idx);
@@ -418,13 +459,30 @@ static void render_thread_cb(void * ptr)
 static int32_t wait_for_finish(lv_draw_unit_t * draw_unit)
 {
     lv_draw_sw_unit_t * draw_sw_unit = (lv_draw_sw_unit_t *) draw_unit;
+#ifdef ESP_PLATFORM
+    const int64_t wait_start_us = esp_timer_get_time();
+    uint32_t wait_count = 0;
+#endif
 
     for(uint32_t i = 0; i < LV_DRAW_SW_DRAW_UNIT_CNT; i++) {
         lv_draw_sw_thread_dsc_t * thread_dsc = &draw_sw_unit->thread_dscs[i];
         while(thread_dsc->task_act) {
+#ifdef ESP_PLATFORM
+            wait_count++;
+#endif
             lv_thread_sync_wait(&thread_dsc->task_done_sync);
         }
     }
+#ifdef ESP_PLATFORM
+    const uint64_t wait_us = (uint64_t)(esp_timer_get_time() - wait_start_us);
+    if(wait_us >= 10000U) {
+        ESP_LOGW(LV_SW_DIAG_TAG,
+                 "LVGL waited for software renderer: wait=%llu us sync_waits=%lu core=%d",
+                 (unsigned long long)wait_us,
+                 (unsigned long)wait_count,
+                 (int)xPortGetCoreID());
+    }
+#endif
     return 0;
 }
 #endif

@@ -45,6 +45,11 @@ typedef struct {
     nvs_type_t nvs_type;
 } storage_manager_entry_t;
 
+/* Persistent append handle for a single SD file. The stream is owned by the storage manager. */
+typedef struct {
+    void *stream;
+} storage_manager_sd_append_file_t;
+
 typedef struct {
     size_t used_entries;
     size_t free_entries;
@@ -79,6 +84,17 @@ esp_err_t storage_manager_flash_read_preview(const char *relative_path,
 esp_err_t storage_manager_sd_ensure_mounted(void);
 /* Create a relative directory path and its missing parents. */
 esp_err_t storage_manager_sd_ensure_directory(const char *relative_path);
+/* Open an append-only SD file once; creates its header only when the file is empty. */
+esp_err_t storage_manager_sd_append_file_open(const char *relative_path,
+                                               const char *header,
+                                               storage_manager_sd_append_file_t *file);
+/* Append and flush one batch while briefly holding the shared SD filesystem lock. */
+esp_err_t storage_manager_sd_append_file_write(storage_manager_sd_append_file_t *file,
+                                                const char *text,
+                                                size_t text_length,
+                                                size_t *written_bytes);
+/* Close a persistent append handle. Safe to call on an already-closed handle. */
+esp_err_t storage_manager_sd_append_file_close(storage_manager_sd_append_file_t *file);
 /* Append text and optionally create a CSV header in a new/empty file. */
 esp_err_t storage_manager_sd_append_text(const char *relative_path,
                                          const char *header,

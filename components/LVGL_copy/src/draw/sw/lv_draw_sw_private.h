@@ -38,6 +38,7 @@ typedef struct {
     lv_thread_sync_t task_done_sync;
     lv_draw_unit_t * draw_unit;
     uint32_t idx;
+    volatile int64_t task_queued_us;
     volatile bool exit_status;
     bool worker_created;
 } lv_draw_sw_thread_dsc_t;

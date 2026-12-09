@@ -649,17 +649,28 @@ esp_err_t storage_manager_sd_list(const char *relative_path,
     if (error != ESP_OK) {
         return error;
     }
+    errno = 0;
     DIR *directory = opendir(directory_path);
     if (directory == NULL) {
+        const int open_errno = errno;
+        ESP_LOGE(TAG, "SD list: opendir failed path='%s' errno=%d (%s)",
+                 directory_path, open_errno, strerror(open_errno));
         storage_manager_sd_io_unlock();
         return ESP_ERR_NOT_FOUND;
     }
 
+    size_t raw_entries = 0U;
+    size_t stat_failures = 0U;
+    size_t path_failures = 0U;
+    int readdir_errno = 0;
     while (true) {
+        errno = 0;
         struct dirent *item = readdir(directory);
         if (item == NULL) {
+            readdir_errno = errno;
             break;
         }
+        raw_entries++;
         if (strcmp(item->d_name, ".") == 0 ||
             strcmp(item->d_name, "..") == 0) {
             continue;
@@ -676,11 +687,15 @@ esp_err_t storage_manager_sd_list(const char *relative_path,
         const int full_length = snprintf(full_path, sizeof(full_path),
                                          "%s/%s", directory_path, item->d_name);
         if (full_length < 0 || (size_t)full_length >= sizeof(full_path)) {
+            path_failures++;
             continue;
         }
 
         struct stat info = {0};
         if (stat(full_path, &info) != 0) {
+            stat_failures++;
+            ESP_LOGW(TAG, "SD list: stat failed entry='%s' errno=%d (%s)",
+                     full_path, errno, strerror(errno));
             continue;
         }
 
@@ -697,6 +712,11 @@ esp_err_t storage_manager_sd_list(const char *relative_path,
 
     closedir(directory);
     storage_manager_sd_io_unlock();
+    ESP_LOGI(TAG,
+             "SD list: path='%s' raw=%u accepted=%u stat_fail=%u path_fail=%u readdir_errno=%d truncated=%d",
+             directory_path, (unsigned)raw_entries, (unsigned)*count,
+             (unsigned)stat_failures, (unsigned)path_failures,
+             readdir_errno, truncated != NULL && *truncated);
     if (*count > 1U) {
         qsort(entries, *count, sizeof(entries[0]), entry_compare);
     }
@@ -861,6 +881,121 @@ esp_err_t storage_manager_sd_ensure_directory(const char *relative_path)
     return error;
 #else
     (void)relative_path;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t storage_manager_sd_append_file_open(const char *relative_path,
+                                               const char *header,
+                                               storage_manager_sd_append_file_t *file)
+{
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (file == NULL || file->stream != NULL ||
+        !relative_path_is_safe(relative_path) || relative_path[0] == '\0') {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t error = storage_manager_sd_ensure_mounted();
+    if (error != ESP_OK) return error;
+
+    char full_path[STORAGE_MANAGER_SD_PATH_MAX + 16U] = {0};
+    const int path_length = snprintf(full_path, sizeof(full_path), "%s/%s",
+                                     STORAGE_MANAGER_SD_MOUNT_POINT,
+                                     relative_path);
+    if (path_length < 0 || (size_t)path_length >= sizeof(full_path)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    error = storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
+    if (error != ESP_OK) return error;
+
+    FILE *stream = NULL;
+    struct stat info = {0};
+    bool write_header = false;
+    if (error == ESP_OK) {
+        /* Use fstat on the opened handle; path stat can misreport existing FatFS files. */
+        stream = fopen(full_path, "ab+");
+        if (stream == NULL) {
+            error = ESP_FAIL;
+        } else if (fstat(fileno(stream), &info) != 0) {
+            error = ESP_FAIL;
+        } else if (S_ISDIR(info.st_mode)) {
+            error = ESP_ERR_INVALID_STATE;
+        } else {
+            write_header = info.st_size == 0;
+            ESP_LOGI(TAG, "SD append file ready: %s size=%lld header=%s",
+                     relative_path, (long long)info.st_size,
+                     write_header ? "created" : "existing");
+        }
+    }
+    if (error == ESP_OK && write_header && header != NULL && header[0] != '\0') {
+        const size_t header_length = strlen(header);
+        if (fwrite(header, 1U, header_length, stream) != header_length ||
+            fflush(stream) != 0 || fsync(fileno(stream)) != 0) {
+            error = ESP_FAIL;
+        }
+    }
+    if (error != ESP_OK && stream != NULL) {
+        (void)fclose(stream);
+        stream = NULL;
+    }
+    if (error == ESP_OK) {
+        file->stream = stream;
+        ESP_LOGI(TAG, "SD append session opened: %s header=%s",
+                 relative_path, write_header ? "created" : "existing");
+    }
+    storage_manager_sd_io_unlock();
+    if (error == ESP_OK && write_header) storage_manager_sd_stats_invalidate();
+    return error;
+#else
+    (void)relative_path;
+    (void)header;
+    (void)file;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t storage_manager_sd_append_file_write(storage_manager_sd_append_file_t *file,
+                                                const char *text,
+                                                size_t text_length,
+                                                size_t *written_bytes)
+{
+    if (written_bytes != NULL) *written_bytes = 0U;
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (file == NULL || file->stream == NULL ||
+        (text == NULL && text_length != 0U)) return ESP_ERR_INVALID_ARG;
+    esp_err_t error = storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
+    if (error != ESP_OK) return error;
+    FILE *stream = (FILE *)file->stream;
+    const size_t written = text_length > 0U ? fwrite(text, 1U, text_length, stream) : 0U;
+    const int flush_result = fflush(stream);
+    const int sync_result = flush_result == 0 ? fsync(fileno(stream)) : -1;
+    if (written_bytes != NULL) *written_bytes = written;
+    if (written != text_length || flush_result != 0 || sync_result != 0) {
+        clearerr(stream);
+        error = ESP_FAIL;
+    }
+    storage_manager_sd_io_unlock();
+    return error;
+#else
+    (void)file; (void)text; (void)text_length; (void)written_bytes;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t storage_manager_sd_append_file_close(storage_manager_sd_append_file_t *file)
+{
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    if (file == NULL) return ESP_ERR_INVALID_ARG;
+    if (file->stream == NULL) return ESP_OK;
+    esp_err_t error = storage_manager_sd_io_lock(pdMS_TO_TICKS(10000));
+    if (error != ESP_OK) return error;
+    FILE *stream = (FILE *)file->stream;
+    file->stream = NULL;
+    if (fclose(stream) != 0) error = ESP_FAIL;
+    storage_manager_sd_io_unlock();
+    return error;
+#else
+    (void)file;
     return ESP_ERR_NOT_SUPPORTED;
 #endif
 }

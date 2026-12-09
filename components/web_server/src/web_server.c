@@ -1363,8 +1363,12 @@ static esp_err_t files_get_handler(httpd_req_t *request)
         return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
                                    "The SD card is busy.");
     }
+    errno = 0;
     DIR *directory = opendir(directory_path);
     if (directory == NULL) {
+        const int open_errno = errno;
+        ESP_LOGE(TAG, "SD web list: opendir failed path='%s' errno=%d (%s)",
+                 directory_path, open_errno, strerror(open_errno));
         storage_manager_sd_io_unlock();
         heap_caps_free(workspace);
         return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND,
@@ -1372,10 +1376,16 @@ static esp_err_t files_get_handler(httpd_req_t *request)
     }
 
     size_t count = 0U;
+    size_t raw_entries = 0U;
+    size_t stat_failures = 0U;
+    size_t path_failures = 0U;
+    int readdir_errno = 0;
     bool truncated = false;
     while (count < WEB_SERVER_FILE_LIST_LIMIT) {
+        errno = 0;
         struct dirent *entry = readdir(directory);
-        if (entry == NULL) break;
+        if (entry == NULL) { readdir_errno = errno; break; }
+        raw_entries++;
         if (strcmp(entry->d_name, ".") == 0 ||
             strcmp(entry->d_name, "..") == 0 ||
             strncmp(entry->d_name, ".yotta-upload-", 14U) == 0) {
@@ -1385,9 +1395,17 @@ static esp_err_t files_get_handler(httpd_req_t *request)
         char full_path[416] = {0};
         const int path_length = snprintf(full_path, sizeof(full_path),
                                          "%s/%s", directory_path, entry->d_name);
-        if (path_length < 0 || (size_t)path_length >= sizeof(full_path)) continue;
+        if (path_length < 0 || (size_t)path_length >= sizeof(full_path)) {
+            path_failures++;
+            continue;
+        }
         struct stat info = {0};
-        if (stat(full_path, &info) != 0) continue;
+        if (stat(full_path, &info) != 0) {
+            stat_failures++;
+            ESP_LOGW(TAG, "SD web list: stat failed entry='%s' errno=%d (%s)",
+                     full_path, errno, strerror(errno));
+            continue;
+        }
 
         web_server_file_list_item_t *item = &workspace->items[count];
         (void)strlcpy(item->name, entry->d_name, sizeof(item->name));
@@ -1409,6 +1427,11 @@ static esp_err_t files_get_handler(httpd_req_t *request)
     }
     closedir(directory);
     storage_manager_sd_io_unlock();
+    ESP_LOGI(TAG,
+             "SD web list: path='%s' raw=%u accepted=%u stat_fail=%u path_fail=%u readdir_errno=%d truncated=%d",
+             directory_path, (unsigned)raw_entries, (unsigned)count,
+             (unsigned)stat_failures, (unsigned)path_failures,
+             readdir_errno, truncated);
 
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
