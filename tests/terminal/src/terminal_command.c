@@ -19,6 +19,8 @@
 #include "device_monitor.h"
 #include "control_manager.h"
 #include "esp_log.h"
+#include "sys_mon.h"
+#include "esp_attr.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -93,7 +95,7 @@ static bool s_web_command_done;
 static bool s_web_output_capture;
 static bool s_web_output_truncated;
 static size_t s_web_output_length;
-static char s_web_command_output[TERMINAL_COMMAND_WEB_OUTPUT_MAX];
+static EXT_RAM_BSS_ATTR char s_web_command_output[TERMINAL_COMMAND_WEB_OUTPUT_MAX];
 static int s_usb_console_fd = -1;
 static FILE *s_usb_console_output;
 
@@ -153,6 +155,7 @@ static void print_help(void)
 {
     console_printf("\nDevice commands (USB Serial/JTAG):\n");
     console_printf("  buzzer test               Trigger one diagnostic buzzer pulse\n");
+    console_printf("  mem                       Read-only heap, storage and task-stack snapshot\n");
     console_printf("  ina check                 INA226 connectivity/status\n");
     console_printf("  rtc check                 DS3231 connectivity/status\n");
     console_printf("  dsb check                 DS18B20 1-Wire connectivity/status\n");
@@ -797,6 +800,116 @@ static void execute_display_check(void)
     console_printf("  Owner: Core 1 (LVGL)\n");
 }
 
+static void print_memory_size(const char *label, uint64_t bytes)
+{
+    if (bytes >= (1024ULL * 1024ULL)) {
+        console_printf("  %-20s %10.2f MiB (%llu bytes)\n", label,
+                       (double)bytes / (1024.0 * 1024.0),
+                       (unsigned long long)bytes);
+    } else {
+        console_printf("  %-20s %10.2f KiB (%llu bytes)\n", label,
+                       (double)bytes / 1024.0,
+                       (unsigned long long)bytes);
+    }
+}
+
+static void print_heap_stats(const char *name, const sys_mon_heap_stats_t *heap)
+{
+    if (heap == NULL || !heap->valid) {
+        console_printf("  %-20s unavailable\n", name);
+        return;
+    }
+    console_printf("  %s\n", name);
+    print_memory_size("total", heap->total_bytes);
+    print_memory_size("free", heap->free_bytes);
+    print_memory_size("minimum free", heap->minimum_free_bytes);
+    print_memory_size("largest free block", heap->largest_free_block_bytes);
+}
+
+static void print_task_stack_stats(const char *name,
+                                   const sys_mon_task_stack_stats_t *stack)
+{
+    if (stack == NULL || !stack->valid) {
+        console_printf("  %-20s not sampled yet\n", name);
+        return;
+    }
+    console_printf("  %-20s peak used=%lu/%lu bytes; minimum free=%lu bytes\n",
+                   name, (unsigned long)stack->peak_used_bytes,
+                   (unsigned long)stack->total_bytes,
+                   (unsigned long)stack->minimum_free_bytes);
+}
+
+static void execute_memory_diagnostic(void)
+{
+    sys_mon_snapshot_t snapshot = {0};
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    const bool sd_enabled = true;
+    const bool sd_mounted = sd_card_is_mounted();
+    const char *sd_mount_point = STORAGE_MANAGER_SD_MOUNT_POINT;
+#else
+    const bool sd_enabled = false;
+    const bool sd_mounted = false;
+    const char *sd_mount_point = NULL;
+#endif
+    const esp_err_t err = sys_mon_collect(&snapshot, sd_enabled,
+                                          sd_mounted, sd_mount_point);
+    if (err != ESP_OK) {
+        console_printf("System resource snapshot failed: %s\n", esp_err_to_name(err));
+        return;
+    }
+
+    console_printf("\nSystem resources (read-only), uptime %lu s\n",
+                   (unsigned long)snapshot.uptime_seconds);
+    print_heap_stats("Internal SRAM", &snapshot.internal_sram);
+    print_heap_stats("PSRAM", &snapshot.psram);
+    print_heap_stats("Internal DMA SRAM", &snapshot.internal_dma);
+
+    console_printf("\nPersistent storage\n");
+    if (snapshot.nvs.valid) {
+        console_printf("  NVS entries: used=%lu free=%lu available=%lu total=%lu namespaces=%lu\n",
+                       (unsigned long)snapshot.nvs.used_entries,
+                       (unsigned long)snapshot.nvs.free_entries,
+                       (unsigned long)snapshot.nvs.available_entries,
+                       (unsigned long)snapshot.nvs.total_entries,
+                       (unsigned long)snapshot.nvs.namespace_count);
+        print_memory_size("NVS partition", snapshot.nvs.partition_size_bytes);
+    } else {
+        console_printf("  NVS statistics unavailable\n");
+    }
+    if (!snapshot.sd.enabled) {
+        console_printf("  SD card: disabled in this build\n");
+    } else if (!snapshot.sd.mounted) {
+        console_printf("  SD card: enabled, not mounted\n");
+    } else if (!snapshot.sd.valid) {
+        console_printf("  SD card: mounted; capacity cache unavailable\n");
+    } else {
+        console_printf("  SD card: mounted\n");
+        print_memory_size("SD total", snapshot.sd.total_bytes);
+        print_memory_size("SD free", snapshot.sd.free_bytes);
+    }
+    if (!snapshot.littlefs.partition_present) {
+        console_printf("  LittleFS: partition not present\n");
+    } else if (!snapshot.littlefs.mounted || !snapshot.littlefs.valid) {
+        console_printf("  LittleFS: partition present; stats unavailable/unmounted\n");
+        print_memory_size("LittleFS partition", snapshot.littlefs.partition_size_bytes);
+    } else {
+        console_printf("  LittleFS: mounted\n");
+        print_memory_size("LittleFS total", snapshot.littlefs.total_bytes);
+        print_memory_size("LittleFS used", snapshot.littlefs.used_bytes);
+        print_memory_size("LittleFS free", snapshot.littlefs.free_bytes);
+    }
+
+    console_printf("\nTask stack high-water marks (historical minimum free)\n");
+    print_task_stack_stats("Core 0", &snapshot.task_stacks.core0_stack);
+    print_task_stack_stats("Core 1", &snapshot.task_stacks.core1_stack);
+    print_task_stack_stats("HTTP server", &snapshot.task_stacks.httpd_stack);
+    print_task_stack_stats("Terminal USB", &snapshot.task_stacks.terminal_usb_stack);
+    print_task_stack_stats("Terminal web", &snapshot.task_stacks.terminal_web_stack);
+    print_task_stack_stats("Control switch", &snapshot.task_stacks.control_switch_stack);
+    print_task_stack_stats("Control buzzer", &snapshot.task_stacks.control_buzzer_stack);
+    console_printf("\nValues are sampled watermarks; 'not sampled yet' means no sample is recorded.\n\n");
+}
+
 static void process_command(char *line)
 {
     char *tokens[5] = {0};
@@ -817,6 +930,15 @@ static void process_command(char *line)
         print_help();
         return;
     }
+    if (strcasecmp(tokens[0], "mem") == 0) {
+        if (token_count != 1) {
+            console_printf("Usage: mem\n");
+        } else {
+            execute_memory_diagnostic();
+        }
+        return;
+    }
+
 
     if (strcasecmp(tokens[0], "buzzer") == 0) {
         if (token_count != 2 || strcasecmp(tokens[1], "test") != 0) {
@@ -918,6 +1040,8 @@ static void terminal_web_command_task(void *arg)
         s_web_command_output[0] = '\0';
         s_web_output_capture = true;
         process_command(request.command);
+        sys_mon_sample_current_task_stack(SYS_MON_TASK_TERMINAL_WEB,
+                                          SYS_MON_TERMINAL_TASK_STACK_SIZE_BYTES);
         s_web_output_capture = false;
 
         if (s_web_output_length == 0U) {
@@ -1096,6 +1220,8 @@ static void terminal_command_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(100));
         }
 
+        sys_mon_sample_current_task_stack(SYS_MON_TASK_TERMINAL_USB,
+                                          SYS_MON_TERMINAL_TASK_STACK_SIZE_BYTES);
         vTaskDelay(pdMS_TO_TICKS(TERMINAL_COMMAND_POLL_MS));
     }
 }

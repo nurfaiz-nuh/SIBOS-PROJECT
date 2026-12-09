@@ -3,6 +3,7 @@
 #include "widgets/ui_theme.h"
 #include "widgets/ui_language.h"
 #include "web_server.h"
+#include "esp_attr.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -20,7 +21,7 @@ static lv_obj_t *s_users_container;
 static lv_obj_t *s_account_label;
 static lv_obj_t *s_account_status_dot;
 static lv_obj_t *s_summary_label;
-static logged_user_action_context_t s_action_contexts[WEB_SERVER_CLIENT_LIMIT];
+static EXT_RAM_BSS_ATTR logged_user_action_context_t s_action_contexts[WEB_SERVER_CLIENT_LIMIT];
 static size_t s_action_context_count;
 
 static lv_obj_t *s_action_overlay;

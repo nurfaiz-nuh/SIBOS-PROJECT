@@ -8,6 +8,7 @@
 #include "esp_attr.h"
 #include "esp_intr_alloc.h"
 #include "esp_log.h"
+#include "sys_mon.h"
 #include "esp_timer.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -314,6 +315,8 @@ static void buzzer_task(void *argument)
                 pending_beeps = ulTaskNotifyTake(pdTRUE, 0);
             }
         }
+        sys_mon_sample_current_task_stack(SYS_MON_TASK_CONTROL_BUZZER,
+                                          SYS_MON_CONTROL_BUZZER_STACK_SIZE_BYTES);
     }
 }
 
@@ -432,6 +435,8 @@ static void switch_task(void *argument)
                                             &stable_edge_time_us)) {
             apply_debounced_switch_level(stable_level, stable_edge_time_us);
         }
+        sys_mon_sample_current_task_stack(SYS_MON_TASK_CONTROL_SWITCH,
+                                          SYS_MON_CONTROL_SWITCH_STACK_SIZE_BYTES);
     }
 }
 

@@ -20,6 +20,8 @@
 #include "widgets/ui_theme.h"
 #include "widgets/ui_language.h"
 
+#include "esp_attr.h"
+
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -50,7 +52,7 @@ static float s_main_voltage_history[UI_CHART_POINT_COUNT];
 static float s_mcu_power_history[UI_CHART_POINT_COUNT];
 static float s_discharging_power_history[UI_CHART_POINT_COUNT];
 #if !SIBOS_CFG_QEMU_DUMMY_SENSORS_ENABLE
-static telemetry_history_snapshot_t s_history_snapshot;
+static EXT_RAM_BSS_ATTR telemetry_history_snapshot_t s_history_snapshot;
 #endif
 static size_t s_history_count;
 static telemetry_history_missing_policy_t s_history_missing_policy =

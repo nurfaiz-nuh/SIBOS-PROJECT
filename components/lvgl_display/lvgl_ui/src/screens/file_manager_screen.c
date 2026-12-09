@@ -11,11 +11,12 @@
 #include "freertos/task.h"
 #include "freertos/idf_additions.h"
 #include "esp_heap_caps.h"
+#include "esp_attr.h"
 #include "storage_manager.h"
 #include "web_auth.h"
 #include "project_config.h"
 
-#define FILE_MANAGER_ROW_HEIGHT       21
+#define FILE_MANAGER_ROW_HEIGHT       28
 #define FILE_MANAGER_UNLOCK_ATTEMPTS  5U
 #define FILE_MANAGER_LOCKOUT_MS      30000U
 #define FILE_MANAGER_PREVIEW_SIZE    512U
@@ -55,12 +56,12 @@ typedef enum {
 } file_manager_source_t;
 
 static lv_obj_t *s_page;
+static lv_obj_t *s_browser_area;
 static lv_obj_t *s_sd_tab;
 static lv_obj_t *s_flash_tab;
 static lv_obj_t *s_nvs_tab;
 static lv_obj_t *s_breadcrumb_label;
 static lv_obj_t *s_status_label;
-static lv_obj_t *s_up_button;
 static lv_obj_t *s_entries_container;
 static lv_obj_t *s_unlock_overlay;
 static lv_obj_t *s_unlock_textarea;
@@ -76,7 +77,7 @@ static lv_timer_t *s_unlock_timer;
 static file_manager_source_t s_source = FILE_MANAGER_SOURCE_SD;
 static char s_sd_path[STORAGE_MANAGER_FLASH_PATH_MAX];
 static char s_nvs_namespace[NVS_NS_NAME_MAX_SIZE];
-static storage_manager_entry_t s_entries[STORAGE_MANAGER_ENTRY_LIMIT];
+static EXT_RAM_BSS_ATTR storage_manager_entry_t s_entries[STORAGE_MANAGER_ENTRY_LIMIT];
 static size_t s_entry_count;
 static bool s_nvs_access_unlocked;
 static bool s_unlock_pending;
@@ -91,11 +92,13 @@ static char s_unlock_pin[WEB_AUTH_NVS_PIN_LENGTH + 1U];
 static unsigned s_unlock_failed_attempts;
 static bool s_unlock_local_lockout;
 static uint32_t s_unlock_lockout_started;
+static bool s_browser_scroll_locked;
 
 static void file_manager_load_directory(void);
 static void file_manager_load_nvs_namespaces(void);
 static void file_manager_load_nvs_keys(void);
 static void file_manager_entry_event_cb(lv_event_t *event);
+static void file_manager_up_event_cb(lv_event_t *event);
 static void file_manager_preview_close_event_cb(lv_event_t *event);
 static void file_manager_update_tabs(void);
 static void file_manager_open_unlock_popup(void);
@@ -103,6 +106,7 @@ static void file_manager_unlock_cancel_event_cb(lv_event_t *event);
 static void file_manager_close_unlock_popup(void);
 static void file_manager_close_preview(void);
 static void file_manager_unlock_release_worker_task(void);
+static void file_manager_scroll_to_browser(void);
 
 static void file_manager_set_status(const char *text, uint32_t color)
 {
@@ -115,6 +119,35 @@ static void file_manager_set_status(const char *text, uint32_t color)
         ? ui_theme_get_color(UI_THEME_COLOR_GREEN)
         : lv_color_hex(color);
     lv_obj_set_style_text_color(s_status_label, status_color, LV_PART_MAIN);
+}
+
+static void file_manager_scroll_to_browser(void)
+{
+    if (s_page == NULL || s_browser_area == NULL) {
+        return;
+    }
+
+    /* The page has two snap points: its header and the storage browser.
+     * Snapping the browser area to START keeps the three source buttons at
+     * the top while the entries list uses the remaining viewport. */
+    lv_obj_update_layout(s_page);
+    lv_obj_scroll_to_view(s_browser_area, LV_ANIM_ON);
+}
+
+static void file_manager_page_scroll_end_event_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_SCROLL_END ||
+        s_page == NULL || s_browser_scroll_locked) {
+        return;
+    }
+
+    /* Once the header has scrolled out of view, keep the File Lists browser
+     * in its expanded position. file_manager_screen_refresh() re-enables
+     * page scrolling when the user leaves and later re-enters this screen. */
+    if (lv_obj_get_scroll_y(s_page) > 10) {
+        s_browser_scroll_locked = true;
+        lv_obj_set_scroll_dir(s_page, LV_DIR_NONE);
+    }
 }
 
 static void file_manager_clear_entries(void)
@@ -147,13 +180,6 @@ static void file_manager_update_breadcrumb(void)
             (void)snprintf(breadcrumb, sizeof(breadcrumb), "%s /%s", symbol, s_sd_path);
         }
         lv_label_set_text(s_breadcrumb_label, breadcrumb);
-        if (s_up_button != NULL) {
-            if (s_sd_path[0] == '\0') {
-                lv_obj_add_state(s_up_button, LV_STATE_DISABLED);
-            } else {
-                lv_obj_remove_state(s_up_button, LV_STATE_DISABLED);
-            }
-        }
     } else {
         if (s_nvs_namespace[0] == '\0') {
             (void)snprintf(breadcrumb, sizeof(breadcrumb),
@@ -163,13 +189,6 @@ static void file_manager_update_breadcrumb(void)
                            LV_SYMBOL_FLASH "  NVS /%s", s_nvs_namespace);
         }
         lv_label_set_text(s_breadcrumb_label, breadcrumb);
-        if (s_up_button != NULL) {
-            if (s_nvs_namespace[0] == '\0') {
-                lv_obj_add_state(s_up_button, LV_STATE_DISABLED);
-            } else {
-                lv_obj_remove_state(s_up_button, LV_STATE_DISABLED);
-            }
-        }
     }
 }
 
@@ -210,6 +229,69 @@ static void file_manager_render_entries(void)
     if (s_entries_container == NULL) {
         return;
     }
+    const bool can_go_parent =
+        ((s_source == FILE_MANAGER_SOURCE_SD ||
+          s_source == FILE_MANAGER_SOURCE_FLASH) && s_sd_path[0] != '\0') ||
+        (s_source == FILE_MANAGER_SOURCE_NVS && s_nvs_namespace[0] != '\0');
+
+    if (can_go_parent) {
+        lv_obj_t *parent_row = lv_obj_create(s_entries_container);
+        lv_obj_set_size(parent_row, lv_pct(100), FILE_MANAGER_ROW_HEIGHT);
+        lv_obj_set_style_bg_opa(parent_row, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(parent_row,
+                                  ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+                                  LV_PART_MAIN | LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(parent_row, LV_OPA_10,
+                                LV_PART_MAIN | LV_STATE_PRESSED);
+        lv_obj_set_style_border_width(parent_row, 0, LV_PART_MAIN);
+        lv_obj_set_style_radius(parent_row, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(parent_row, 0, LV_PART_MAIN);
+        lv_obj_set_scrollable(parent_row, false);
+        lv_obj_set_clickable(parent_row, true);
+        lv_obj_set_scroll_chain_ver(parent_row, true);
+        lv_obj_add_event_cb(parent_row, file_manager_up_event_cb,
+                            LV_EVENT_CLICKED, NULL);
+
+        lv_obj_t *parent_icon = lv_label_create(parent_row);
+        lv_label_set_text(parent_icon, LV_SYMBOL_DIRECTORY);
+        lv_obj_set_style_text_font(parent_icon, &lv_font_montserrat_12,
+                                   LV_PART_MAIN);
+        lv_obj_set_style_text_color(parent_icon,
+                                    ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+                                    LV_PART_MAIN);
+        lv_obj_align(parent_icon, LV_ALIGN_LEFT_MID, 1, 0);
+
+        lv_obj_t *parent_name = lv_label_create(parent_row);
+        lv_label_set_text(parent_name, "..");
+        lv_obj_set_style_text_font(parent_name, &lv_font_montserrat_10,
+                                   LV_PART_MAIN);
+        lv_obj_set_style_text_color(parent_name,
+                                    ui_theme_get_color(UI_THEME_COLOR_TEXT),
+                                    LV_PART_MAIN);
+        lv_obj_align(parent_name, LV_ALIGN_LEFT_MID, 20, 0);
+
+        lv_obj_t *parent_meta = lv_label_create(parent_row);
+        lv_label_set_text(parent_meta, "PARENT");
+        lv_obj_set_style_text_font(parent_meta, &lv_font_montserrat_8,
+                                   LV_PART_MAIN);
+        lv_obj_set_style_text_color(parent_meta,
+                                    ui_theme_get_color(UI_THEME_COLOR_MUTED),
+                                    LV_PART_MAIN);
+        lv_obj_align(parent_meta, LV_ALIGN_RIGHT_MID, -2, 0);
+
+        lv_obj_t *parent_divider = lv_obj_create(parent_row);
+        lv_obj_set_size(parent_divider, lv_pct(100), 1);
+        lv_obj_align(parent_divider, LV_ALIGN_BOTTOM_MID, 0, 0);
+        lv_obj_set_style_bg_color(parent_divider,
+                                  ui_theme_get_color(UI_THEME_COLOR_BORDER),
+                                  LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(parent_divider, LV_OPA_50, LV_PART_MAIN);
+        lv_obj_set_style_border_width(parent_divider, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(parent_divider, 0, LV_PART_MAIN);
+        lv_obj_set_scrollable(parent_divider, false);
+        lv_obj_set_clickable(parent_divider, false);
+    }
+
     if (s_entry_count == 0U) {
         lv_obj_t *empty = lv_label_create(s_entries_container);
         lv_label_set_text(empty, "This location is empty.");
@@ -222,33 +304,34 @@ static void file_manager_render_entries(void)
 
     for (size_t index = 0U; index < s_entry_count; ++index) {
         const storage_manager_entry_t *entry = &s_entries[index];
-        lv_obj_t *row = ui_button_create_cancelable(s_entries_container);
+
+        /* Match the web File Lists table: a clean clickable row with a quiet
+         * bottom divider, rather than a separate card/button per entry. */
+        lv_obj_t *row = lv_obj_create(s_entries_container);
         lv_obj_set_size(row, lv_pct(100), FILE_MANAGER_ROW_HEIGHT);
-        lv_obj_set_style_bg_color(row, ui_theme_get_color(UI_THEME_COLOR_CARD),
-                                  LV_PART_MAIN);
-        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
-        lv_obj_set_style_border_color(row,
-                                      ui_theme_get_color(UI_THEME_COLOR_BORDER),
-                                      LV_PART_MAIN);
-        lv_obj_set_style_border_width(row, 1, LV_PART_MAIN);
-        lv_obj_set_style_radius(row, 4, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(row, 2, LV_PART_MAIN);
-        lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
-        /* Let a finger drag on any row scroll the parent list instead of
-         * requiring the narrow gaps between rows to start the gesture. */
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(row, ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+                                  LV_PART_MAIN | LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(row, LV_OPA_10,
+                                LV_PART_MAIN | LV_STATE_PRESSED);
+        lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+        lv_obj_set_style_radius(row, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+        lv_obj_set_scrollable(row, false);
+        lv_obj_set_clickable(row, true);
         lv_obj_set_scroll_chain_ver(row, true);
+        lv_obj_add_event_cb(row, file_manager_entry_event_cb,
+                            LV_EVENT_CLICKED, (void *)(intptr_t)index);
 
         const bool is_directory =
             entry->type == STORAGE_ENTRY_SD_DIRECTORY ||
             entry->type == STORAGE_ENTRY_FLASH_DIRECTORY ||
             entry->type == STORAGE_ENTRY_NVS_NAMESPACE;
-        const char *symbol = is_directory
-                                 ? LV_SYMBOL_DIRECTORY
-                                 : (entry->type == STORAGE_ENTRY_NVS_KEY
-                                        ? LV_SYMBOL_FILE : LV_SYMBOL_FILE);
+        const char *symbol = is_directory ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_FILE;
+
         lv_obj_t *icon = lv_label_create(row);
         lv_label_set_text(icon, symbol);
-        lv_obj_set_style_text_font(icon, &lv_font_montserrat_10, LV_PART_MAIN);
+        lv_obj_set_style_text_font(icon, &lv_font_montserrat_12, LV_PART_MAIN);
         lv_obj_set_style_text_color(icon, ui_theme_get_color(UI_THEME_COLOR_ACCENT),
                                     LV_PART_MAIN);
         lv_obj_align(icon, LV_ALIGN_LEFT_MID, 1, 0);
@@ -256,17 +339,22 @@ static void file_manager_render_entries(void)
         lv_obj_t *name = lv_label_create(row);
         ui_language_mark_dynamic_label(name);
         lv_label_set_text(name, entry->name);
-        lv_obj_set_width(name, lv_pct(66));
+        lv_obj_set_width(name, lv_pct(65));
         lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_style_text_font(name, &lv_font_montserrat_10, LV_PART_MAIN);
         lv_obj_set_style_text_color(name, ui_theme_get_color(UI_THEME_COLOR_TEXT),
                                     LV_PART_MAIN);
-        lv_obj_align(name, LV_ALIGN_LEFT_MID, 18, 0);
+        lv_obj_align(name, LV_ALIGN_LEFT_MID, 20, 0);
 
-        char detail[24];
+        char detail[32];
         if (entry->type == STORAGE_ENTRY_NVS_KEY) {
             (void)snprintf(detail, sizeof(detail), "%s",
                            storage_manager_nvs_type_name(entry->nvs_type));
+        } else if (entry->type == STORAGE_ENTRY_NVS_NAMESPACE) {
+            (void)snprintf(detail, sizeof(detail), "NAMESPACE");
+        } else if (entry->type == STORAGE_ENTRY_SD_DIRECTORY ||
+                   entry->type == STORAGE_ENTRY_FLASH_DIRECTORY) {
+            (void)snprintf(detail, sizeof(detail), "FOLDER");
         } else if (entry->type == STORAGE_ENTRY_SD_FILE ||
                    entry->type == STORAGE_ENTRY_FLASH_FILE) {
             if (entry->size_bytes < 1024ULL) {
@@ -286,13 +374,24 @@ static void file_manager_render_entries(void)
         lv_obj_t *meta = lv_label_create(row);
         ui_language_mark_dynamic_label(meta);
         lv_label_set_text(meta, detail);
+        lv_obj_set_width(meta, lv_pct(29));
+        lv_label_set_long_mode(meta, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_font(meta, &lv_font_montserrat_8, LV_PART_MAIN);
         lv_obj_set_style_text_color(meta, ui_theme_get_color(UI_THEME_COLOR_MUTED),
                                     LV_PART_MAIN);
+        lv_obj_set_style_text_align(meta, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
         lv_obj_align(meta, LV_ALIGN_RIGHT_MID, -2, 0);
 
-        lv_obj_add_event_cb(row, file_manager_entry_event_cb,
-                            LV_EVENT_CLICKED, (void *)(intptr_t)index);
+        lv_obj_t *divider = lv_obj_create(row);
+        lv_obj_set_size(divider, lv_pct(100), 1);
+        lv_obj_align(divider, LV_ALIGN_BOTTOM_MID, 0, 0);
+        lv_obj_set_style_bg_color(divider, ui_theme_get_color(UI_THEME_COLOR_BORDER),
+                                  LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(divider, LV_OPA_50, LV_PART_MAIN);
+        lv_obj_set_style_border_width(divider, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(divider, 0, LV_PART_MAIN);
+        lv_obj_set_scrollable(divider, false);
+        lv_obj_set_clickable(divider, false);
     }
 }
 
@@ -499,7 +598,7 @@ static void file_manager_entry_event_cb(lv_event_t *event)
             return;
         }
         char heading[STORAGE_MANAGER_ENTRY_NAME_MAX + 32U];
-        (void)snprintf(heading, sizeof(heading), "%s · %s · %llu B",
+        (void)snprintf(heading, sizeof(heading), "%s - %s - %llu B",
                        entry->name, storage_manager_nvs_type_name(type),
                        (unsigned long long)stored_size);
         file_manager_show_preview(heading, value);
@@ -579,7 +678,7 @@ static void file_manager_load_nvs_namespaces(void)
     storage_manager_nvs_stats_t stats = {0};
     if (storage_manager_nvs_get_stats(&stats) == ESP_OK) {
         char status[28];
-        (void)snprintf(status, sizeof(status), "%u NS · %u/%u",
+        (void)snprintf(status, sizeof(status), "%u NS - %u/%u",
                        (unsigned)stats.namespace_count,
                        (unsigned)stats.used_entries,
                        (unsigned)stats.total_entries);
@@ -621,6 +720,7 @@ static void file_manager_load_nvs_keys(void)
 static void file_manager_switch_source(file_manager_source_t source)
 {
     file_manager_close_preview();
+    file_manager_scroll_to_browser();
     if (source == FILE_MANAGER_SOURCE_SD || source == FILE_MANAGER_SOURCE_FLASH) {
         storage_manager_nvs_lock();
         s_nvs_access_unlocked = false;
@@ -1014,7 +1114,7 @@ static void file_manager_open_unlock_popup(void)
 #endif
     if (s_unlock_local_lockout &&
         lv_tick_elaps(s_unlock_lockout_started) < FILE_MANAGER_LOCKOUT_MS) {
-        file_manager_set_status("NVS LOCKED · WAIT 30S", UI_COLOR_ORANGE);
+        file_manager_set_status("NVS LOCKED - WAIT 30S", UI_COLOR_ORANGE);
         return;
     }
 
@@ -1221,12 +1321,36 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
     if (s_page == NULL) {
         return NULL;
     }
-    lv_obj_set_scrollable(s_page, false);
-    lv_obj_set_scrollbar_mode(s_page, LV_SCROLLBAR_MODE_OFF);
 
-    ui_page_add_header(s_page, "File Manager",
-                       "Browse available SD Card, Internal Flash, and protected NVS Flash storages",
-                       UI_DEVICE_SOURCE_SD_CARD);
+    /* The page has two vertical snap positions: the title header, and the
+     * storage browser. The second position keeps the source selector visible
+     * while the larger entries viewport scrolls independently. */
+    lv_obj_set_scrollable(s_page, true);
+    lv_obj_set_scroll_dir(s_page, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(s_page, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scroll_snap_y(s_page, LV_SCROLL_SNAP_START);
+    lv_obj_set_scroll_one(s_page, true);
+    lv_obj_set_style_pad_top(s_page, 7, LV_PART_MAIN); /* Preserve current snap spacing. */
+    lv_obj_add_event_cb(s_page, file_manager_page_scroll_end_event_cb,
+                        LV_EVENT_SCROLL_END, NULL);
+
+    lv_obj_t *header = ui_page_add_header(
+        s_page, "File Manager",
+        "Browse available SD Card, Internal Flash, and protected NVS Flash storages",
+        UI_DEVICE_SOURCE_SD_CARD);
+    lv_obj_set_snappable(header, true);
+
+    s_browser_area = lv_obj_create(s_page);
+    lv_obj_set_size(s_browser_area, lv_pct(100), lv_pct(100));
+    lv_obj_set_style_bg_opa(s_browser_area, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_browser_area, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_browser_area, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_browser_area, 7, LV_PART_MAIN);
+    lv_obj_set_flex_flow(s_browser_area, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_browser_area, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_scrollable(s_browser_area, false);
+    lv_obj_set_snappable(s_browser_area, true);
     /* NVS is always available; the Owner lock protects its contents. */
     ui_page_set_device_status(UI_DEVICE_SOURCE_NVS_FLASH,
                               UI_DEVICE_STATUS_GREEN);
@@ -1237,7 +1361,7 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
         storage_manager_sd_is_mounted()
             ? UI_DEVICE_STATUS_GREEN : UI_DEVICE_STATUS_RED);
 
-    lv_obj_t *source_bar = lv_obj_create(s_page);
+    lv_obj_t *source_bar = lv_obj_create(s_browser_area);
     lv_obj_set_size(source_bar, lv_pct(100), 25);
     lv_obj_set_style_bg_opa(source_bar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(source_bar, 0, LV_PART_MAIN);
@@ -1263,7 +1387,7 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
         file_manager_nvs_tab_event_cb, NULL);
     lv_obj_set_size(s_nvs_tab, lv_pct(31), 25);
 
-    lv_obj_t *location_bar = lv_obj_create(s_page);
+    lv_obj_t *location_bar = lv_obj_create(s_browser_area);
     lv_obj_set_size(location_bar, lv_pct(100), 22);
     lv_obj_set_style_bg_opa(location_bar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(location_bar, 0, LV_PART_MAIN);
@@ -1291,22 +1415,31 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
                                 ui_theme_get_color(UI_THEME_COLOR_MUTED),
                                 LV_PART_MAIN);
     lv_obj_set_style_text_align(s_status_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_obj_align(s_status_label, LV_ALIGN_RIGHT_MID, -28, 0);
+    /* Keep the item count at the far-right end of the location bar; parent
+     * navigation remains available through the ".." entry in the file list. */
+    lv_obj_align(s_status_label, LV_ALIGN_RIGHT_MID, 0, 0);
 
-    s_up_button = file_manager_create_button(
-        location_bar, LV_SYMBOL_UP, file_manager_up_event_cb, NULL);
-    lv_obj_set_size(s_up_button, 24, 20);
-    lv_obj_align(s_up_button, LV_ALIGN_RIGHT_MID, 0, 0);
-
-    s_entries_container = lv_obj_create(s_page);
-    lv_obj_set_size(s_entries_container, lv_pct(100), 96);
+    s_entries_container = lv_obj_create(s_browser_area);
+    lv_obj_set_size(s_entries_container, lv_pct(103), 0);
+    lv_obj_set_flex_grow(s_entries_container, 1);
     lv_obj_set_style_bg_opa(s_entries_container, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_entries_container, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_entries_container, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_row(s_entries_container, 3, LV_PART_MAIN);
+    lv_obj_set_style_pad_right(s_entries_container, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(s_entries_container, 0, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_entries_container, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(s_entries_container, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(s_entries_container, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_scrollbar_mode(s_entries_container, LV_SCROLLBAR_MODE_ON);
+    lv_obj_set_style_width(s_entries_container, 2, LV_PART_SCROLLBAR);
+    lv_obj_set_style_radius(s_entries_container, 3, LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_color(s_entries_container,
+                              ui_theme_get_color(UI_THEME_COLOR_MUTED),
+                              LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(s_entries_container, LV_OPA_60,
+                            LV_PART_SCROLLBAR);
+    lv_obj_set_style_border_width(s_entries_container, 0, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_top(s_entries_container, 3, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_bottom(s_entries_container, 3, LV_PART_SCROLLBAR);
     lv_obj_set_scrollable(s_entries_container, true);
     lv_obj_set_scroll_momentum(s_entries_container, true);
     lv_obj_set_scroll_chain_ver(s_entries_container, true);
@@ -1332,6 +1465,13 @@ void file_manager_screen_refresh(void)
     if (s_page == NULL) {
         return;
     }
+
+    /* This function is called when File Lists becomes the active screen.
+     * Reset the temporary expanded-position lock for the new visit. */
+    s_browser_scroll_locked = false;
+    lv_obj_set_scroll_dir(s_page, LV_DIR_VER);
+    lv_obj_scroll_to_y(s_page, 0, LV_ANIM_OFF);
+
     if (s_source == FILE_MANAGER_SOURCE_NVS &&
         s_nvs_access_unlocked && storage_manager_nvs_is_unlocked()) {
         if (s_nvs_namespace[0] == '\0') {

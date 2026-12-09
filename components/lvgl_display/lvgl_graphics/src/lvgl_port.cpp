@@ -1,10 +1,12 @@
 #include <LovyanGFX.hpp>
 #include "lvgl_port.hpp"
+#include "project_config.h"
 #include "lgfx_config.hpp"
 #include "core/lv_obj_class_private.h"
 
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_attr.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -439,9 +441,9 @@ struct lvgl_profile_object_t {
 
 static portMUX_TYPE s_profile_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool s_profile_active;
-static lvgl_profile_task_t s_profile_tasks[LVGL_PROFILE_MAX_TASKS];
-static lvgl_profile_aggregate_t s_profile_aggregates[LVGL_PROFILE_MAX_AGGREGATES];
-static lvgl_profile_object_t s_profile_objects[LVGL_PROFILE_MAX_OBJECTS];
+static EXT_RAM_BSS_ATTR lvgl_profile_task_t s_profile_tasks[LVGL_PROFILE_MAX_TASKS];
+static EXT_RAM_BSS_ATTR lvgl_profile_aggregate_t s_profile_aggregates[LVGL_PROFILE_MAX_AGGREGATES];
+static EXT_RAM_BSS_ATTR lvgl_profile_object_t s_profile_objects[LVGL_PROFILE_MAX_OBJECTS];
 static uint32_t s_profile_object_count;
 static uint32_t s_profile_object_dropped_calls;
 
@@ -461,8 +463,8 @@ struct lvgl_profile_runtime_start_t {
  * snapshots in static memory so profiling does not allocate or use a large
  * stack frame while the display is active.
  */
-static TaskStatus_t s_runtime_status[LVGL_PROFILE_MAX_RUNTIME_TASKS];
-static lvgl_profile_runtime_start_t s_runtime_start[LVGL_PROFILE_MAX_RUNTIME_TASKS];
+static EXT_RAM_BSS_ATTR TaskStatus_t s_runtime_status[LVGL_PROFILE_MAX_RUNTIME_TASKS];
+static EXT_RAM_BSS_ATTR lvgl_profile_runtime_start_t s_runtime_start[LVGL_PROFILE_MAX_RUNTIME_TASKS];
 static UBaseType_t s_runtime_start_count;
 static configRUN_TIME_COUNTER_TYPE s_runtime_start_total;
 static bool s_runtime_start_valid;
@@ -502,7 +504,7 @@ static void lvgl_profile_runtime_reset(void)
 static void lvgl_profile_runtime_report(void)
 {
     if (!s_runtime_start_valid) {
-        ESP_LOGW(TAG, "LVGL task runtime stats unavailable at login start");
+        ESP_LOGI(TAG, "LVGL task runtime stats unavailable at login start");
         return;
     }
 
@@ -510,7 +512,7 @@ static void lvgl_profile_runtime_report(void)
     const UBaseType_t end_count = uxTaskGetSystemState(
         s_runtime_status, LVGL_PROFILE_MAX_RUNTIME_TASKS, &end_total);
     if (end_count == 0 || end_count > LVGL_PROFILE_MAX_RUNTIME_TASKS) {
-        ESP_LOGW(TAG, "LVGL task runtime stats unavailable at login end");
+        ESP_LOGI(TAG, "LVGL task runtime stats unavailable at login end");
         return;
     }
     const uint64_t elapsed_us =
@@ -518,7 +520,7 @@ static void lvgl_profile_runtime_report(void)
             static_cast<configRUN_TIME_COUNTER_TYPE>(
                 end_total - s_runtime_start_total));
     if (elapsed_us == 0U) {
-        ESP_LOGW(TAG, "LVGL task runtime stats interval was zero");
+        ESP_LOGI(TAG, "LVGL task runtime stats interval was zero");
         return;
     }
 
@@ -1078,7 +1080,7 @@ void lvgl_port_profile_report(void)
                  (unsigned long long)item->max_us);
     }
 #else
-    ESP_LOGW(TAG, "LVGL profiler unavailable: CONFIG_LV_USE_PROFILER is disabled");
+    ESP_LOGI(TAG, "LVGL profiler unavailable: CONFIG_LV_USE_PROFILER is disabled");
 #endif
 }
 
@@ -1101,7 +1103,11 @@ constexpr uint32_t COLOR_CALIBRATION_CHUNK_PIXELS = 2048;
 // ILI9341's RGB666 wire order: R,G,B, with the unused low two bits cleared.
 // This deliberately bypasses LovyanGFX's automatic RGB888 source conversion
 // so the controller receives an unambiguous three-byte pixel stream.
-alignas(4) static uint8_t s_rgb666_chunk[COLOR_CALIBRATION_CHUNK_PIXELS * 3];
+/*
+ * Use two DMA-capable staging chunks. While SPI2 transmits one chunk,
+ * Core 1 can prepare the next one without modifying memory still owned by DMA.
+ */
+alignas(4) static uint8_t s_rgb666_chunk[2][COLOR_CALIBRATION_CHUNK_PIXELS * 3];
 
 #if DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE
 static uint8_t s_red_lut[256];
@@ -1236,8 +1242,9 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 
     lcd.startWrite();
     lcd.setAddrWindow(area->x1, area->y1, w, h);
-    const int64_t setup_elapsed_us =
-        esp_timer_get_time() - flush_started_us;
+#if SIBOS_CFG_LVGL_DIAG_DISPLAY_IO
+    const int64_t setup_elapsed_us = esp_timer_get_time() - flush_started_us;
+#endif
 
 #if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 
@@ -1246,26 +1253,31 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     // Convert in bounded chunks so full-frame flushes never need a second
     // full-screen framebuffer. The temporary bytes already match the panel
     // transfer format, so swap=false requests a direct three-byte copy.
-    for (uint32_t offset = 0; offset < pixel_count;) {
+    uint32_t chunk_index = 0U;
+    for (uint32_t offset = 0; offset < pixel_count; ++chunk_index) {
         uint32_t chunk_count = pixel_count - offset;
         if (chunk_count > COLOR_CALIBRATION_CHUNK_PIXELS) {
             chunk_count = COLOR_CALIBRATION_CHUNK_PIXELS;
         }
 
+        uint8_t *chunk = s_rgb666_chunk[chunk_index & 1U];
         const int64_t convert_started_us = esp_timer_get_time();
         for (uint32_t i = 0; i < chunk_count; ++i) {
             convert_rgb888_bgr_to_ili9341_rgb666(
                 source + ((offset + i) * 3U),
-                s_rgb666_chunk + (i * 3U));
+                chunk + (i * 3U));
         }
         convert_elapsed_us += esp_timer_get_time() - convert_started_us;
 
-        // s_rgb666_chunk is R,G,B in memory and matches LovyanGFX's
-        // rgb888_3Byte destination representation. No channel conversion
-        // is requested here; the bytes go to the ILI9341 in RGB666 mode.
+        /*
+         * The DMA write can continue after this call returns. The other
+         * staging chunk is filled next; LovyanGFX waits for the previous SPI
+         * transaction before starting the next DMA write. endWrite() waits
+         * for the final transfer before this flush callback returns.
+         */
         const int64_t write_started_us = esp_timer_get_time();
-        lcd.writePixels(static_cast<const void *>(s_rgb666_chunk),
-                        chunk_count, false);
+        lcd.writePixelsDMA(static_cast<const void *>(chunk),
+                           chunk_count, false);
         write_elapsed_us += esp_timer_get_time() - write_started_us;
         offset += chunk_count;
     }
@@ -1336,8 +1348,9 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
         s_perf_stats.flush_max_us = (uint64_t)flush_elapsed_us;
     }
 
+#if SIBOS_CFG_LVGL_DIAG_DISPLAY_IO
     if (flush_elapsed_us >= 20000) {
-        ESP_LOGW(TAG,
+        ESP_LOGI(TAG,
                  "Slow LCD flush: %lld ms area=(%d,%d %ux%u) pixels=%lu "
                  "setup=%lld us convert=%lld us write=%lld us end=%lld us",
                  (long long)(flush_elapsed_us / 1000LL),
@@ -1349,6 +1362,7 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
                  (long long)write_elapsed_us,
                  (long long)end_write_elapsed_us);
     }
+#endif /* SIBOS_CFG_LVGL_DIAG_DISPLAY_IO */
 
 #if CONFIG_DISPLAY_PORT_LEGACY_FPS_CAP
     // Cap framerate to ~13 FPS to mimic old test-lvgl baseline
@@ -1370,7 +1384,7 @@ static void my_touchpad_read(lv_indev_t *indev, lv_indev_data_t *data)
     static bool first_touch_entry_logged;
     static bool first_touch_return_logged;
 
-    uint_fast16_t touchX, touchY;
+    uint_fast16_t touchX = 0, touchY = 0;
     const int64_t touch_started_us = esp_timer_get_time();
     if (!first_touch_entry_logged) {
         first_touch_entry_logged = true;
@@ -1393,8 +1407,8 @@ static void my_touchpad_read(lv_indev_t *indev, lv_indev_data_t *data)
         s_perf_stats.touch_max_us = (uint64_t)touch_elapsed_us;
     }
 
-    if (touch_elapsed_us >= 20000) {
-        ESP_LOGW(TAG, "Slow XPT2046 touch read: %lld us",
+    if (SIBOS_CFG_LVGL_DIAG_DISPLAY_IO && touch_elapsed_us >= 20000) {
+        ESP_LOGI(TAG, "Slow XPT2046 touch read: %lld us",
                  (long long)touch_elapsed_us);
     }
 

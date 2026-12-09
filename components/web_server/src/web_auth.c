@@ -9,6 +9,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_attr.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "lwip/inet.h"
@@ -197,15 +198,14 @@ static web_auth_credential_t s_credential;
 static web_auth_credential_t s_nvs_pin_credential;
 static bool s_nvs_pin_configured;
 static char s_username[WEB_AUTH_USERNAME_MAX + 1U];
-static web_auth_session_t s_sessions[WEB_AUTH_SESSION_COUNT];
+static EXT_RAM_BSS_ATTR web_auth_session_t s_sessions[WEB_AUTH_SESSION_COUNT];
 static web_auth_user_store_t s_user_store;
 static web_auth_remember_store_t s_remember_store;
 /* ESP-IDF retains response-header value pointers until the response is sent. */
 static char s_session_cookie_header[160];
 static bool s_initialized;
 static bool s_configured;
-static web_auth_login_rate_record_t
-    s_login_rate_limits[WEB_AUTH_LOGIN_RATE_LIMIT_SLOTS];
+static web_auth_login_rate_record_t s_login_rate_limits[WEB_AUTH_LOGIN_RATE_LIMIT_SLOTS];
 static portMUX_TYPE s_login_rate_lock = portMUX_INITIALIZER_UNLOCKED;
 static uint32_t s_local_unlock_failed_logins;
 static int64_t s_local_unlock_lockout_until_us;

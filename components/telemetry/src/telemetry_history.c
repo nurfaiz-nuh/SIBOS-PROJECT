@@ -11,6 +11,7 @@
 #include "project_config.h"
 #include "device_data.h"
 #include "esp_log.h"
+#include "esp_attr.h"
 #include "storage_manager.h"
 
 #include "freertos/FreeRTOS.h"
@@ -34,7 +35,7 @@
 static const char *TAG = "telemetry_history";
 static SemaphoreHandle_t s_history_mutex;
 static char s_history_logged_date[TELEMETRY_HISTORY_DATE_LENGTH];
-static telemetry_history_snapshot_t s_history_cache;
+static EXT_RAM_BSS_ATTR telemetry_history_snapshot_t s_history_cache;
 static bool s_history_cache_ready;
 
 static bool leap_year(int year)

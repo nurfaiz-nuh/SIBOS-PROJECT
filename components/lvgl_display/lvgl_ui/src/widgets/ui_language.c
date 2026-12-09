@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_attr.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 
@@ -304,7 +305,7 @@ static const ui_language_entry_t s_translations[] = {
 static ui_language_t s_language = UI_LANGUAGE_ENGLISH;
 static lv_timer_t *s_refresh_timer;
 #define UI_LANGUAGE_DYNAMIC_LABEL_LIMIT 256U
-static lv_obj_t *s_dynamic_labels[UI_LANGUAGE_DYNAMIC_LABEL_LIMIT];
+static EXT_RAM_BSS_ATTR lv_obj_t *s_dynamic_labels[UI_LANGUAGE_DYNAMIC_LABEL_LIMIT];
 
 static void dynamic_label_delete_event_cb(lv_event_t *event)
 {

@@ -47,9 +47,8 @@
 #define BOARD_TOUCH_IRQ GPIO_NUM_18
 
 /*
- * NOTE: LovyanGFX currently polls the touch controller, so the IRQ line is
- * declared for reference but not attached in lgfx_config.cpp (pin_int = -1).
- * Set cfg.pin_int to BOARD_TOUCH_IRQ there to enable interrupt-driven touch.
+ * NOTE: The IRQ pin is mapped for reference, but the touch driver currently
+ * polls the controller (cfg.pin_int = -1) to preserve the working wake path.
  */
 
 /* ==========================================================================

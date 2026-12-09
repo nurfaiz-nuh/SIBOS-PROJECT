@@ -916,12 +916,12 @@
         "system.memory.psram.total_bytes"
       );
     }
-    const taskStacks = system && system.task_stacks ? system.task_stacks : {};
+    const taskStacks = memory.task_stacks || {};
     ["core0_stack", "core1_stack"].forEach((taskName) => {
       const task = taskStacks[taskName];
       if (!task || task.valid !== true) {
         ["minimum_free_bytes", "peak_used_bytes", "total_bytes"].forEach((field) => {
-          unavailablePaths.push("system.task_stacks." + taskName + "." + field);
+          unavailablePaths.push("system.memory.task_stacks." + taskName + "." + field);
         });
       }
     });
@@ -3056,14 +3056,32 @@
     if (!state.auth.authenticated || state.telemetryPending) return;
     state.telemetryPending = true;
     try {
-      const data = await requestJson("/api/telemetry");
-      updateTelemetry(data);
-    } catch (error) {
-      if (error && error.status === 401) {
-        handleAuthenticationExpired();
+      let data;
+      try {
+        data = await requestJson("/api/telemetry");
+      } catch (error) {
+        if (error && error.status === 401) {
+          handleAuthenticationExpired();
+          return;
+        }
+
+        /* Do not hide telemetry transport/HTTP/JSON failures: these are
+         * distinct from a valid snapshot containing unavailable sensors. */
+        console.error("Telemetry API request failed:", error);
+        const detail = error && Number.isFinite(error.status)
+          ? "HTTP " + error.status
+          : "NETWORK / RESPONSE ERROR";
+        setTelemetryUnavailable("TELEMETRY API ERROR · " + detail);
         return;
       }
-      setTelemetryUnavailable("TELEMETRY API UNAVAILABLE");
+
+      try {
+        updateTelemetry(data);
+      } catch (error) {
+        console.error("Telemetry response received, but frontend rendering failed:", error);
+        const indicator = $("[data-telemetry-state]");
+        if (indicator) indicator.textContent = "TELEMETRY RENDER ERROR · SEE CONSOLE";
+      }
     } finally {
       state.telemetryPending = false;
     }

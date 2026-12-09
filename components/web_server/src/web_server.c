@@ -36,6 +36,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
+#include "sys_mon.h"
 #include "esp_wifi.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -351,6 +352,8 @@ static uint32_t track_http_client_ex(httpd_req_t *request,
 
 static uint32_t track_http_client(httpd_req_t *request)
 {
+    sys_mon_sample_current_task_stack(SYS_MON_TASK_HTTPD,
+                                     SIBOS_CFG_WEB_SERVER_HTTPD_STACK_SIZE);
     return track_http_client_ex(request, false, NULL);
 }
 
@@ -978,10 +981,16 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         "\"system\":{\"uptime_seconds\":%lu,"
         "\"memory\":{"
         "\"internal_sram\":{\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu,\"minimum_free_bytes\":%llu,\"largest_free_block_bytes\":%llu},"
-        "\"psram\":{\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu,\"minimum_free_bytes\":%llu,\"largest_free_block_bytes\":%llu}},"
+        "\"psram\":{\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu,\"minimum_free_bytes\":%llu,\"largest_free_block_bytes\":%llu},"
+        "\"internal_dma\":{\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu,\"minimum_free_bytes\":%llu,\"largest_free_block_bytes\":%llu},"
         "\"task_stacks\":{"
         "\"core0_stack\":{\"valid\":%s,\"total_bytes\":%lu,\"minimum_free_bytes\":%lu,\"peak_used_bytes\":%lu},"
-        "\"core1_stack\":{\"valid\":%s,\"total_bytes\":%lu,\"minimum_free_bytes\":%lu,\"peak_used_bytes\":%lu}},"
+        "\"core1_stack\":{\"valid\":%s,\"total_bytes\":%lu,\"minimum_free_bytes\":%lu,\"peak_used_bytes\":%lu},"
+        "\"httpd_stack\":{\"valid\":%s,\"total_bytes\":%lu,\"minimum_free_bytes\":%lu,\"peak_used_bytes\":%lu},"
+        "\"terminal_usb_stack\":{\"valid\":%s,\"total_bytes\":%lu,\"minimum_free_bytes\":%lu,\"peak_used_bytes\":%lu},"
+        "\"terminal_web_stack\":{\"valid\":%s,\"total_bytes\":%lu,\"minimum_free_bytes\":%lu,\"peak_used_bytes\":%lu},"
+        "\"control_switch_stack\":{\"valid\":%s,\"total_bytes\":%lu,\"minimum_free_bytes\":%lu,\"peak_used_bytes\":%lu},"
+        "\"control_buzzer_stack\":{\"valid\":%s,\"total_bytes\":%lu,\"minimum_free_bytes\":%lu,\"peak_used_bytes\":%lu}}},"
         "\"storage\":{"
         "\"nvs\":{\"valid\":%s,\"partition_size_bytes\":%llu,\"used_entries\":%lu,\"free_entries\":%lu,\"available_entries\":%lu,\"total_entries\":%lu,\"namespace_count\":%lu},"
         "\"sd\":{\"enabled\":%s,\"mounted\":%s,\"valid\":%s,\"total_bytes\":%llu,\"free_bytes\":%llu},"
@@ -1039,6 +1048,11 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         (unsigned long long)snapshot.system.psram.free_bytes,
         (unsigned long long)snapshot.system.psram.minimum_free_bytes,
         (unsigned long long)snapshot.system.psram.largest_free_block_bytes,
+        snapshot.system.internal_dma.valid ? "true" : "false",
+        (unsigned long long)snapshot.system.internal_dma.total_bytes,
+        (unsigned long long)snapshot.system.internal_dma.free_bytes,
+        (unsigned long long)snapshot.system.internal_dma.minimum_free_bytes,
+        (unsigned long long)snapshot.system.internal_dma.largest_free_block_bytes,
         snapshot.system.task_stacks.core0_stack.valid ? "true" : "false",
         (unsigned long)snapshot.system.task_stacks.core0_stack.total_bytes,
         (unsigned long)snapshot.system.task_stacks.core0_stack.minimum_free_bytes,
@@ -1047,6 +1061,26 @@ static esp_err_t telemetry_get_handler(httpd_req_t *request)
         (unsigned long)snapshot.system.task_stacks.core1_stack.total_bytes,
         (unsigned long)snapshot.system.task_stacks.core1_stack.minimum_free_bytes,
         (unsigned long)snapshot.system.task_stacks.core1_stack.peak_used_bytes,
+        snapshot.system.task_stacks.httpd_stack.valid ? "true" : "false",
+        (unsigned long)snapshot.system.task_stacks.httpd_stack.total_bytes,
+        (unsigned long)snapshot.system.task_stacks.httpd_stack.minimum_free_bytes,
+        (unsigned long)snapshot.system.task_stacks.httpd_stack.peak_used_bytes,
+        snapshot.system.task_stacks.terminal_usb_stack.valid ? "true" : "false",
+        (unsigned long)snapshot.system.task_stacks.terminal_usb_stack.total_bytes,
+        (unsigned long)snapshot.system.task_stacks.terminal_usb_stack.minimum_free_bytes,
+        (unsigned long)snapshot.system.task_stacks.terminal_usb_stack.peak_used_bytes,
+        snapshot.system.task_stacks.terminal_web_stack.valid ? "true" : "false",
+        (unsigned long)snapshot.system.task_stacks.terminal_web_stack.total_bytes,
+        (unsigned long)snapshot.system.task_stacks.terminal_web_stack.minimum_free_bytes,
+        (unsigned long)snapshot.system.task_stacks.terminal_web_stack.peak_used_bytes,
+        snapshot.system.task_stacks.control_switch_stack.valid ? "true" : "false",
+        (unsigned long)snapshot.system.task_stacks.control_switch_stack.total_bytes,
+        (unsigned long)snapshot.system.task_stacks.control_switch_stack.minimum_free_bytes,
+        (unsigned long)snapshot.system.task_stacks.control_switch_stack.peak_used_bytes,
+        snapshot.system.task_stacks.control_buzzer_stack.valid ? "true" : "false",
+        (unsigned long)snapshot.system.task_stacks.control_buzzer_stack.total_bytes,
+        (unsigned long)snapshot.system.task_stacks.control_buzzer_stack.minimum_free_bytes,
+        (unsigned long)snapshot.system.task_stacks.control_buzzer_stack.peak_used_bytes,
         snapshot.system.nvs.valid ? "true" : "false",
         (unsigned long long)snapshot.system.nvs.partition_size_bytes,
         (unsigned long)snapshot.system.nvs.used_entries,

@@ -23,6 +23,13 @@ idf_component_register(
     REQUIRES LVGL_copy common
     PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb esp_driver_uart esp_driver_gpio LovyanGFX
 )
+# LVGL_copy also compiles for QEMU, so expose diagnostic gates regardless of backend.
+idf_component_get_property(lvgl_lib "LVGL_copy" COMPONENT_LIB)
+if(lvgl_lib)
+    target_include_directories(${lvgl_lib} PUBLIC "${CMAKE_CURRENT_LIST_DIR}/include")
+    target_include_directories(${lvgl_lib} PRIVATE
+        "${CMAKE_SOURCE_DIR}/components/common/include")
+endif()
 
 # During login profiling, wrap LVGL invalidation entry points so the display
 # profiler can retain the source object before LVGL emits a display-level area.

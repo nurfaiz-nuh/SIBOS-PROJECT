@@ -22,24 +22,27 @@ static char s_mount_point[32];
  * Keep one 64-byte-aligned heap allocation so ESP-IDF's SDMMC layer can query its
  * allocated size with heap_caps_get_allocated_size(). A static DMA_ATTR array
  * is not suitable for that v6.1 code path.
+ * On ESP32-S3, aligned PSRAM buffers are DMA-accessible, although IDF 6.1
+ * removes MALLOC_CAP_DMA from the heap request because no PSRAM region is
+ * registered with both MALLOC_CAP_SPIRAM and MALLOC_CAP_DMA.
  */
 static uint8_t *s_dma_buffer;
 
 static void sd_card_log_dma_heap(const char *stage)
 {
     const uint32_t internal_dma_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
-    const uint32_t spiram_dma_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA;
+    const uint32_t spiram_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     const uint32_t internal_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
 
     ESP_LOGI(TAG,
              "%s heap: internal-DMA free=%u largest=%u minimum=%u; "
-             "PSRAM-DMA free=%u largest=%u; internal free=%u largest=%u",
+             "PSRAM free=%u largest=%u; internal free=%u largest=%u",
              stage,
              (unsigned)heap_caps_get_free_size(internal_dma_caps),
              (unsigned)heap_caps_get_largest_free_block(internal_dma_caps),
              (unsigned)heap_caps_get_minimum_free_size(internal_dma_caps),
-             (unsigned)heap_caps_get_free_size(spiram_dma_caps),
-             (unsigned)heap_caps_get_largest_free_block(spiram_dma_caps),
+             (unsigned)heap_caps_get_free_size(spiram_caps),
+             (unsigned)heap_caps_get_largest_free_block(spiram_caps),
              (unsigned)heap_caps_get_free_size(internal_caps),
              (unsigned)heap_caps_get_largest_free_block(internal_caps));
 }
@@ -53,9 +56,11 @@ esp_err_t sd_card_prepare(void)
     sd_card_log_dma_heap("before SD buffer reservation");
 #if defined(SOC_PSRAM_DMA_CAPABLE) && SOC_PSRAM_DMA_CAPABLE
     /*
-     * ESP32-S3 supports DMA-capable PSRAM. Keep this application-owned sector
-     * bounce buffer out of the scarce internal DMA heap; the SDSPI host still
-     * uses its own internal DMA scratch buffer for SPI transactions.
+     * ESP32-S3 supports DMA access to suitably aligned PSRAM. IDF 6.1
+     * strips MALLOC_CAP_DMA when MALLOC_CAP_SPIRAM is also requested because
+     * its PSRAM heap region is not tagged with both capabilities. The aligned
+     * sector buffer therefore stays out of scarce internal DMA heap; SDSPI
+     * still uses its own internal DMA scratch buffer for SPI transactions.
      */
     s_dma_buffer = heap_caps_aligned_alloc(
         SD_CARD_DMA_BUFFER_ALIGNMENT, SD_CARD_DMA_BUFFER_SIZE,
@@ -63,10 +68,10 @@ esp_err_t sd_card_prepare(void)
     if (s_dma_buffer == NULL) {
         ESP_LOGE(TAG,
                  "Could not reserve %u-byte DMA-capable PSRAM buffer "
-                 "(PSRAM-DMA free=%u largest=%u)",
+                 "(PSRAM free=%u largest=%u)",
                  (unsigned)SD_CARD_DMA_BUFFER_SIZE,
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA),
-                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA));
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
         return ESP_ERR_NO_MEM;
     }
     ESP_LOGI(TAG,

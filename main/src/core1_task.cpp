@@ -125,7 +125,7 @@ void core1_task(void *arg)
     ESP_LOGI(TAG, "Graphics test launcher started");
 #else
     lvgl_master_create();
-    // lv_example_chart_1();
+    // lv_example_gif_src();
     // color_test_start(display);
     ESP_LOGI(TAG, "Application UI started");
 #endif
@@ -335,11 +335,12 @@ void core1_task(void *arg)
          * immediately before lv_timer_handler(), so this snapshot isolates
          * LCD flush and touch-read costs for the same iteration.
          */
+#if SIBOS_CFG_LVGL_DIAG_HANDLER
         if (handler_elapsed_us >= 20000U) {
 #if CONFIG_DISPLAY_PORT_BACKEND_LGFX
             lvgl_port_perf_stats_t callback_stats = {};
             lvgl_port_perf_get_stats(&callback_stats);
-            ESP_LOGW(TAG,
+            ESP_LOGI(TAG,
                      "Slow LVGL handler: handler=%llu us "
                      "flush_count=%lu pixels=%llu flush_total=%llu us "
                      "flush_max=%llu us max_area=%lux%lu "
@@ -359,10 +360,11 @@ void core1_task(void *arg)
                      (unsigned long long)callback_stats.touch_total_us,
                      (unsigned long long)callback_stats.touch_max_us);
 #else
-            ESP_LOGW(TAG, "Slow LVGL handler: handler=%llu us (callback breakdown unavailable for this display backend)",
+            ESP_LOGI(TAG, "Slow LVGL handler: handler=%llu us (callback breakdown unavailable for this display backend)",
                      (unsigned long long)handler_elapsed_us);
 #endif
         }
+#endif /* SIBOS_CFG_LVGL_DIAG_HANDLER */
 
         lvgl_diag_handler_count++;
         lvgl_diag_pre_handler_total_us += pre_handler_elapsed_us;

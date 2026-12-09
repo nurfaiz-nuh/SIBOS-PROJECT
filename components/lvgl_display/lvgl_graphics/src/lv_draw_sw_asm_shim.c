@@ -6,6 +6,7 @@
  */
 
 #include "lvgl.h" // Pull in public types (lv_color_t, lv_area_t, etc.)
+#include "project_config.h"
 #ifdef ESP_PLATFORM
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -93,14 +94,14 @@ lv_result_t_esp lv_color_blend_to_rgb565_shim(const void *dsc_void) {
   asm_dsc.mask_buf = dsc->mask_buf;
   asm_dsc.mask_stride = dsc->mask_stride;
 
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_DRAW
   const int64_t diag_start_us = esp_timer_get_time();
 #endif
   lv_result_t_esp result = lv_color_blend_to_rgb565_esp(&asm_dsc);
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_DRAW
   const int64_t diag_elapsed_us = esp_timer_get_time() - diag_start_us;
   if(dsc->dest_w >= 250 && diag_elapsed_us >= 100) {
-    ESP_LOGW("lv_asm_diag",
+    ESP_LOGI("lv_asm_diag",
              "RGB565 solid fill asm: result=%d size=%ldx%ld stride=%ld opa=%u masked=%d time=%lldus dst=%p",
              result, (long)dsc->dest_w, (long)dsc->dest_h, (long)dsc->dest_stride,
              (unsigned)dsc->opa, dsc->mask_buf != NULL,
@@ -132,14 +133,14 @@ lv_result_t_esp lv_color_blend_to_rgb888_shim(const void *dsc_void) {
   asm_dsc.mask_buf = dsc->mask_buf;
   asm_dsc.mask_stride = dsc->mask_stride;
 
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_DRAW
   const int64_t diag_start_us = esp_timer_get_time();
 #endif
   lv_result_t_esp result = lv_color_blend_to_rgb888_esp(&asm_dsc);
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_DRAW
   const int64_t diag_elapsed_us = esp_timer_get_time() - diag_start_us;
   if(dsc->dest_w >= 250 && diag_elapsed_us >= 100) {
-    ESP_LOGW("lv_asm_diag",
+    ESP_LOGI("lv_asm_diag",
              "RGB888 solid fill asm: result=%d size=%ldx%ld stride=%ld opa=%u masked=%d time=%lldus dst=%p",
              result, (long)dsc->dest_w, (long)dsc->dest_h, (long)dsc->dest_stride,
              (unsigned)dsc->opa, dsc->mask_buf != NULL,

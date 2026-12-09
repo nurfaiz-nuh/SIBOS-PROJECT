@@ -2,12 +2,14 @@
 
 #include <stdint.h>
 
+#include "esp_attr.h"
+
 #include "widgets/ui_components.h"
 
 #define PULL_TAB_WIDTH  72
 #define PULL_TAB_HEIGHT 25
 
-static uint8_t s_pull_tab_mask[LV_CANVAS_BUF_SIZE(PULL_TAB_WIDTH,
+static EXT_RAM_BSS_ATTR uint8_t s_pull_tab_mask[LV_CANVAS_BUF_SIZE(PULL_TAB_WIDTH,
                                                    PULL_TAB_HEIGHT, 8, 1)];
 
 static float pull_bezier_coordinate(float p0, float p1, float p2, float p3, float t)

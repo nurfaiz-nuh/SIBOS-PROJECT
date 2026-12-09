@@ -7,6 +7,9 @@
  *      INCLUDES
  *********************/
 #include "lv_draw_sw_private.h"
+#ifdef ESP_PLATFORM
+#include "project_config.h"
+#endif
 #include "../lv_draw_private.h"
 #if LV_USE_DRAW_SW
 
@@ -396,44 +399,68 @@ static int32_t dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
 static void render_thread_cb(void * ptr)
 {
     lv_draw_sw_thread_dsc_t * thread_dsc = ptr;
-#ifdef ESP_PLATFORM
-    ESP_LOGI(LV_SW_DIAG_TAG, "software renderer worker started: core=%d priority=%u",
-             (int)xPortGetCoreID(),
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_DRAW
+    ESP_LOGI(LV_SW_DIAG_TAG, "software renderer worker[%u] started: core=%d priority=%u",
+             (unsigned)thread_dsc->idx, (int)xPortGetCoreID(),
              (unsigned)uxTaskPriorityGet(NULL));
+    int64_t stats_window_start_us = esp_timer_get_time();
+    uint32_t stats_window_tasks = 0U;
+    uint32_t stats_core0_tasks = 0U;
+    uint32_t stats_core1_tasks = 0U;
+    uint64_t stats_queue_wait_total_us = 0U;
+    uint64_t stats_render_total_us = 0U;
+    uint64_t stats_queue_wait_max_us = 0U;
+    uint64_t stats_render_max_us = 0U;
 #endif
 
     while(1) {
         while(thread_dsc->task_act == NULL) {
-            if(thread_dsc->exit_status) {
-                break;
-            }
+            if(thread_dsc->exit_status) break;
             lv_thread_sync_wait(&thread_dsc->new_task_sync);
         }
-
         if(thread_dsc->exit_status) {
             LV_LOG_INFO("ready to exit software rendering thread");
             break;
         }
 
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_DRAW
         lv_draw_task_t * task = thread_dsc->task_act;
         const int64_t worker_start_us = esp_timer_get_time();
-        const uint64_t queue_wait_us = (uint64_t)(
-            worker_start_us - thread_dsc->task_queued_us);
+        const uint64_t queue_wait_us = (uint64_t)(worker_start_us - thread_dsc->task_queued_us);
         execute_drawing(task);
-        const uint64_t render_us = (uint64_t)(
-            esp_timer_get_time() - worker_start_us);
+        const uint64_t render_us = (uint64_t)(esp_timer_get_time() - worker_start_us);
+        const int worker_core = (int)xPortGetCoreID();
+        stats_window_tasks++;
+        if(worker_core == 0) stats_core0_tasks++;
+        else if(worker_core == 1) stats_core1_tasks++;
+        stats_queue_wait_total_us += queue_wait_us;
+        stats_render_total_us += render_us;
+        if(queue_wait_us > stats_queue_wait_max_us) stats_queue_wait_max_us = queue_wait_us;
+        if(render_us > stats_render_max_us) stats_render_max_us = render_us;
+        const int64_t stats_now_us = esp_timer_get_time();
+        if(stats_window_tasks >= 16U || stats_now_us - stats_window_start_us >= 1000000LL) {
+            ESP_LOGI(LV_SW_DIAG_TAG,
+                     "worker[%u] stats: tasks=%u core0=%u core1=%u queue_avg=%llu queue_max=%llu render_avg=%llu render_max=%llu us",
+                     (unsigned)thread_dsc->idx, (unsigned)stats_window_tasks,
+                     (unsigned)stats_core0_tasks, (unsigned)stats_core1_tasks,
+                     (unsigned long long)(stats_queue_wait_total_us / stats_window_tasks),
+                     (unsigned long long)stats_queue_wait_max_us,
+                     (unsigned long long)(stats_render_total_us / stats_window_tasks),
+                     (unsigned long long)stats_render_max_us);
+            stats_window_start_us = stats_now_us;
+            stats_window_tasks = stats_core0_tasks = stats_core1_tasks = 0U;
+            stats_queue_wait_total_us = stats_render_total_us = 0U;
+            stats_queue_wait_max_us = stats_render_max_us = 0U;
+        }
         const uint32_t task_width = (uint32_t)lv_area_get_width(&task->area);
         const uint32_t task_height = (uint32_t)lv_area_get_height(&task->area);
         const uint64_t task_pixels = (uint64_t)task_width * task_height;
         if(queue_wait_us >= 1500U || render_us >= 1500U) {
-            ESP_LOGW(LV_SW_DIAG_TAG,
-                     "worker task: core=%d priority=%u type=%d area=%ux%u pixels=%llu queue_wait=%llu us render=%llu us",
-                     (int)xPortGetCoreID(),
-                     (unsigned)uxTaskPriorityGet(NULL),
-                     (int)task->type,
-                     (unsigned)task_width,
-                     (unsigned)task_height,
+            ESP_LOGI(LV_SW_DIAG_TAG,
+                     "worker[%u] task: core=%d priority=%u type=%d area=%ux%u pixels=%llu queue_wait=%llu us render=%llu us",
+                     (unsigned)thread_dsc->idx, worker_core,
+                     (unsigned)uxTaskPriorityGet(NULL), (int)task->type,
+                     (unsigned)task_width, (unsigned)task_height,
                      (unsigned long long)task_pixels,
                      (unsigned long long)queue_wait_us,
                      (unsigned long long)render_us);
@@ -447,45 +474,41 @@ static void render_thread_cb(void * ptr)
 #endif
         thread_dsc->task_act->state = LV_DRAW_TASK_STATE_FINISHED;
         thread_dsc->task_act = NULL;
-
         lv_thread_sync_signal(&thread_dsc->task_done_sync);
-        /*The draw unit is free now. Request a new dispatching as it can get a new task*/
         lv_draw_dispatch_request();
     }
-
     LV_LOG_INFO("exit software rendering thread");
 }
 
 static int32_t wait_for_finish(lv_draw_unit_t * draw_unit)
 {
     lv_draw_sw_unit_t * draw_sw_unit = (lv_draw_sw_unit_t *) draw_unit;
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_DRAW
     const int64_t wait_start_us = esp_timer_get_time();
-    uint32_t wait_count = 0;
+    uint32_t wait_count = 0U;
 #endif
-
     for(uint32_t i = 0; i < LV_DRAW_SW_DRAW_UNIT_CNT; i++) {
         lv_draw_sw_thread_dsc_t * thread_dsc = &draw_sw_unit->thread_dscs[i];
         while(thread_dsc->task_act) {
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_DRAW
             wait_count++;
 #endif
             lv_thread_sync_wait(&thread_dsc->task_done_sync);
         }
     }
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_DRAW
     const uint64_t wait_us = (uint64_t)(esp_timer_get_time() - wait_start_us);
     if(wait_us >= 10000U) {
-        ESP_LOGW(LV_SW_DIAG_TAG,
+        ESP_LOGI(LV_SW_DIAG_TAG,
                  "LVGL waited for software renderer: wait=%llu us sync_waits=%lu core=%d",
-                 (unsigned long long)wait_us,
-                 (unsigned long)wait_count,
+                 (unsigned long long)wait_us, (unsigned long)wait_count,
                  (int)xPortGetCoreID());
     }
 #endif
     return 0;
 }
 #endif
+
 static void execute_drawing(lv_draw_task_t * t)
 {
     LV_PROFILER_DRAW_BEGIN;

@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "esp_attr.h"
+
 #define STATUS_BAR_HEIGHT       25
 #define STATUS_BAR_WIFI_AP_BLUE  0x60A5FA
 #define PULL_TAB_WIDTH          72
@@ -33,7 +35,7 @@ static bool s_temperature_override_valid;
 static float s_temperature_override_c;
 static bool s_temperature_display_valid;
 
-static uint8_t s_pull_tab_mask[LV_CANVAS_BUF_SIZE(PULL_TAB_WIDTH,
+static EXT_RAM_BSS_ATTR uint8_t s_pull_tab_mask[LV_CANVAS_BUF_SIZE(PULL_TAB_WIDTH,
                                                    PULL_TAB_HEIGHT, 8, 1)];
 
 static void status_bar_set_text_color_if_changed(lv_obj_t *label,

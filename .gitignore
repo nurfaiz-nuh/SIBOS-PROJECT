@@ -87,3 +87,5 @@ Desktop.ini
 .mcp.json
 dependencies.lock
 sdkconfig.defaults
+# Locally maintained vendor repositories (kept outside the application Git history).
+/components/LovyanGFX/

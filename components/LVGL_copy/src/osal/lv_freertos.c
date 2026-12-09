@@ -67,6 +67,10 @@ static void prvTestAndDecrement(lv_thread_sync_t * pxCond,
 
 #ifdef ESP_PLATFORM
     static portMUX_TYPE critSectionMux = portMUX_INITIALIZER_UNLOCKED;
+#if LV_DRAW_SW_DRAW_UNIT_CNT > 1 && defined(CONFIG_FREERTOS_NUMBER_OF_CORES) && CONFIG_FREERTOS_NUMBER_OF_CORES > 1
+    /* Pair multi-unit LVGL software rendering with one worker per CPU core. */
+    static BaseType_t s_next_swdraw_core = 0;
+#endif
 #endif
 
 /**********************
@@ -107,6 +111,16 @@ lv_result_t lv_thread_init(lv_thread_t * pxThread,  const char * const name,
 
     BaseType_t xTaskCreateStatus = pdFAIL;
 
+#ifdef ESP_PLATFORM
+    BaseType_t swdraw_core_id = tskNO_AFFINITY;
+#if LV_DRAW_SW_DRAW_UNIT_CNT > 1 && defined(CONFIG_FREERTOS_NUMBER_OF_CORES) && CONFIG_FREERTOS_NUMBER_OF_CORES > 1
+    if(name != NULL && strcmp(name, "swdraw") == 0) {
+        swdraw_core_id = s_next_swdraw_core;
+        s_next_swdraw_core = (s_next_swdraw_core + 1) % CONFIG_FREERTOS_NUMBER_OF_CORES;
+    }
+#endif
+#endif
+
 #if defined(ESP_PLATFORM) && defined(CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM) && CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM && (configSUPPORT_STATIC_ALLOCATION == 1)
     /*
      * Keep the large LVGL software-renderer stack in PSRAM. ESP-IDF keeps
@@ -115,14 +129,27 @@ lv_result_t lv_thread_init(lv_thread_t * pxThread,  const char * const name,
      * the normal internal-stack behavior.
      */
     if(name != NULL && strcmp(name, "swdraw") == 0) {
-        xTaskCreateStatus = xTaskCreateWithCaps(
-                                prvRunThread,
-                                name,
-                                stack_depth,
-                                (void *)pxThread,
-                                tskIDLE_PRIORITY + xSchedPriority,
-                                &pxThread->xTaskHandle,
-                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if(swdraw_core_id != tskNO_AFFINITY) {
+            xTaskCreateStatus = xTaskCreatePinnedToCoreWithCaps(
+                                    prvRunThread,
+                                    name,
+                                    stack_depth,
+                                    (void *)pxThread,
+                                    tskIDLE_PRIORITY + xSchedPriority,
+                                    &pxThread->xTaskHandle,
+                                    swdraw_core_id,
+                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        }
+        else {
+            xTaskCreateStatus = xTaskCreateWithCaps(
+                                    prvRunThread,
+                                    name,
+                                    stack_depth,
+                                    (void *)pxThread,
+                                    tskIDLE_PRIORITY + xSchedPriority,
+                                    &pxThread->xTaskHandle,
+                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        }
         if(xTaskCreateStatus == pdPASS) {
             pxThread->uses_external_stack = true;
         }
@@ -133,13 +160,29 @@ lv_result_t lv_thread_init(lv_thread_t * pxThread,  const char * const name,
      * as a fallback if the PSRAM-backed worker cannot be created. */
     if(xTaskCreateStatus != pdPASS) {
         pxThread->xTaskHandle = NULL;
-        xTaskCreateStatus = xTaskCreate(
-                                prvRunThread,
-                                name,
-                                stack_depth,
-                                (void *)pxThread,
-                                tskIDLE_PRIORITY + xSchedPriority,
-                                &pxThread->xTaskHandle);
+#ifdef ESP_PLATFORM
+        if(name != NULL && strcmp(name, "swdraw") == 0 &&
+           swdraw_core_id != tskNO_AFFINITY) {
+            xTaskCreateStatus = xTaskCreatePinnedToCore(
+                                    prvRunThread,
+                                    name,
+                                    stack_depth,
+                                    (void *)pxThread,
+                                    tskIDLE_PRIORITY + xSchedPriority,
+                                    &pxThread->xTaskHandle,
+                                    swdraw_core_id);
+        }
+        else
+#endif
+        {
+            xTaskCreateStatus = xTaskCreate(
+                                    prvRunThread,
+                                    name,
+                                    stack_depth,
+                                    (void *)pxThread,
+                                    tskIDLE_PRIORITY + xSchedPriority,
+                                    &pxThread->xTaskHandle);
+        }
     }
 
     if(xTaskCreateStatus != pdPASS) {

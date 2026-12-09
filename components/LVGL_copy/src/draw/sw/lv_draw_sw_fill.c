@@ -10,6 +10,9 @@
 #include "lv_draw_sw_mask_private.h"
 #include "../lv_draw_private.h"
 #include "lv_draw_sw.h"
+#ifdef ESP_PLATFORM
+#include "project_config.h"
+#endif
 #if LV_USE_DRAW_SW
 
 #include "blend/lv_draw_sw_blend_private.h"
@@ -63,9 +66,9 @@ void lv_draw_sw_fill(lv_draw_task_t * t, lv_draw_fill_dsc_t * dsc, const lv_area
     if(dsc->radius == 0 && (grad_dir == LV_GRAD_DIR_NONE)) {
         blend_dsc.blend_area = &bg_coords;
         blend_dsc.opa = dsc->opa;
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_DRAW
         if(lv_area_get_width(&bg_coords) >= 250 && lv_area_get_height(&bg_coords) >= 200) {
-            ESP_LOGW("lv_fill_diag",
+            ESP_LOGI("lv_fill_diag",
                      "large plain fill: area=%ldx%ld clip=%ldx%ld radius=%ld opa=%u grad=%d layer_cf=%d stride=%lu dst=%p",
                      (long)lv_area_get_width(&bg_coords), (long)lv_area_get_height(&bg_coords),
                      (long)lv_area_get_width(&clipped_coords), (long)lv_area_get_height(&clipped_coords),

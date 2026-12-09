@@ -48,4 +48,5 @@ idf_component_register(
         esp_timer
         mbedtls
         nvs_flash
+        sys_mon
 )

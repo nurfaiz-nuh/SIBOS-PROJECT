@@ -50,6 +50,11 @@ static void collect_task_stacks(sys_mon_task_stack_snapshot_t *out)
     portENTER_CRITICAL(&s_task_stack_mux);
     out->core0_stack = s_task_stack_stats[SYS_MON_TASK_CORE0];
     out->core1_stack = s_task_stack_stats[SYS_MON_TASK_CORE1];
+    out->httpd_stack = s_task_stack_stats[SYS_MON_TASK_HTTPD];
+    out->terminal_usb_stack = s_task_stack_stats[SYS_MON_TASK_TERMINAL_USB];
+    out->terminal_web_stack = s_task_stack_stats[SYS_MON_TASK_TERMINAL_WEB];
+    out->control_switch_stack = s_task_stack_stats[SYS_MON_TASK_CONTROL_SWITCH];
+    out->control_buzzer_stack = s_task_stack_stats[SYS_MON_TASK_CONTROL_BUZZER];
     portEXIT_CRITICAL(&s_task_stack_mux);
 }
 
@@ -154,6 +159,7 @@ esp_err_t sys_mon_collect(sys_mon_snapshot_t *out, bool sd_enabled,
 
     collect_heap(&out->internal_sram, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     collect_heap(&out->psram, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    collect_heap(&out->internal_dma, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
     collect_nvs(&out->nvs);
     collect_sd(&out->sd, sd_enabled, sd_mounted, sd_mount_point);
     collect_littlefs(&out->littlefs);

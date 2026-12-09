@@ -8,7 +8,7 @@
   <title>Solar Energy Monitor · SIBOS</title>
   <link rel="icon" type="image/png" href="/favicon.png?v=20261203-brand2">
   <link rel="stylesheet" href="/css/style.css?v=20261207-ui3">
-  <script src="/js/app.js?v=20261207-ui3" defer></script>
+  <script src="/js/app.js?v=20261210-telemetry2" defer></script>
 </head>
 <body>
   <section class="auth-gate" id="auth-gate" aria-labelledby="auth-title">
@@ -23,7 +23,7 @@
       <form id="auth-form" method="post" action="/api/auth/login" autocomplete="on">
         <label for="auth-username">Username</label>
         <input id="auth-username" name="username" type="text" minlength="3" maxlength="32"
-          pattern="[A-Za-z0-9_.-]+" autocomplete="username" required>
+          pattern="[A-Za-z0-9_.\-]+" autocomplete="username" required>
         <label for="auth-password">Password</label>
         <input id="auth-password" name="password" type="password" minlength="12" maxlength="128"
           autocomplete="current-password" required>
@@ -146,8 +146,8 @@
               <article class="metric-card"><span class="metric-label">SD CARD STORAGE</span><strong id="system-sd-state">Waiting</strong><span class="metric-foot" id="system-sd-capacity">Capacity unavailable until mounted</span></article>
               <article class="metric-card"><span class="metric-label">LITTLEFS STORAGE</span><strong id="system-littlefs-state">Reserved</strong><span class="metric-foot" id="system-littlefs-capacity">Partition capacity unavailable</span></article>
               <article class="metric-card"><span class="metric-label">SYSTEM UPTIME</span><strong><span data-telemetry-value="system.uptime_seconds" data-telemetry-format="uptime">--</span></strong><span class="metric-foot">Since last reset</span></article>
-              <article class="metric-card"><span class="metric-label">CORE 0 TASK STACK · MIN FREE</span><strong><span data-telemetry-value="system.task_stacks.core0_stack.minimum_free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Peak used <b data-telemetry-value="system.task_stacks.core0_stack.peak_used_bytes" data-telemetry-format="bytes">--</b> / <span data-telemetry-value="system.task_stacks.core0_stack.total_bytes" data-telemetry-format="bytes">--</span> allocated</span></article>
-              <article class="metric-card"><span class="metric-label">CORE 1 TASK STACK · MIN FREE</span><strong><span data-telemetry-value="system.task_stacks.core1_stack.minimum_free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Peak used <b data-telemetry-value="system.task_stacks.core1_stack.peak_used_bytes" data-telemetry-format="bytes">--</b> / <span data-telemetry-value="system.task_stacks.core1_stack.total_bytes" data-telemetry-format="bytes">--</span> allocated</span></article>
+              <article class="metric-card"><span class="metric-label">CORE 0 TASK STACK · MIN FREE</span><strong><span data-telemetry-value="system.memory.task_stacks.core0_stack.minimum_free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Peak used <b data-telemetry-value="system.memory.task_stacks.core0_stack.peak_used_bytes" data-telemetry-format="bytes">--</b> / <span data-telemetry-value="system.memory.task_stacks.core0_stack.total_bytes" data-telemetry-format="bytes">--</span> allocated</span></article>
+              <article class="metric-card"><span class="metric-label">CORE 1 TASK STACK · MIN FREE</span><strong><span data-telemetry-value="system.memory.task_stacks.core1_stack.minimum_free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Peak used <b data-telemetry-value="system.memory.task_stacks.core1_stack.peak_used_bytes" data-telemetry-format="bytes">--</b> / <span data-telemetry-value="system.memory.task_stacks.core1_stack.total_bytes" data-telemetry-format="bytes">--</span> allocated</span></article>
             </div>
             <p class="metric-foot">Stack values show each pinned application task’s historical minimum free space and peak usage; they do not include every task running on that CPU. Memory values describe allocatable heaps, not total physical memory. NVS usage is tracked in entries; reserved partition size is shown separately.</p>
           </section>
@@ -248,7 +248,7 @@
             <div class="panel-heading"><div><span class="eyebrow">ACCOUNT MANAGEMENT</span><h3>Registered accounts</h3><p>New accounts start as Members. The Owner can assign Co-owner; Co-owners can manage Member/Admin roles.</p></div><span class="muted-label" id="users-account-count">1 ACCOUNT</span></div>
             <form class="account-create-form" id="user-create-form">
               <div class="account-create-fields">
-                <label>USERNAME<input id="new-user-username" name="username" type="text" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]+" autocomplete="off" required></label>
+                <label>USERNAME<input id="new-user-username" name="username" type="text" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\-]+" autocomplete="off" required></label>
                 <label>PASSWORD<input id="new-user-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
                 <label>CONFIRM PASSWORD<input id="new-user-confirm" name="confirm" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label>
               </div>
@@ -262,7 +262,7 @@
                 <small>Leave both password fields blank to keep the current password.</small>
               </div>
               <div class="account-create-fields admin-credential-fields">
-                <label>OWNER USERNAME<input id="admin-new-username" name="username" type="text" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.-]+" autocomplete="username" required></label>
+                <label>OWNER USERNAME<input id="admin-new-username" name="username" type="text" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\-]+" autocomplete="username" required></label>
                 <label>NEW PASSWORD (OPTIONAL)<input id="admin-new-password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>
                 <label>CONFIRM NEW PASSWORD<input id="admin-new-confirm" name="confirm" type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>
               </div>
@@ -360,7 +360,7 @@
                 <div class="remembered-panel-actions"><span class="muted-label" id="remembered-session-count">0 SESSIONS</span><button class="text-button" id="remembered-session-refresh" type="button">Refresh</button></div>
               </div>
               <div class="remembered-session-list" id="remembered-session-list"><div class="client-empty">Loading remembered sessions…</div></div>
-              <div class="remembered-panel-footer"><p>Browser and operating-system labels come from the browser's User-Agent string; IP addresses identify the observed network endpoint. They are not guaranteed physical-device identities. Older saved logins may show metadata as unavailable.</p><button class="action-button action-danger" id="remembered-revoke-all" type="button" disabled>REVOKE ALL REMEMBERED LOGINS</button></div>
+              <div class="remembered-panel-footer"><p>Browser and operating-system labels come from the browser's User-Agent string; IP addresses identify the observed network endpoint. They are not guaranteed physical-device identities. Older saved logins may show metadata as unavailable.</p><button class="action-button action-off" id="remembered-revoke-all" type="button" disabled>REVOKE ALL REMEMBERED LOGINS</button></div>
             </div>
           </section>
           <div class="info-note"><span class="note-icon">i</span><span>Client records identify an IP address and browser family, not a guaranteed physical device. Multiple devices behind the same router may share one IP address. Authenticated entries display their account name and role.</span></div>

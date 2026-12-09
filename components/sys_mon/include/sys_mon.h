@@ -48,10 +48,18 @@ typedef struct {
 /* Keep these values aligned with the task-creation arguments in main.cpp/core0_task.c. */
 #define SYS_MON_CORE0_TASK_STACK_SIZE_BYTES 8192U
 #define SYS_MON_CORE1_TASK_STACK_SIZE_BYTES 16384U
+#define SYS_MON_TERMINAL_TASK_STACK_SIZE_BYTES 4096U
+#define SYS_MON_CONTROL_SWITCH_STACK_SIZE_BYTES 3072U
+#define SYS_MON_CONTROL_BUZZER_STACK_SIZE_BYTES 2048U
 
 typedef enum {
     SYS_MON_TASK_CORE0 = 0,
     SYS_MON_TASK_CORE1,
+    SYS_MON_TASK_HTTPD,
+    SYS_MON_TASK_TERMINAL_USB,
+    SYS_MON_TASK_TERMINAL_WEB,
+    SYS_MON_TASK_CONTROL_SWITCH,
+    SYS_MON_TASK_CONTROL_BUZZER,
     SYS_MON_TASK_COUNT
 } sys_mon_task_id_t;
 
@@ -65,6 +73,11 @@ typedef struct {
 typedef struct {
     sys_mon_task_stack_stats_t core0_stack;
     sys_mon_task_stack_stats_t core1_stack;
+    sys_mon_task_stack_stats_t httpd_stack;
+    sys_mon_task_stack_stats_t terminal_usb_stack;
+    sys_mon_task_stack_stats_t terminal_web_stack;
+    sys_mon_task_stack_stats_t control_switch_stack;
+    sys_mon_task_stack_stats_t control_buzzer_stack;
 } sys_mon_task_stack_snapshot_t;
 
 /**
@@ -80,6 +93,7 @@ typedef struct {
     uint32_t uptime_seconds;
     sys_mon_heap_stats_t internal_sram;
     sys_mon_heap_stats_t psram;
+    sys_mon_heap_stats_t internal_dma;
     sys_mon_nvs_stats_t nvs;
     sys_mon_sd_stats_t sd;
     sys_mon_littlefs_stats_t littlefs;

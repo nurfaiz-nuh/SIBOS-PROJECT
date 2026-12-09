@@ -1,3 +1,41 @@
+menu "LVGL performance diagnostics"
+
+    config LVGL_DIAG_DRAW
+        bool "Enable software draw / SIMD diagnostics"
+        default n
+        help
+            Informational logs for large fills, assembly paths, renderer worker
+            statistics, slow draw tasks, and renderer waits.
+
+    config LVGL_DIAG_REFRESH
+        bool "Enable LVGL refresh / flush diagnostics"
+        default n
+        help
+            Informational logs for long LVGL refresh and draw-buffer flush intervals.
+
+    config LVGL_DIAG_DISPLAY_IO
+        bool "Enable display flush / touch latency diagnostics"
+        default n
+        help
+            Informational logs for unusually slow LCD flushes and XPT2046 touch reads.
+            Hardware errors remain logged regardless of this option.
+
+    config LVGL_DIAG_TIMER
+        bool "Enable LVGL timer-handler diagnostics"
+        default n
+        help
+            Measure and report long lv_timer_handler() calls and their callback
+            costs. Disabled builds omit the diagnostic timing instrumentation.
+
+    config LVGL_DIAG_HANDLER
+        bool "Enable Core-1 slow LVGL handler diagnostics"
+        default n
+        help
+            Report slow LVGL service-loop iterations with display flush and touch
+            callback statistics. These reports are informational, not faults.
+
+endmenu
+
 menu "Display port"
 
     choice DISPLAY_PORT_BACKEND

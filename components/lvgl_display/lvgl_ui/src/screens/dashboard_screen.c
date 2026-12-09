@@ -409,7 +409,7 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
     } else {
         format_bytes_compact(snapshot->system.littlefs.partition_size_bytes,
                              total_text, sizeof(total_text));
-        (void)snprintf(value, sizeof(value), "Not mounted · %s reserved",
+        (void)snprintf(value, sizeof(value), "Not mounted - %s reserved",
                        total_text);
     }
     label_set_if_changed(s_system_labels[5], value);
