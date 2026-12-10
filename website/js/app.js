@@ -722,7 +722,7 @@
     const element = $("#weather-state");
     if (!element) return;
     element.replaceChildren(document.createElement("i"), document.createTextNode(message));
-    element.classList.remove("online", "error", "status-na");
+    element.classList.remove("online", "error", "restored", "status-na");
     element.classList.add(tone || "status-na");
   }
 
@@ -830,12 +830,16 @@
       const time = document.createElement("strong");
       time.className = "weather-hour-time";
       time.textContent = weatherHourLabel(timestamp, localClock.date, locale);
-      const icon = document.createElement("span");
+      const localTag = document.createElement("span");
+      localTag.className = "weather-hour-local";
+      localTag.textContent = "LOCAL";
+      top.append(time, localTag);
+
+      const icon = document.createElement("div");
       icon.className = "weather-hour-icon";
       icon.setAttribute("role", "img");
       icon.setAttribute("aria-label", condition.label);
       icon.textContent = condition.symbol;
-      top.append(time, icon);
 
       const label = document.createElement("div");
       label.className = "weather-hour-condition";
@@ -843,32 +847,32 @@
 
       const chance = document.createElement("div");
       chance.className = "weather-hour-chance";
-      const chanceLabel = document.createElement("span");
-      chanceLabel.textContent = "RAIN CHANCE";
       const chanceValue = document.createElement("strong");
+      const chancePercent = Math.max(0, Math.min(100, Number(probability) || 0));
+      chanceValue.style.color = `color-mix(in srgb, var(--accent) ${chancePercent}%, #fff)`;
       chanceValue.textContent = weatherNumber(probability, 0) + "%";
-      chance.append(chanceLabel, chanceValue);
+      const chanceLabel = document.createElement("span");
+      chanceLabel.textContent = "rain chance";
+      chance.append(chanceValue, chanceLabel);
 
-      const amount = document.createElement("div");
-      amount.className = "weather-hour-amount";
-      amount.innerHTML = "";
-      const addMetric = (name, value) => {
-        const metric = document.createElement("span");
-        const key = document.createElement("small");
-        const reading = document.createElement("strong");
-        key.textContent = name;
-        reading.textContent = weatherNumber(value, 1) + " mm";
-        metric.append(key, reading);
-        amount.append(metric);
-      };
-      addMetric("PRECIP.", precipitation);
-      addMetric("RAIN", rain);
-      addMetric("SHOWERS", showers);
+      const chanceLine = document.createElement("div");
+      chanceLine.className = "weather-hour-rain-line";
+      const chanceFill = document.createElement("i");
+      chanceFill.style.width = Math.max(0, Math.min(100, Number(probability) || 0)) + "%";
+      chanceLine.append(chanceFill);
+
+      const rainRow = document.createElement("div");
+      rainRow.className = "weather-hour-rain-amount";
+      const rainLabel = document.createElement("span");
+      rainLabel.textContent = "Rain";
+      const rainValue = document.createElement("strong");
+      rainValue.textContent = weatherNumber(rain, 1) + " mm";
+      rainRow.append(rainLabel, rainValue);
 
       const details = document.createElement("div");
       details.className = "weather-hour-details";
-      details.textContent = "☁ " + weatherNumber(cloud, 0) + "%  ·  💧 " + weatherNumber(humidity, 0) + "%";
-      card.append(top, label, chance, amount, details);
+      details.innerHTML = "<span>☁ " + weatherNumber(cloud, 0) + "%</span><span>💧 " + weatherNumber(humidity, 0) + "% RH</span>";
+      card.append(top, icon, label, chance, chanceLine, rainRow, details);
       body.append(card);
     });
     count.textContent = translateValue(indexes.length + " HOURS");
@@ -984,9 +988,17 @@
     renderWeatherSolarChart(hourly, daily.time[todayIndex]);
     $("#weather-count").textContent = count + " DAYS";
     $("#weather-updated").textContent = data.updated_ago_s === null
-      ? "UPDATED" : "UPDATED " + Math.max(0, Math.floor(Number(data.updated_ago_s) / 60)) + " MIN AGO";
-    weatherSetStatus(data.status === "stale" ? "ONLINE · STALE DATA" : "FORECAST AVAILABLE",
-                     data.status === "stale" ? "error" : "online");
+      ? (data.cache_restored ? "RESTORED FROM SD CARD" : "UPDATED")
+      : "UPDATED " + Math.max(0, Math.floor(Number(data.updated_ago_s) / 60)) + " MIN AGO";
+    if (data.status === "stale" && data.cache_restored) {
+      weatherSetStatus("STALE · SD CACHE", "restored");
+    } else if (data.status === "stale") {
+      weatherSetStatus("STALE FORECAST", "error");
+    } else if (data.cache_restored) {
+      weatherSetStatus("RESTORED · SD CACHE", "restored");
+    } else {
+      weatherSetStatus("FORECAST AVAILABLE", "online");
+    }
 
     const list = $("#weather-daily-list");
     list.replaceChildren();
@@ -1003,47 +1015,40 @@
       const row = document.createElement("article");
       row.className = "weather-day " + type;
       const day = document.createElement("div");
-      day.className = "weather-day-date";
+      day.className = "weather-day-top";
       const dateLabel = document.createElement("strong");
       const parsedDate = new Date(date + "T12:00:00Z");
       dateLabel.textContent = Number.isNaN(parsedDate.getTime()) ? date :
         new Intl.DateTimeFormat(locale, {timeZone:"UTC", weekday:"short", month:"short", day:"numeric"}).format(parsedDate);
       const category = document.createElement("small");
-      category.textContent = type === "history" ? "ARCHIVED FORECAST" :
-        type === "today" ? "TODAY" : "FORECAST";
+      category.className = "weather-day-type";
+      category.textContent = type === "history" ? "PREVIOUS" : type === "today" ? "TODAY" : "FORECAST";
       day.append(dateLabel, category);
-
-      const condition = document.createElement("div");
-      condition.className = "weather-day-condition";
-      const conditionName = document.createElement("strong");
-      conditionName.textContent = weatherCondition(daily.weather_code?.[index]);
-      const codeText = document.createElement("small");
-      codeText.textContent = "WMO " + (daily.weather_code?.[index] ?? "--");
-      condition.append(conditionName, codeText);
 
       const dayGti = weatherDailySolarExposure(hourly, date);
       const dayGrossEnergy = dailyGrossEnergies[index];
       const energyRatio = dayGrossEnergy === null || maxGrossEnergy <= 0
         ? null : Math.max(0, Math.min(1, dayGrossEnergy / maxGrossEnergy));
+      if (energyRatio !== null) row.style.setProperty("--energy-hue", String(8 + energyRatio * 112));
+      const energyStage = document.createElement("div");
+      energyStage.className = "weather-day-bar-stage";
       const energyBar = document.createElement("div");
       energyBar.className = "weather-day-energy" + (energyRatio === null ? " no-data" : "");
       energyBar.setAttribute("role", "img");
       energyBar.setAttribute("aria-label", "Estimated gross energy: " +
         (dayGrossEnergy === null ? "unavailable" : weatherNumber(dayGrossEnergy, 2) + " kWh"));
-      const energyTrack = document.createElement("div");
-      energyTrack.className = "weather-day-energy-track";
-      const energyFill = document.createElement("div");
-      energyFill.className = "weather-day-energy-fill";
       if (energyRatio !== null) {
-        energyFill.style.setProperty("--energy-ratio", energyRatio.toFixed(4));
-        energyFill.style.setProperty("--energy-hue", String(8 + energyRatio * 112));
-        energyFill.style.setProperty("--energy-height", (8 + energyRatio * 60) + "px");
+        energyBar.style.setProperty("--energy-hue", String(8 + energyRatio * 112));
+        energyBar.style.setProperty("--energy-height", Math.round(47 + energyRatio * 72) + "px");
       }
+      const energyLabel = document.createElement("span");
+      energyLabel.className = "weather-day-energy-label";
+      energyLabel.textContent = "GROSS ENERGY";
       const energyValue = document.createElement("strong");
       energyValue.className = "weather-day-energy-value";
       energyValue.textContent = dayGrossEnergy === null ? "-- kWh" : weatherNumber(dayGrossEnergy, 2) + " kWh";
-      energyTrack.append(energyFill);
-      energyBar.append(energyValue, energyTrack);
+      energyBar.append(energyLabel, energyValue);
+      energyStage.append(energyBar);
 
       const values = document.createElement("div");
       values.className = "weather-day-values";
@@ -1068,7 +1073,8 @@
         item.append(itemLabel, itemValue);
         values.append(item);
       });
-      row.append(day, condition, energyBar, values);
+      values.classList.add("weather-day-metrics");
+      row.append(day, energyStage, values);
       list.append(row);
     });
   }

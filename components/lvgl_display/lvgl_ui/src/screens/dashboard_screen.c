@@ -335,7 +335,7 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
         char minimum_text[16];
         format_bytes_compact(snapshot->system.internal_dma.minimum_free_bytes,
                              minimum_text, sizeof(minimum_text));
-        (void)snprintf(value, sizeof(value), "%s free · min %s",
+        (void)snprintf(value, sizeof(value), "%s free | min %s",
                        free_text, minimum_text);
     } else {
         (void)snprintf(value, sizeof(value), "Unavailable");

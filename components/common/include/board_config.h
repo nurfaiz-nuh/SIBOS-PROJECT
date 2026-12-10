@@ -62,6 +62,8 @@
 #define BOARD_SPI3_MOSI  GPIO_NUM_21
 #define BOARD_SPI3_MISO  GPIO_NUM_14
 #define BOARD_SD_CARD_CS GPIO_NUM_48
+/* The onboard WS2812 RGB LED shares the SD-card CS pad. */
+#define BOARD_ONBOARD_RGB_LED_GPIO GPIO_NUM_48
 
 /* ==========================================================================
  * I2C - reserved

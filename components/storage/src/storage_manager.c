@@ -197,6 +197,13 @@ esp_err_t storage_manager_init(void)
                  "Existing SPIFFS data, if any, remains untouched.",
                  esp_err_to_name(flash_error));
     }
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    const esp_err_t rgb_led_error = sd_shared_rgb_led_start();
+    if (rgb_led_error != ESP_OK) {
+        ESP_LOGW(TAG, "Could not start shared SD-CS/RGB-LED task: %s",
+                 esp_err_to_name(rgb_led_error));
+    }
+#endif
     return ESP_OK;
 }
 
