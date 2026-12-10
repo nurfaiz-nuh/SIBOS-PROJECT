@@ -12,6 +12,7 @@ static lv_obj_t *s_username_label;
 static lv_obj_t *s_contactor_label;
 static lv_obj_t *s_battery_label;
 static lv_obj_t *s_active_sessions_label;
+static lv_obj_t *s_uptime_label;
 static lv_timer_t *s_overview_refresh_timer;
 static lv_obj_t *s_system_labels[9];
 static lv_obj_t *s_temperature_labels[3];
@@ -193,19 +194,26 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
     lv_obj_set_style_text_color(tagline, lv_color_hex(0xB6D2CC), LV_PART_MAIN);
     lv_obj_align(tagline, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 
+    lv_obj_t *energy_heading = lv_label_create(page);
+    lv_label_set_text(energy_heading, "ENERGY MONITORING");
+    lv_obj_set_style_text_font(energy_heading, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_color(energy_heading, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+
     lv_obj_t *cards = lv_obj_create(page);
-    lv_obj_set_size(cards, lv_pct(100), 64);
+    lv_obj_set_size(cards, lv_pct(100), 126);
     lv_obj_set_style_bg_opa(cards, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(cards, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(cards, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(cards, 6, LV_PART_MAIN);
     lv_obj_set_style_pad_column(cards, 6, LV_PART_MAIN);
-    lv_obj_set_flex_flow(cards, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_flow(cards, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(cards, LV_FLEX_ALIGN_SPACE_BETWEEN,
                           LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollable(cards, false);
 
     create_info_card(cards, "CONTACTOR PIN", "Unavailable", lv_pct(48), &s_contactor_label);
     create_info_card(cards, "MAIN BATTERY", "Waiting for data", lv_pct(48), &s_battery_label);
+    create_info_card(cards, "UPTIME", "Waiting", lv_pct(48), &s_uptime_label);
 
     lv_obj_t *state_card = lv_obj_create(page);
     lv_obj_set_size(state_card, lv_pct(100), 44);
@@ -247,21 +255,21 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
                           LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollable(monitor_cards, false);
 
-    create_info_card(monitor_cards, "INTERNAL SRAM", "Waiting",
+    create_info_card(monitor_cards, "INTERNAL DMA", "Waiting",
                      lv_pct(48), &s_system_labels[0]);
-    create_info_card(monitor_cards, "PSRAM", "Waiting",
+    create_info_card(monitor_cards, "INTERNAL SRAM", "Waiting",
                      lv_pct(48), &s_system_labels[1]);
-    /* Three independent value labels keep RTC, MCU and DSB aligned. */
-    create_temperature_card(monitor_cards);
+    create_info_card(monitor_cards, "EXTERNAL PSRAM", "Waiting",
+                     lv_pct(48), &s_system_labels[2]);
     create_info_card(monitor_cards, "NVS FLASH", "Waiting",
                      lv_pct(48), &s_system_labels[3]);
+    /* Three independent value labels keep RTC, MCU and DSB aligned. */
+    create_temperature_card(monitor_cards);
     create_info_card(monitor_cards, "SD CARD", "Waiting",
                      lv_pct(48), &s_system_labels[4]);
     /* MCU battery voltage remains available elsewhere; omit this home card. */
     create_info_card(monitor_cards, "LITTLEFS FLASH", "Waiting",
                      lv_pct(48), &s_system_labels[5]);
-    create_info_card(monitor_cards, "UPTIME", "Waiting",
-                     lv_pct(48), &s_system_labels[6]);
     create_info_card(monitor_cards, "CORE 0 TASK STACK", "Waiting",
                      lv_pct(48), &s_system_labels[7]);
     create_info_card(monitor_cards, "CORE 1 TASK STACK", "Waiting",
@@ -321,6 +329,19 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
     char free_text[16];
     char total_text[16];
 
+    if (snapshot->system.internal_dma.valid) {
+        format_bytes_compact(snapshot->system.internal_dma.free_bytes,
+                             free_text, sizeof(free_text));
+        char minimum_text[16];
+        format_bytes_compact(snapshot->system.internal_dma.minimum_free_bytes,
+                             minimum_text, sizeof(minimum_text));
+        (void)snprintf(value, sizeof(value), "%s free · min %s",
+                       free_text, minimum_text);
+    } else {
+        (void)snprintf(value, sizeof(value), "Unavailable");
+    }
+    label_set_if_changed(s_system_labels[0], value);
+
     if (snapshot->system.internal_sram.valid) {
         format_bytes_compact(snapshot->system.internal_sram.free_bytes,
                              free_text, sizeof(free_text));
@@ -331,7 +352,7 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
     } else {
         (void)snprintf(value, sizeof(value), "Unavailable");
     }
-    label_set_if_changed(s_system_labels[0], value);
+    label_set_if_changed(s_system_labels[1], value);
 
     if (snapshot->system.psram.valid) {
         format_bytes_compact(snapshot->system.psram.free_bytes,
@@ -343,7 +364,7 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
     } else {
         (void)snprintf(value, sizeof(value), "Unavailable");
     }
-    label_set_if_changed(s_system_labels[1], value);
+    label_set_if_changed(s_system_labels[2], value);
 
     if (s_temperature_labels[0] != NULL) {
         if (snapshot->rtc_temperature_valid) {
@@ -421,7 +442,7 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
     (void)snprintf(value, sizeof(value), "%lu d %02lu:%02lu",
                    (unsigned long)days, (unsigned long)hours,
                    (unsigned long)minutes);
-    label_set_if_changed(s_system_labels[6], value);
+    label_set_if_changed(s_uptime_label, value);
 
     const sys_mon_task_stack_stats_t *stack_stats[2] = {
         &snapshot->system.task_stacks.core0_stack,

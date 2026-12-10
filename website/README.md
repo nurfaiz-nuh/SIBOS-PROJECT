@@ -47,3 +47,9 @@ python3 -m http.server 8080 --directory website
 ```
 
 Open `http://localhost:8080`. The preview does not provide the firmware authentication service, device APIs, telemetry, storage listing or GPIO control.
+
+## Weather page and Open-Meteo API
+
+The Weather page is part of the embedded web assets. The ESP32-S3 fetches the Open-Meteo daily series over verified HTTPS and serves its RAM cache to authenticated browsers through same-origin APIs. The browser stores the selected latitude, longitude and IANA time zone locally and configures the board after sign-in. The page displays the seven prior archived forecast dates, today, and seven future forecast dates with temperature, precipitation, wind, sunrise and sunset data.
+
+Endpoints: `GET /api/weather`, `POST /api/weather/location?latitude=...&longitude=...&timezone=...`, and `POST /api/weather/refresh`. The last two require same-origin requests and an authenticated session. The board needs upstream internet access through Wi-Fi Station mode for forecast updates; clients connected to the board AP can still read the board's cached result. See [`docs/open_meteo_weather_telemetry.md`](../docs/open_meteo_weather_telemetry.md) for the API URL template and response schema.

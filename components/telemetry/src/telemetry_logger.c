@@ -23,7 +23,7 @@
 #define TELEMETRY_BUFFER_BYTES       2048U
 #define TELEMETRY_FLUSH_INTERVAL_MS  5000U
 #define TELEMETRY_FILE_FLUSH_GAP_MS  750U
-#define TELEMETRY_TASK_STACK_BYTES   8192U
+#define TELEMETRY_TASK_STACK_BYTES   10240U
 #define TELEMETRY_STACK_REPORT_INTERVAL_US (60LL * 1000LL * 1000LL)
 #define TELEMETRY_INITIAL_MOUNT_DELAY_MS 20000U
 #define TELEMETRY_MOUNT_RETRY_POLL_MS    1000U
@@ -581,11 +581,12 @@ esp_err_t telemetry_logger_start(void)
         heap_caps_get_free_size(internal_caps);
     const size_t internal_largest_before =
         heap_caps_get_largest_free_block(internal_caps);
-    const size_t internal_safety_margin = 12U * 1024U;
+    const size_t internal_safety_margin = 48U * 1024U;
 
     /*
-     * For this test the writer stack is allocated in PSRAM, so the internal
-     * heap check only needs to reserve the CSV staging buffer and safety margin.
+     * Keep at least 48 KiB of internal headroom for Wi-Fi/TLS and DMA work.
+     * The writer stack, queue, batch snapshots, and CSV staging buffers can
+     * live in PSRAM without affecting SD-card correctness.
      */
     bool use_internal_csv_buffers =
         internal_free_before >= csv_buffer_bytes + internal_safety_margin &&

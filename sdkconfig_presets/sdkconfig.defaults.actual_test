@@ -71,3 +71,12 @@ CONFIG_LVGL_DIAG_REFRESH=n
 CONFIG_LVGL_DIAG_DISPLAY_IO=n
 CONFIG_LVGL_DIAG_TIMER=n
 CONFIG_LVGL_DIAG_HANDLER=n
+
+# Keep TLS buffers dynamic. Use ESP-IDF default allocation so buffers larger
+# than 16 KiB can use PSRAM while smaller cryptographic allocations stay internal.
+CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384
+
+# Route medium and large default allocations to PSRAM; keep small allocations internal.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096

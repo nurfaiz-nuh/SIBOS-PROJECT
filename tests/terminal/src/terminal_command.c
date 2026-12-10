@@ -8,6 +8,8 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <math.h>
+#include <stdlib.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,6 +22,13 @@
 #include "control_manager.h"
 #include "esp_log.h"
 #include "sys_mon.h"
+#include "wifi_manager.h"
+#if defined(CONFIG_OPEN_METEO_WEATHER_ENABLE) && CONFIG_OPEN_METEO_WEATHER_ENABLE
+#include "telemetry_weather.h"
+#endif
+#include "lwip/inet.h"
+#include "lwip/netdb.h"
+#include "lwip/sockets.h"
 #include "esp_attr.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -42,9 +51,9 @@
 #define TERMINAL_CORE1_QUEUE_DEPTH       2
 #define TERMINAL_CORE1_RESPONSE_TIMEOUT  pdMS_TO_TICKS(3000)
 #define TERMINAL_COMMAND_POLL_MS         10
-#define TERMINAL_WEB_COMMAND_TASK_STACK  4096U
+#define TERMINAL_WEB_COMMAND_TASK_STACK  6144U
 #define TERMINAL_WEB_COMMAND_QUEUE_DEPTH 1U
-#define TERMINAL_USB_COMMAND_TASK_STACK  4096U
+#define TERMINAL_USB_COMMAND_TASK_STACK  6144U
 
 typedef enum {
     COMMAND_DEVICE_INA226 = 0,
@@ -156,6 +165,17 @@ static void print_help(void)
     console_printf("\nDevice commands (USB Serial/JTAG):\n");
     console_printf("  buzzer test               Trigger one diagnostic buzzer pulse\n");
     console_printf("  mem                       Read-only heap, storage and task-stack snapshot\n");
+    console_printf("  wifi status               STA/AP state and assigned IP\n");
+    console_printf("  net socket                Allocate and close one TCP socket\n");
+    console_printf("  net resolve HOST          Resolve a hostname and list addresses\n");
+    console_printf("  net diag HOST             Wi-Fi, DNS and socket diagnostic\n");
+#if defined(CONFIG_OPEN_METEO_WEATHER_ENABLE) && CONFIG_OPEN_METEO_WEATHER_ENABLE
+    console_printf("  weather status            Weather worker and last-request state\n");
+    console_printf("  weather apply LAT LON TZ  Apply location and queue forecast\n");
+    console_printf("  weather refresh           Queue forecast refresh\n");
+    console_printf("  weather wait SECONDS      Wait up to 30 seconds for a fetch\n");
+    console_printf("  weather diag              Weather, Wi-Fi, Open-Meteo DNS/socket probes and memory snapshot\n");
+#endif
     console_printf("  ina check                 INA226 connectivity/status\n");
     console_printf("  rtc check                 DS3231 connectivity/status\n");
     console_printf("  dsb check                 DS18B20 1-Wire connectivity/status\n");
@@ -841,73 +861,237 @@ static void print_task_stack_stats(const char *name,
 
 static void execute_memory_diagnostic(void)
 {
-    sys_mon_snapshot_t snapshot = {0};
-#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
-    const bool sd_enabled = true;
-    const bool sd_mounted = sd_card_is_mounted();
-    const char *sd_mount_point = STORAGE_MANAGER_SD_MOUNT_POINT;
-#else
-    const bool sd_enabled = false;
-    const bool sd_mounted = false;
-    const char *sd_mount_point = NULL;
-#endif
-    const esp_err_t err = sys_mon_collect(&snapshot, sd_enabled,
-                                          sd_mounted, sd_mount_point);
+    /* Reuse the Core-0 monitor's latest resource snapshot. It refreshes once
+     * per polling cycle; avoid a second concurrent LittleFS statistics query. */
+    device_data_snapshot_t latest = {0};
+    const esp_err_t err = device_data_get_snapshot(&latest, pdMS_TO_TICKS(250));
+    const sys_mon_snapshot_t *snapshot = &latest.system;
     if (err != ESP_OK) {
         console_printf("System resource snapshot failed: %s\n", esp_err_to_name(err));
         return;
     }
 
     console_printf("\nSystem resources (read-only), uptime %lu s\n",
-                   (unsigned long)snapshot.uptime_seconds);
-    print_heap_stats("Internal SRAM", &snapshot.internal_sram);
-    print_heap_stats("PSRAM", &snapshot.psram);
-    print_heap_stats("Internal DMA SRAM", &snapshot.internal_dma);
+                   (unsigned long)snapshot->uptime_seconds);
+    print_heap_stats("Internal SRAM", &snapshot->internal_sram);
+    print_heap_stats("PSRAM", &snapshot->psram);
+    print_heap_stats("Internal DMA SRAM", &snapshot->internal_dma);
 
     console_printf("\nPersistent storage\n");
-    if (snapshot.nvs.valid) {
+    if (snapshot->nvs.valid) {
         console_printf("  NVS entries: used=%lu free=%lu available=%lu total=%lu namespaces=%lu\n",
-                       (unsigned long)snapshot.nvs.used_entries,
-                       (unsigned long)snapshot.nvs.free_entries,
-                       (unsigned long)snapshot.nvs.available_entries,
-                       (unsigned long)snapshot.nvs.total_entries,
-                       (unsigned long)snapshot.nvs.namespace_count);
-        print_memory_size("NVS partition", snapshot.nvs.partition_size_bytes);
+                       (unsigned long)snapshot->nvs.used_entries,
+                       (unsigned long)snapshot->nvs.free_entries,
+                       (unsigned long)snapshot->nvs.available_entries,
+                       (unsigned long)snapshot->nvs.total_entries,
+                       (unsigned long)snapshot->nvs.namespace_count);
+        print_memory_size("NVS partition", snapshot->nvs.partition_size_bytes);
     } else {
         console_printf("  NVS statistics unavailable\n");
     }
-    if (!snapshot.sd.enabled) {
+    if (!snapshot->sd.enabled) {
         console_printf("  SD card: disabled in this build\n");
-    } else if (!snapshot.sd.mounted) {
+    } else if (!snapshot->sd.mounted) {
         console_printf("  SD card: enabled, not mounted\n");
-    } else if (!snapshot.sd.valid) {
+    } else if (!snapshot->sd.valid) {
         console_printf("  SD card: mounted; capacity cache unavailable\n");
     } else {
         console_printf("  SD card: mounted\n");
-        print_memory_size("SD total", snapshot.sd.total_bytes);
-        print_memory_size("SD free", snapshot.sd.free_bytes);
+        print_memory_size("SD total", snapshot->sd.total_bytes);
+        print_memory_size("SD free", snapshot->sd.free_bytes);
     }
-    if (!snapshot.littlefs.partition_present) {
+    if (!snapshot->littlefs.partition_present) {
         console_printf("  LittleFS: partition not present\n");
-    } else if (!snapshot.littlefs.mounted || !snapshot.littlefs.valid) {
+    } else if (!snapshot->littlefs.mounted || !snapshot->littlefs.valid) {
         console_printf("  LittleFS: partition present; stats unavailable/unmounted\n");
-        print_memory_size("LittleFS partition", snapshot.littlefs.partition_size_bytes);
+        print_memory_size("LittleFS partition", snapshot->littlefs.partition_size_bytes);
     } else {
         console_printf("  LittleFS: mounted\n");
-        print_memory_size("LittleFS total", snapshot.littlefs.total_bytes);
-        print_memory_size("LittleFS used", snapshot.littlefs.used_bytes);
-        print_memory_size("LittleFS free", snapshot.littlefs.free_bytes);
+        print_memory_size("LittleFS total", snapshot->littlefs.total_bytes);
+        print_memory_size("LittleFS used", snapshot->littlefs.used_bytes);
+        print_memory_size("LittleFS free", snapshot->littlefs.free_bytes);
     }
 
     console_printf("\nTask stack high-water marks (historical minimum free)\n");
-    print_task_stack_stats("Core 0", &snapshot.task_stacks.core0_stack);
-    print_task_stack_stats("Core 1", &snapshot.task_stacks.core1_stack);
-    print_task_stack_stats("HTTP server", &snapshot.task_stacks.httpd_stack);
-    print_task_stack_stats("Terminal USB", &snapshot.task_stacks.terminal_usb_stack);
-    print_task_stack_stats("Terminal web", &snapshot.task_stacks.terminal_web_stack);
-    print_task_stack_stats("Control switch", &snapshot.task_stacks.control_switch_stack);
-    print_task_stack_stats("Control buzzer", &snapshot.task_stacks.control_buzzer_stack);
+    print_task_stack_stats("Core 0", &snapshot->task_stacks.core0_stack);
+    print_task_stack_stats("Core 1", &snapshot->task_stacks.core1_stack);
+    print_task_stack_stats("HTTP server", &snapshot->task_stacks.httpd_stack);
+    print_task_stack_stats("Terminal USB", &snapshot->task_stacks.terminal_usb_stack);
+    print_task_stack_stats("Terminal web", &snapshot->task_stacks.terminal_web_stack);
+    print_task_stack_stats("Control switch", &snapshot->task_stacks.control_switch_stack);
+    print_task_stack_stats("Control buzzer", &snapshot->task_stacks.control_buzzer_stack);
     console_printf("\nValues are sampled watermarks; 'not sampled yet' means no sample is recorded.\n\n");
+}
+
+static void print_wifi_status(void)
+{
+    wifi_manager_status_t status = {0};
+    const esp_err_t error = wifi_manager_get_status(&status);
+    if (error != ESP_OK) {
+        console_printf("Wi-Fi status unavailable: %s\n", esp_err_to_name(error));
+        return;
+    }
+    static const char *const names[] = {
+        "DISABLED", "UNINITIALIZED", "DISCONNECTED", "CONNECTING",
+        "OBTAINING_IP", "CONNECTED", "FAILED"
+    };
+    const unsigned index = (unsigned)status.state;
+    console_printf("Wi-Fi STA: %s\n",
+        index < sizeof(names) / sizeof(names[0]) ? names[index] : "UNKNOWN");
+    console_printf("  SSID: %s | IP: %s | SoftAP: %s\n",
+        status.ssid[0] ? status.ssid : "(none)",
+        status.ip_address[0] ? status.ip_address : "(none)",
+        status.ap_active ? "ACTIVE" : "INACTIVE");
+    if (status.last_error != ESP_OK)
+        console_printf("  Last error: %s\n", esp_err_to_name(status.last_error));
+    if (status.disconnect_reason)
+        console_printf("  Disconnect reason: %u\n", (unsigned)status.disconnect_reason);
+}
+
+#if defined(CONFIG_OPEN_METEO_WEATHER_ENABLE) && CONFIG_OPEN_METEO_WEATHER_ENABLE
+static void print_weather_status(void)
+{
+    telemetry_weather_status_t s = {0};
+    const esp_err_t err = telemetry_weather_get_status(&s);
+    if (err != ESP_OK) {
+        console_printf("Weather status unavailable: %s\n", esp_err_to_name(err));
+        return;
+    }
+    const char *state = !s.started ? "NOT_STARTED" :
+        !s.configured ? "NOT_CONFIGURED" :
+        s.fetching ? "FETCHING" : s.refresh_queued ? "QUEUED" :
+        s.available ? (s.last_error[0] ? "STALE" : "READY") :
+        s.last_error[0] ? "ERROR" : "WAITING";
+    console_printf("Weather: %s | available=%s fetching=%s queued=%s\n",
+        state, s.available ? "yes" : "no", s.fetching ? "yes" : "no",
+        s.refresh_queued ? "yes" : "no");
+    if (s.configured)
+        console_printf("  Location: %.6f, %.6f (%s)\n",
+            s.latitude, s.longitude, s.timezone);
+    if (s.attempted)
+        console_printf("  Last attempt: %llu s ago\n",
+            (unsigned long long)s.last_attempt_age_seconds);
+    else
+        console_printf("  Last attempt: not recorded\n");
+    if (s.has_success)
+        console_printf("  Last success: %llu s ago\n",
+            (unsigned long long)s.last_success_age_seconds);
+    else
+        console_printf("  Last success: not recorded\n");
+    console_printf("  Last error: %s\n", s.last_error[0] ? s.last_error : "(none)");
+}
+
+static void execute_weather_apply(const char *lat_text, const char *lon_text,
+                                  const char *timezone)
+{
+    char *lat_end = NULL, *lon_end = NULL;
+    const double lat = strtod(lat_text, &lat_end);
+    const double lon = strtod(lon_text, &lon_end);
+    if (lat_end == lat_text || *lat_end || lon_end == lon_text || *lon_end ||
+        !isfinite(lat) || !isfinite(lon)) {
+        console_printf("Usage: weather apply LAT LON TIMEZONE\n");
+        return;
+    }
+    const esp_err_t err = telemetry_weather_set_location(lat, lon, timezone);
+    console_printf("weather apply: %s\n",
+        err == ESP_OK ? "location accepted; fetch queued" : esp_err_to_name(err));
+    print_weather_status();
+}
+
+static void execute_weather_wait(const char *seconds_text)
+{
+    char *end = NULL;
+    const unsigned long seconds = strtoul(seconds_text, &end, 10);
+    if (end == seconds_text || *end || seconds < 1UL || seconds > 30UL) {
+        console_printf("Usage: weather wait SECONDS (1..30)\n");
+        return;
+    }
+    const int64_t deadline = esp_timer_get_time() + (int64_t)seconds * 1000000LL;
+    telemetry_weather_status_t s = {0};
+    do {
+        if (telemetry_weather_get_status(&s) != ESP_OK) {
+            console_printf("Weather status unavailable.\n");
+            return;
+        }
+        if (!s.fetching && !s.refresh_queued) {
+            console_printf("Weather worker is idle.\n");
+            print_weather_status();
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(250));
+    } while (esp_timer_get_time() < deadline);
+    console_printf("Weather wait timed out after %lu s.\n", seconds);
+    print_weather_status();
+}
+
+static void execute_socket_probe(void);
+static void execute_dns_probe(const char *hostname);
+
+static void execute_weather_diag(void)
+{
+    console_printf("\n=== WEATHER DIAGNOSTIC ===\n");
+    print_wifi_status();
+    print_weather_status();
+    console_printf("\n=== OPEN-METEO DNS / SOCKET PROBES ===\n");
+    execute_dns_probe("api.open-meteo.com");
+    execute_socket_probe();
+    console_printf("\n=== MEMORY DIAGNOSTIC ===\n");
+    execute_memory_diagnostic();
+}
+#endif
+
+static void execute_socket_probe(void)
+{
+    errno = 0;
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    const int socket_errno = errno;
+    if (fd < 0) {
+        console_printf("TCP socket allocation FAILED: errno=%d (%s)\n",
+                       socket_errno, strerror(socket_errno));
+        return;
+    }
+    console_printf("TCP socket allocation OK: fd=%d\n", fd);
+    if (close(fd) != 0) {
+        const int close_errno = errno;
+        console_printf("Socket close FAILED: errno=%d (%s)\n",
+                       close_errno, strerror(close_errno));
+    } else {
+        console_printf("Socket closed successfully.\n");
+    }
+}
+
+static void execute_dns_probe(const char *hostname)
+{
+    struct addrinfo hints = {0};
+    struct addrinfo *results = NULL;
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = 0;
+
+    errno = 0;
+    const int result = getaddrinfo(hostname, NULL, &hints, &results);
+    const int dns_errno = errno;
+    if (result != 0) {
+        console_printf("DNS FAILED for %s: getaddrinfo=%d, errno=%d\n",
+                       hostname, result, dns_errno);
+        return;
+    }
+
+    unsigned count = 0U;
+    for (const struct addrinfo *entry = results; entry != NULL; entry = entry->ai_next) {
+        char address[64] = {0};
+        if (entry->ai_family == AF_INET) {
+            const struct sockaddr_in *ip = (const struct sockaddr_in *)entry->ai_addr;
+            (void)inet_ntop(AF_INET, &ip->sin_addr, address, sizeof(address));
+        } else if (entry->ai_family == AF_INET6) {
+            const struct sockaddr_in6 *ip = (const struct sockaddr_in6 *)entry->ai_addr;
+            (void)inet_ntop(AF_INET6, &ip->sin6_addr, address, sizeof(address));
+        }
+        console_printf("  DNS address %u: family=%d %s\n", ++count,
+                       entry->ai_family, address[0] ? address : "(unprintable)");
+    }
+    freeaddrinfo(results);
+    console_printf("DNS resolution OK: %u address(es).\n", count);
 }
 
 static void process_command(char *line)
@@ -939,6 +1123,54 @@ static void process_command(char *line)
         return;
     }
 
+
+    if (strcasecmp(tokens[0], "wifi") == 0) {
+        if (token_count == 2 && strcasecmp(tokens[1], "status") == 0) {
+            print_wifi_status();
+        } else {
+            console_printf("Usage: wifi status\n");
+        }
+        return;
+    }
+
+    if (strcasecmp(tokens[0], "net") == 0) {
+        if (token_count == 2 && strcasecmp(tokens[1], "socket") == 0) {
+            execute_socket_probe();
+        } else if (token_count == 3 && strcasecmp(tokens[1], "resolve") == 0) {
+            execute_dns_probe(tokens[2]);
+        } else if (token_count == 3 && strcasecmp(tokens[1], "diag") == 0) {
+            print_wifi_status();
+            execute_dns_probe(tokens[2]);
+            execute_socket_probe();
+        } else {
+            console_printf("Usage: net socket | net resolve HOST | net diag HOST\n");
+        }
+        return;
+    }
+
+    if (strcasecmp(tokens[0], "weather") == 0) {
+#if defined(CONFIG_OPEN_METEO_WEATHER_ENABLE) && CONFIG_OPEN_METEO_WEATHER_ENABLE
+        if (token_count == 2 && strcasecmp(tokens[1], "status") == 0) {
+            print_weather_status();
+        } else if (token_count == 2 && strcasecmp(tokens[1], "refresh") == 0) {
+            const esp_err_t err = telemetry_weather_request_refresh();
+            console_printf("weather refresh: %s\n",
+                err == ESP_OK ? "refresh queued" : esp_err_to_name(err));
+            print_weather_status();
+        } else if (token_count == 2 && strcasecmp(tokens[1], "diag") == 0) {
+            execute_weather_diag();
+        } else if (token_count == 3 && strcasecmp(tokens[1], "wait") == 0) {
+            execute_weather_wait(tokens[2]);
+        } else if (token_count == 5 && strcasecmp(tokens[1], "apply") == 0) {
+            execute_weather_apply(tokens[2], tokens[3], tokens[4]);
+        } else {
+            console_printf("Usage: weather status | refresh | diag | wait SECONDS | apply LAT LON TIMEZONE\n");
+        }
+#else
+        console_printf("Weather telemetry is not included in this build.\n");
+#endif
+        return;
+    }
 
     if (strcasecmp(tokens[0], "buzzer") == 0) {
         if (token_count != 2 || strcasecmp(tokens[1], "test") != 0) {

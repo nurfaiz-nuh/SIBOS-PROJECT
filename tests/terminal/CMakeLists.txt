@@ -40,5 +40,5 @@ idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "include"
     REQUIRES common sensors storage control sys_mon freertos esp_timer log esp_hw_support
-    PRIV_REQUIRES ds18b20 onewire_bus esp_driver_rmt
+    PRIV_REQUIRES ds18b20 onewire_bus esp_driver_rmt telemetry wifi_manager lwip
 )

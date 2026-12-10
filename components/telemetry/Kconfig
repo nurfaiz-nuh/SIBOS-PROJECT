@@ -1,0 +1,57 @@
+menu "Open-Meteo weather telemetry"
+    depends on SIBOS_APPLICATION_FEATURES_ENABLE
+
+    config OPEN_METEO_WEATHER_ENABLE
+        bool "Enable Open-Meteo weather telemetry"
+        depends on WEB_SERVER_ENABLE && WIFI_MANAGER_ENABLE
+        depends on ESP_HTTP_CLIENT_ENABLE_HTTPS && MBEDTLS_CERTIFICATE_BUNDLE
+        default y
+        help
+            Fetch hourly solar/weather data and daily summaries from Open-Meteo
+            over verified HTTPS. A location is supplied from the authenticated
+            Weather page.
+            The previous seven days are archived forecast data, not guaranteed
+            station observations.
+
+    config OPEN_METEO_REFRESH_INTERVAL_MINUTES
+        int "Weather refresh interval (minutes)"
+        depends on OPEN_METEO_WEATHER_ENABLE
+        range 15 360
+        default 60
+        help
+            Automatic refresh interval. Manual refresh is also available.
+    config OPEN_METEO_PANEL_RATED_POWER_W
+        int "Solar panel rated capacity (Wp)"
+        depends on OPEN_METEO_WEATHER_ENABLE
+        range 1 100000
+        default 580
+        help
+            Panel STC rated capacity used for gross solar-energy estimates.
+
+    config OPEN_METEO_PANEL_TILT_DEGREES
+        int "Solar panel tilt from horizontal (degrees)"
+        depends on OPEN_METEO_WEATHER_ENABLE
+        range 0 90
+        default 10
+        help
+            Fixed panel tilt used by Open-Meteo global tilted irradiance.
+
+    config OPEN_METEO_PANEL_PERFORMANCE_RATIO_PERCENT
+        int "Solar panel performance ratio (percent)"
+        depends on OPEN_METEO_WEATHER_ENABLE
+        range 1 100
+        default 100
+        help
+            Multiplier for the ideal STC-based energy reference. 100 percent
+            is the ideal upper reference before system losses; calibrate lower
+            when measured panel/charge-controller energy becomes available.
+
+    config OPEN_METEO_PANEL_AZIMUTH_DEGREES
+        int "Open-Meteo panel azimuth (degrees)"
+        depends on OPEN_METEO_WEATHER_ENABLE
+        range -180 180
+        default 0
+        help
+            Selected as South (0 degrees) using the Open-Meteo interactive
+            documentation convention. Published schema wording has differed.
+endmenu

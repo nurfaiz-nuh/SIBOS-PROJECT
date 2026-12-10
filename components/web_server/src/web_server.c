@@ -1,6 +1,9 @@
 #include "web_server.h"
 #include "web_auth.h"
 #include "web_flash_files.h"
+#if defined(CONFIG_OPEN_METEO_WEATHER_ENABLE) && CONFIG_OPEN_METEO_WEATHER_ENABLE
+#include "web_weather.h"
+#endif
 
 #include <ctype.h>
 #include <errno.h>
@@ -3889,6 +3892,9 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &status_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_history_uri);
+#if defined(CONFIG_OPEN_METEO_WEATHER_ENABLE) && CONFIG_OPEN_METEO_WEATHER_ENABLE
+    if (error == ESP_OK) error = web_weather_register(server);
+#endif
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_read_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &files_download_uri);

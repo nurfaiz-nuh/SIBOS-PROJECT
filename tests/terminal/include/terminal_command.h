@@ -11,7 +11,7 @@ extern "C" {
 #endif
 
 #define TERMINAL_COMMAND_WEB_MAX_LENGTH 128U
-#define TERMINAL_COMMAND_WEB_OUTPUT_MAX 2048U
+#define TERMINAL_COMMAND_WEB_OUTPUT_MAX 4096U
 
 /* Starts the USB Serial/JTAG console and the isolated browser command worker. */
 esp_err_t terminal_command_start(void);

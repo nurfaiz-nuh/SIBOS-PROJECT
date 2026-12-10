@@ -7,8 +7,8 @@
   <meta name="description" content="ESP32-S3 energy monitoring and board control dashboard.">
   <title>Solar Energy Monitor · SIBOS</title>
   <link rel="icon" type="image/png" href="/favicon.png?v=20261203-brand2">
-  <link rel="stylesheet" href="/css/style.css?v=20261207-ui3">
-  <script src="/js/app.js?v=20261210-telemetry2" defer></script>
+  <link rel="stylesheet" href="/css/style.css?v=20261210-openmeteo1">
+  <script src="/js/app.js?v=20261210-openmeteo1" defer></script>
 </head>
 <body>
   <section class="auth-gate" id="auth-gate" aria-labelledby="auth-title">
@@ -63,9 +63,10 @@
         <button class="nav-link" type="button" data-page-target="main-battery"><svg class="nav-battery-icon" viewBox="3 0 30.7 26" aria-hidden="true"><rect x="6" y="7" width="20" height="12" rx="2"/><rect class="battery-icon-fill" data-battery-fill="main" x="8" y="9" width="0" height="8" rx="1"/><path d="M27 11v4"/><g class="battery-badge battery-badge-pv" transform="translate(-6 -6) scale(1.50)"><path d="m1.8 3.5 6-1.1 1.6 4.4-6 1.1zM3.8 3.2l1.6 4.4m.5-4.8 1.6 4.5M2.7 5.8l6-1.1M4.4 7.7v2.2m2.3-2.6v2.2"/></g></svg><span>Main Battery</span><kbd>03</kbd></button>
         <button class="nav-link" type="button" data-page-target="discharging"><svg viewBox="0 0 24 24"><path d="M12 21V8m-5 5 5-5 5 5M4 4h16"/></svg><span>Discharging</span><kbd>04</kbd></button>
         <button class="nav-link" type="button" data-page-target="mcu-battery"><svg class="nav-battery-icon" viewBox="5 0 28 26" aria-hidden="true"><rect x="8" y="9" width="15" height="10" rx="1.7"/><rect class="battery-icon-fill" data-battery-fill="mcu" x="10" y="11" width="0" height="6" rx=".7"/><path d="M24 12v4"/><g class="battery-badge battery-badge-chip"><rect x="2.4" y="2.6" width="5.4" height="5.4" rx=".8"/><path d="M3.9 1v1.6m2.4-1.6v1.6M3.9 8v1.6m2.4-1.6v1.6M.8 4.1h1.6m-1.6 2.4h1.6M7.8 4.1h1.6M7.8 6.5h1.6"/></g></svg><span>MCU Battery</span><kbd>05</kbd></button>
-        <button class="nav-link" type="button" data-page-target="files"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></svg><span>File Lists</span><kbd>06</kbd></button>
-        <button class="nav-link" type="button" data-page-target="users"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1zM16 5.5a3 3 0 0 1 0 5.8M18 14a4 4 0 0 1 3 4v2"/></svg><span>Users</span><kbd>07</kbd></button>
-        <button class="nav-link" type="button" data-page-target="terminal" id="terminal-nav" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg><span>Terminal</span><kbd>08</kbd></button>
+        <button class="nav-link" type="button" data-page-target="weather"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .4-8A5.5 5.5 0 0 0 7 9a4.5 4.5 0 0 0 0 9Z"/><path d="m9 21 1-2m4 2 1-2"/></svg><span>Weather</span><kbd>06</kbd></button>
+        <button class="nav-link" type="button" data-page-target="files"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></svg><span>File Lists</span><kbd>07</kbd></button>
+        <button class="nav-link" type="button" data-page-target="users"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1zM16 5.5a3 3 0 0 1 0 5.8M18 14a4 4 0 0 1 3 4v2"/></svg><span>Users</span><kbd>08</kbd></button>
+        <button class="nav-link" type="button" data-page-target="terminal" id="terminal-nav" hidden><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg><span>Terminal</span><kbd>09</kbd></button>
       </nav>
       <div class="sidebar-bottom">
         <div class="sidebar-status"><span class="status-pulse" id="sidebar-status-dot"></span><span><strong id="sidebar-status-title">Waiting for device</strong><small id="sidebar-status-caption">Trying to reach the board</small></span></div>
@@ -136,16 +137,17 @@
             <article class="metric-card"><span class="metric-label">RTC TEMPERATURE</span><strong><span data-telemetry-value="rtc.temperature_c">--</span> <small>°C</small></strong><span class="metric-foot">DS3231 sensor</span></article>
             <article class="metric-card"><span class="metric-label">MCU DIE TEMPERATURE</span><strong><span data-telemetry-value="mcu_temperature.temperature_c">--</span> <small>°C</small></strong><span class="metric-foot">ESP32-S3 internal sensor</span></article>
             <article class="metric-card"><span class="metric-label">DS18B20 TEMPERATURE</span><strong><span data-telemetry-value="ds18b20.temperature_c">--</span> <small>°C</small></strong><span class="metric-foot">External 1-Wire probe</span></article>
+            <article class="metric-card"><span class="metric-label">SYSTEM UPTIME</span><strong><span data-telemetry-value="system.uptime_seconds" data-telemetry-format="uptime">--</span></strong><span class="metric-foot">Since last reset</span></article>
           </div></section>
           <section class="section-block">
             <div class="section-heading"><div><span class="eyebrow">SYSTEM RESOURCES</span><h3>System monitor</h3></div><span class="awaiting-tag">CORE RESOURCE SNAPSHOT</span></div>
             <div class="metric-grid">
+              <article class="metric-card"><span class="metric-label">INTERNAL DMA HEAP · FREE</span><strong><span data-telemetry-value="system.memory.internal_dma.free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Largest block <b data-telemetry-value="system.memory.internal_dma.largest_free_block_bytes" data-telemetry-format="bytes">--</b> · minimum free <b data-telemetry-value="system.memory.internal_dma.minimum_free_bytes" data-telemetry-format="bytes">--</b> · total <span data-telemetry-value="system.memory.internal_dma.total_bytes" data-telemetry-format="bytes">--</span></span></article>
               <article class="metric-card"><span class="metric-label">INTERNAL SRAM HEAP · FREE</span><strong><span data-telemetry-value="system.memory.internal_sram.free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Largest block <b data-telemetry-value="system.memory.internal_sram.largest_free_block_bytes" data-telemetry-format="bytes">--</b> · total <span data-telemetry-value="system.memory.internal_sram.total_bytes" data-telemetry-format="bytes">--</span></span></article>
-              <article class="metric-card"><span class="metric-label">PSRAM HEAP · FREE</span><strong><span data-telemetry-value="system.memory.psram.free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Largest block <b data-telemetry-value="system.memory.psram.largest_free_block_bytes" data-telemetry-format="bytes">--</b> · total <span data-telemetry-value="system.memory.psram.total_bytes" data-telemetry-format="bytes">--</span></span></article>
+              <article class="metric-card"><span class="metric-label">EXTERNAL PSRAM HEAP · FREE</span><strong><span data-telemetry-value="system.memory.psram.free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Largest block <b data-telemetry-value="system.memory.psram.largest_free_block_bytes" data-telemetry-format="bytes">--</b> · total <span data-telemetry-value="system.memory.psram.total_bytes" data-telemetry-format="bytes">--</span></span></article>
               <article class="metric-card"><span class="metric-label">NVS FLASH · ENTRIES USED</span><strong><span data-telemetry-value="system.storage.nvs.used_entries">--</span> <small>/ <span data-telemetry-value="system.storage.nvs.total_entries">--</span></small></strong><span class="metric-foot">Available <b data-telemetry-value="system.storage.nvs.available_entries">--</b> · partition <span data-telemetry-value="system.storage.nvs.partition_size_bytes" data-telemetry-format="bytes">--</span></span></article>
               <article class="metric-card"><span class="metric-label">SD CARD STORAGE</span><strong id="system-sd-state">Waiting</strong><span class="metric-foot" id="system-sd-capacity">Capacity unavailable until mounted</span></article>
               <article class="metric-card"><span class="metric-label">LITTLEFS STORAGE</span><strong id="system-littlefs-state">Reserved</strong><span class="metric-foot" id="system-littlefs-capacity">Partition capacity unavailable</span></article>
-              <article class="metric-card"><span class="metric-label">SYSTEM UPTIME</span><strong><span data-telemetry-value="system.uptime_seconds" data-telemetry-format="uptime">--</span></strong><span class="metric-foot">Since last reset</span></article>
               <article class="metric-card"><span class="metric-label">CORE 0 TASK STACK · MIN FREE</span><strong><span data-telemetry-value="system.memory.task_stacks.core0_stack.minimum_free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Peak used <b data-telemetry-value="system.memory.task_stacks.core0_stack.peak_used_bytes" data-telemetry-format="bytes">--</b> / <span data-telemetry-value="system.memory.task_stacks.core0_stack.total_bytes" data-telemetry-format="bytes">--</span> allocated</span></article>
               <article class="metric-card"><span class="metric-label">CORE 1 TASK STACK · MIN FREE</span><strong><span data-telemetry-value="system.memory.task_stacks.core1_stack.minimum_free_bytes" data-telemetry-format="bytes">--</span></strong><span class="metric-foot">Peak used <b data-telemetry-value="system.memory.task_stacks.core1_stack.peak_used_bytes" data-telemetry-format="bytes">--</b> / <span data-telemetry-value="system.memory.task_stacks.core1_stack.total_bytes" data-telemetry-format="bytes">--</span> allocated</span></article>
             </div>
@@ -196,6 +198,61 @@
           <div class="metric-grid metric-grid-four"><article class="metric-card"><span class="metric-label">VOLTAGE</span><strong><span data-telemetry-value="ina226.bus_voltage_v">--</span> <small>V</small></strong><span class="metric-foot">Supply voltage</span></article><article class="metric-card"><span class="metric-label">CURRENT</span><strong><span data-telemetry-value="ina226.current_a">--</span> <small>A</small></strong><span class="metric-foot">Rail current</span></article><article class="metric-card"><span class="metric-label">POWER</span><strong><span data-telemetry-value="ina226.power_w">--</span> <small>W</small></strong><span class="metric-foot">Supply power</span></article><article class="metric-card"><span class="metric-label">SHUNT VOLTAGE</span><strong><span data-telemetry-value="ina226.shunt_voltage_v" data-telemetry-scale="1000">--</span> <small>mV</small></strong><span class="metric-foot">INA226 shunt voltage</span></article></div>
           <section class="panel chart-panel"><div class="panel-heading"><div><span class="eyebrow">SAVED HISTORY</span><h3>MCU rail power history</h3><p>INA226 power (W) · SD card</p></div><span class="awaiting-tag" data-chart-status="ina226.power_w">LOADING</span></div><div class="chart-placeholder"><svg viewBox="0 0 900 250" preserveAspectRatio="none" aria-hidden="true"><path d="M0 25H900M0 75H900M0 125H900M0 175H900M0 225H900M90 0V250M270 0V250M450 0V250M630 0V250M810 0V250"/><defs><linearGradient id="ina226-power-gradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity=".34"/><stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs><path class="chart-series-area" data-chart-area="ina226.power_w" fill="url(#ina226-power-gradient)" stroke="none" d=""/><path class="chart-series" data-chart-line="ina226.power_w" d=""/></svg><div class="chart-empty" data-chart-empty="ina226.power_w"><span class="empty-icon"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg></span><strong>Waiting for saved rail-power history</strong><small>Unavailable intervals remain gaps unless Zero-fill is selected in the history controls.</small></div></div></section>
           <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>MCU BATTERY · INA226</span></footer>
+        </section>
+
+        <section class="page" data-page="weather" aria-labelledby="weather-heading" hidden>
+          <div class="page-intro"><div><div class="eyebrow">WEATHER / FORECAST</div><h2 id="weather-heading">Weather</h2><p>Hourly rain, solar radiation and daily weather outlook from Open-Meteo for your selected site.</p></div><span class="source-status status-na" id="weather-state"><i></i> LOCATION NOT SET</span></div>
+          <section class="panel weather-location-panel">
+            <div class="panel-heading"><div><span class="eyebrow">FORECAST LOCATION</span><h3>Site coordinates</h3><p>Enter the latitude, longitude and local IANA time zone for your installation.</p></div><span class="weather-source">OPEN-METEO · HTTPS</span></div>
+            <form id="weather-location-form" class="weather-location-form">
+              <label>LATITUDE<input id="weather-latitude" name="latitude" type="number" min="-90" max="90" step="any" value="-7.6103" placeholder="-7.6103" required></label>
+              <label>LONGITUDE<input id="weather-longitude" name="longitude" type="number" min="-180" max="180" step="any" value="110.877191" placeholder="110.877191" required></label>
+              <label>TIME ZONE<input id="weather-timezone" name="timezone" type="text" maxlength="48" value="Asia/Jakarta" required></label>
+              <div class="weather-form-actions"><button class="action-button" id="weather-save-location" type="submit">APPLY LOCATION</button><button class="client-action-button" id="weather-refresh-button" type="button">REFRESH FORECAST</button></div>
+            </form>
+            <p class="weather-location-note">Coordinates are stored in this browser and sent to the board after sign-in. They are not inferred from your device location.</p>
+          </section>
+          <section class="panel weather-panel-config">
+            <div><span class="eyebrow">SOLAR PANEL CONFIGURATION</span><strong><span id="weather-panel-wp">580</span> Wp · Fixed mounting</strong><small><span id="weather-panel-tilt">10</span>° tilt · <span id="weather-panel-direction">South</span>-facing · Open-Meteo azimuth <span id="weather-panel-azimuth">0</span>° · PR <span id="weather-panel-pr">100</span>%</small></div>
+            <span class="weather-source">CONFIGURED IN FIRMWARE</span>
+          </section>
+          <section class="section-block weather-today-block">
+            <div class="section-heading"><div><span class="eyebrow">TODAY AT YOUR SITE</span><h3 id="weather-today-title">Waiting for forecast</h3></div><span class="awaiting-tag" id="weather-updated">NOT UPDATED</span></div>
+            <div class="metric-grid metric-grid-four">
+              <article class="metric-card"><span class="metric-label">TEMPERATURE HIGH</span><strong><span id="weather-high">--</span> <small>°C</small></strong><span class="metric-foot">Daily maximum</span></article>
+              <article class="metric-card"><span class="metric-label">TEMPERATURE LOW</span><strong><span id="weather-low">--</span> <small>°C</small></strong><span class="metric-foot">Daily minimum</span></article>
+              <article class="metric-card"><span class="metric-label">RAIN PROBABILITY</span><strong><span id="weather-rain-probability">--</span> <small>%</small></strong><span class="metric-foot">Maximum daily chance</span></article>
+              <article class="metric-card"><span class="metric-label">PRECIPITATION</span><strong><span id="weather-precipitation">--</span> <small>mm</small></strong><span class="metric-foot">Daily total</span></article>
+              <article class="metric-card"><span class="metric-label">MAXIMUM WIND</span><strong><span id="weather-wind">--</span> <small>km/h</small></strong><span class="metric-foot">At 10 m height</span></article>
+              <article class="metric-card"><span class="metric-label">SUNRISE</span><strong><span id="weather-sunrise">--:--</span></strong><span class="metric-foot">Local time</span></article>
+              <article class="metric-card"><span class="metric-label">SUNSET</span><strong><span id="weather-sunset">--:--</span></strong><span class="metric-foot">Local time</span></article>
+              <article class="metric-card"><span class="metric-label">WEATHER CODE</span><strong><span id="weather-code">--</span></strong><span class="metric-foot">WMO condition code</span></article>
+              <article class="metric-card solar-metric-card"><span class="metric-label">PANEL-PLANE EXPOSURE</span><strong><span id="weather-gti">--</span> <small>kWh/m²</small></strong><span class="metric-foot">Daily GTI · tilted panel</span></article>
+              <article class="metric-card solar-metric-card"><span class="metric-label">PV ENERGY ESTIMATE</span><strong><span id="weather-energy">--</span> <small>kWh</small></strong><span class="metric-foot" id="weather-energy-foot">580 Wp · PR 100%</span></article>
+            </div>
+          </section>
+          <section class="panel weather-hourly-rain-panel">
+            <div class="panel-heading"><div><span class="eyebrow">NEXT 24 HOURS</span><h3>Hourly rain and precipitation forecast</h3><p>Precipitation chance, expected amounts, conditions, cloud cover and humidity.</p></div><span class="weather-source" id="weather-hour-count">24 HOURS</span></div>
+            <div class="weather-hourly-rain-wrap">
+              <table class="weather-hourly-rain-table" aria-label="Next 24 hours of hourly rain and weather forecast">
+                <thead><tr><th>HOUR ENDING</th><th>PRECIPITATION CHANCE</th><th>PRECIPITATION</th><th>RAIN</th><th>SHOWERS</th><th>WEATHER CONDITION</th><th>CLOUD COVER</th><th>RELATIVE HUMIDITY</th></tr></thead>
+                <tbody id="weather-hourly-rain-body"><tr><td colspan="8">Waiting for hourly forecast data</td></tr></tbody>
+              </table>
+            </div>
+            <p class="metric-foot weather-hourly-rain-note">Precipitation probability, precipitation, rain and showers describe the hour ending at the listed time. Precipitation is the total (rain + showers + snow); Rain and Showers are its components. Weather code reflects clouds and fog at the listed time, and precipitation during the preceding hour. Cloud cover and relative humidity are measured at the listed time.</p>
+          </section>
+          <section class="panel chart-panel weather-solar-chart-panel">
+            <div class="panel-heading"><div><span class="eyebrow">HOURLY SOLAR RESOURCE</span><h3>Solar radiation profile</h3><p>Global horizontal and panel-plane irradiance · W/m²</p></div><span class="weather-source">TODAY · HOURLY</span></div>
+            <div class="weather-chart-legend"><span><i class="ghi"></i> GHI · horizontal</span><span><i class="gti"></i> GTI · 10° south-facing panel</span></div>
+            <div class="weather-solar-chart"><svg id="weather-solar-chart" viewBox="0 0 900 250" role="img" aria-label="Hourly global horizontal and tilted solar irradiance"><path class="weather-chart-grid" d="M0 25H900M0 75H900M0 125H900M0 175H900M0 225H900"/><path id="weather-ghi-line" class="weather-chart-line ghi" d=""/><path id="weather-gti-line" class="weather-chart-line gti" d=""/><g class="weather-chart-axis"><text x="8" y="244">00</text><text x="225" y="244">06</text><text x="448" y="244">12</text><text x="673" y="244">18</text><text x="884" y="244" text-anchor="end">24</text></g></svg><div class="weather-chart-empty" id="weather-solar-chart-empty">Waiting for hourly solar data</div></div>
+          </section>
+          <section class="panel weather-forecast-panel">
+            <div class="panel-heading"><div><span class="eyebrow">15-DAY DAILY SERIES</span><h3>Previous 7 days and next 7 days</h3><p>Seven archived forecast days, today, and seven forecast days ahead.</p></div><span class="weather-source" id="weather-count">15 DAYS</span></div>
+            <div class="weather-legend"><span><i class="weather-dot history"></i> Archived forecast</span><span><i class="weather-dot today"></i> Today</span><span><i class="weather-dot future"></i> Forecast</span></div>
+            <div class="weather-day-list" id="weather-daily-list"><div class="weather-empty"><strong>Waiting for a weather location</strong><span>Apply your coordinates to request the 15-day daily series.</span></div></div>
+          </section>
+          <div class="info-note weather-data-note"><span class="note-icon">i</span><span>The previous seven dates are archived forecasts, not measured weather observations. Daily panel-plane exposure is summed from hourly GTI; the 580 Wp PV energy estimate uses the configured performance ratio (default 100%, an ideal upper reference before system losses). It is not measured battery charging energy.</span></div>
+          <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>WEATHER · OPEN-METEO API</span></footer>
         </section>
 
         <section class="page" data-page="files" aria-labelledby="files-heading" hidden>

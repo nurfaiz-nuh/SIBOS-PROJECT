@@ -45,6 +45,11 @@ Driver operations are serialized by the shared terminal test mutex. Call the API
 
 The USB Serial/JTAG command console reads the most recently published snapshot and can route supported read requests through Core 0 or Core 1. It does not initiate a second sensor measurement for each `data` command.
 
+The same allow-listed command parser is available from the authenticated browser Terminal. In addition to the device commands, it exposes `wifi status`, `net socket`, `net resolve HOST`, and `net diag HOST`. When Open-Meteo telemetry is enabled, use `weather status`, `weather apply LAT LON TIMEZONE`, `weather refresh`, `weather wait SECONDS`, and `weather diag`. The Weather commands call the telemetry service directly (the same service used by the HTTP button handlers); `apply` queues work and does not wait for the HTTPS request. `weather wait` waits up to 30 seconds without blocking the weather worker.
+
+`weather apply` updates the firmware weather service for the current boot only; it does not write NVS or update the browser's localStorage form value. Use the browser's Apply Location button if you also want its saved form value synchronized.
+`net socket` is a short allocation/close probe, not a remote connection test. `net resolve HOST` tests DNS independently. `net diag HOST` runs both after printing STA/AP state. `weather diag` also resolves `api.open-meteo.com`, probes TCP socket allocation, and prints the existing current/minimum/largest heap measurements and task-stack watermarks. All commands run in the existing isolated terminal worker, not in the HTTPD request handler; the existing one-command-at-a-time and authenticated-role restrictions remain in force.
+
 See [tests/README.md](../README.md) for the command table and full cross-core behavior.
 
 ## Validation

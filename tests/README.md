@@ -172,6 +172,15 @@ Commands are case-insensitive:
 | `card diag` | Compare 7/8 December directory entries and read-only file opens; no card writes or repairs |
 | `disp check` | Query Display/LVGL state on Core 1 |
 | `ina data`, `rtc data`, `dsb data`, `pzdc data`, `pzac data` | Print the latest published measurements |
+| `wifi status` | Show STA/AP state, SSID, assigned IP and disconnect information |
+| `net socket` | Allocate and close one TCP socket; report the captured errno on failure |
+| `net resolve HOST` | Resolve a hostname and list returned IPv4/IPv6 addresses |
+| `net diag HOST` | Combine Wi-Fi state, DNS resolution and a TCP socket allocation probe |
+| `weather status` | Show weather-worker state, configured location, last attempt/success ages and last error |
+| `weather apply LAT LON TIMEZONE` | Apply a location through the telemetry service and queue a forecast request |
+| `weather refresh` | Queue a forecast refresh through the telemetry service |
+| `weather wait SECONDS` | Wait up to 30 seconds for a queued/in-progress fetch to finish |
+| `weather diag` | Combine Wi-Fi, weather, Open-Meteo DNS/socket probes and system-resource snapshots |
 | `ina data core1` | Request the same latest snapshot through Core 1 |
 | `help` | Show the command list |
 

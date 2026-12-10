@@ -8,6 +8,9 @@ if(SIBOS_CFG_WEB_SERVER_ENABLE)
         "src/web_auth.c"
         "src/web_flash_files.c"
     )
+    if(CONFIG_OPEN_METEO_WEATHER_ENABLE)
+        list(APPEND web_server_source "src/web_weather.c")
+    endif()
 
     set(web_server_embedded_assets
         "${CMAKE_CURRENT_LIST_DIR}/../../website/index.html"

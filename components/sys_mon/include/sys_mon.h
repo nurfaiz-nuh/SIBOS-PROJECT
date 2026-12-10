@@ -45,10 +45,10 @@ typedef struct {
     uint64_t free_bytes;
 } sys_mon_littlefs_stats_t;
 
-/* Keep these values aligned with the task-creation arguments in main.cpp/core0_task.c. */
+/* Keep these values aligned with the task-creation arguments in main.cpp/core0_task.c and terminal_command.c. */
 #define SYS_MON_CORE0_TASK_STACK_SIZE_BYTES 8192U
 #define SYS_MON_CORE1_TASK_STACK_SIZE_BYTES 16384U
-#define SYS_MON_TERMINAL_TASK_STACK_SIZE_BYTES 4096U
+#define SYS_MON_TERMINAL_TASK_STACK_SIZE_BYTES 6144U
 #define SYS_MON_CONTROL_SWITCH_STACK_SIZE_BYTES 3072U
 #define SYS_MON_CONTROL_BUZZER_STACK_SIZE_BYTES 2048U
 

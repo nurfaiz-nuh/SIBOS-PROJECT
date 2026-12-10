@@ -3,6 +3,7 @@
   const state = {
     status: null, apiAvailable: false, pending: false,
     telemetry: null, telemetryPending: false,
+    weather: null, weatherPending: false, weatherConfigPending: false, weatherLocationSent: false,
     historyPending: false, historyAvailable: false, historyMissingPolicy: "unavailable",
     filesPending: false, filesRefreshQueued: false, files: null, filesPath: "/", filesSource: "sd",
     filesNamespace: "", filePreviewPending: false, filesUploadPending: false,
@@ -34,6 +35,7 @@
     "main-battery":{title:"Main battery",breadcrumb:"MAIN BATTERY"},
     discharging:{title:"Power output",breadcrumb:"DISCHARGING"},
     "mcu-battery":{title:"Controller supply",breadcrumb:"MCU BATTERY"},
+    weather:{title:"Weather forecast",breadcrumb:"WEATHER"},
     files:{title:"Storage browser",breadcrumb:"FILE LISTS"},
     users:{title:"Access sessions",breadcrumb:"USERS"},
     terminal:{title:"Terminal & logs",breadcrumb:"TERMINAL"},
@@ -46,6 +48,46 @@
   const isCoOwnerRole = () => state.auth.role === "co-owner";
 
   const languagePairs = Object.freeze({
+    "Weather":"Cuaca","WEATHER / FORECAST":"CUACA / PRAKIRAAN",
+    "Hourly rain, solar radiation and daily weather outlook from Open-Meteo for your selected site.":"Prakiraan hujan, radiasi surya per jam, dan cuaca harian Open-Meteo untuk lokasi yang dipilih.",
+    "FORECAST LOCATION":"LOKASI PRAKIRAAN","Site coordinates":"Koordinat lokasi",
+    "Enter the latitude, longitude and local IANA time zone for your installation.":"Masukkan lintang, bujur, dan zona waktu IANA lokal untuk instalasi Anda.",
+    "LATITUDE":"LINTANG","LONGITUDE":"BUJUR","TIME ZONE":"ZONA WAKTU",
+    "APPLY LOCATION":"TERAPKAN LOKASI","REFRESH FORECAST":"SEGARKAN PRAKIRAAN",
+    "Coordinates are stored in this browser and sent to the board after sign-in. They are not inferred from your device location.":"Koordinat disimpan di browser ini dan dikirim ke papan setelah masuk. Lokasi tidak ditentukan otomatis.",
+    "TODAY AT YOUR SITE":"HARI INI DI LOKASI","TEMPERATURE HIGH":"SUHU MAKSIMUM",
+    "TEMPERATURE LOW":"SUHU MINIMUM","RAIN PROBABILITY":"PROBABILITAS HUJAN",
+    "PRECIPITATION":"CURAH HUJAN","MAXIMUM WIND":"ANGIN MAKSIMUM",
+    "SUNRISE":"MATAHARI TERBIT","SUNSET":"MATAHARI TERBENAM","WEATHER CODE":"KODE CUACA",
+    "SOLAR PANEL CONFIGURATION":"KONFIGURASI PANEL SURYA",
+    "PANEL-PLANE EXPOSURE":"PAPARAN BIDANG PANEL",
+    "GROSS ENERGY REFERENCE":"ACUAN ENERGI BRUTO",
+    "HOURLY SOLAR RESOURCE":"SUMBER DAYA SURYA PER JAM",
+    "NEXT 24 HOURS":"24 JAM KE DEPAN",
+    "24 HOURS":"24 JAM", "0 HOURS":"0 JAM", "HOURS":"JAM",
+    "Hourly rain and precipitation forecast":"Prakiraan hujan dan presipitasi per jam",
+    "Precipitation chance, expected amounts, conditions, cloud cover and humidity.":"Peluang presipitasi, perkiraan jumlah, kondisi, tutupan awan, dan kelembapan.",
+    "HOUR ENDING":"AKHIR JAM", "PRECIPITATION CHANCE":"PELUANG PRESIPITASI",
+    "RAIN":"HUJAN", "SHOWERS":"HUJAN LOKAL", "WEATHER CONDITION":"KONDISI CUACA",
+    "CLOUD COVER":"TUTUPAN AWAN", "RELATIVE HUMIDITY":"KELEMBAPAN RELATIF",
+    "Waiting for hourly forecast data":"Menunggu data prakiraan per jam",
+    "Precipitation probability, precipitation, rain and showers describe the hour ending at the listed time. Precipitation is the total (rain + showers + snow); Rain and Showers are its components. Weather code reflects clouds and fog at the listed time, and precipitation during the preceding hour. Cloud cover and relative humidity are measured at the listed time.":"Probabilitas presipitasi, presipitasi, hujan, dan hujan lokal menggambarkan jam yang berakhir pada waktu tersebut. Presipitasi adalah total (hujan + hujan lokal + salju); Rain dan Showers adalah komponennya. Kode cuaca menunjukkan awan dan kabut pada waktu tersebut serta presipitasi selama satu jam sebelumnya. Tutupan awan dan kelembapan relatif diukur pada waktu yang tercantum.",
+    "Solar radiation profile":"Profil radiasi surya",
+    "Global horizontal and panel-plane irradiance · W/m²":"Iradiasi horizontal dan bidang panel · W/m²",
+    "GHI · horizontal":"GHI · horizontal",
+    "GTI · 10° south-facing panel":"GTI · panel menghadap selatan 10°",
+    "Waiting for hourly solar data":"Menunggu data surya per jam",
+    "Daily maximum":"Maksimum harian","Daily minimum":"Minimum harian",
+    "Maximum daily chance":"Peluang maksimum harian","Daily total":"Total harian",
+    "At 10 m height":"Pada ketinggian 10 m","Local time":"Waktu lokal",
+    "WMO condition code":"Kode kondisi WMO","15-DAY DAILY SERIES":"DATA HARIAN 15 HARI",
+    "Previous 7 days and next 7 days":"7 hari sebelumnya dan 7 hari berikutnya",
+    "Seven archived forecast days, today, and seven forecast days ahead.":"Tujuh hari prakiraan arsip, hari ini, dan tujuh hari prakiraan mendatang.",
+    "Archived forecast":"Prakiraan arsip","Today":"Hari ini","Forecast":"Prakiraan",
+    "Waiting for a weather location":"Menunggu lokasi cuaca",
+    "Apply your coordinates to request the 15-day daily series.":"Terapkan koordinat untuk meminta data harian 15 hari.",
+    "The previous seven dates use Open-Meteo's archived forecast data. They are not guaranteed to be measured observations from a local weather station. Forecast availability and accuracy depend on the selected coordinates and model coverage.":"Tujuh tanggal sebelumnya menggunakan data prakiraan arsip Open-Meteo. Data ini bukan pengukuran pasti dari stasiun cuaca lokal. Ketersediaan dan akurasi prakiraan bergantung pada koordinat dan cakupan model.",
+
     "DEVICE ACCESS":"AKSES PERANGKAT",
     "Sign in to your device":"Masuk ke perangkat",
     "Sign in with your Owner, Co-owner, Admin or Member account to access the device dashboard.":"Masuk dengan akun Owner, Co-owner, Admin, atau Member untuk mengakses dasbor perangkat.",
@@ -154,8 +196,10 @@
     "External 1-Wire probe":"Probe 1-Wire eksternal","External 1-Wire temperature probe":"Probe suhu 1-Wire eksternal",
     "SYSTEM RESOURCES":"SUMBER DAYA SISTEM",
     "System monitor":"Monitor sistem","CORE RESOURCE SNAPSHOT":"SNAPSHOT SUMBER DAYA INTI",
+    "INTERNAL DMA HEAP · FREE":"HEAP DMA INTERNAL · BEBAS",
     "INTERNAL SRAM HEAP · FREE":"HEAP SRAM INTERNAL · BEBAS","Largest block":"Blok terbesar",
-    "· total":"· total","PSRAM HEAP · FREE":"HEAP PSRAM · BEBAS",
+    "minimum free":"bebas minimum",
+    "· total":"· total","EXTERNAL PSRAM HEAP · FREE":"HEAP PSRAM EKSTERNAL · BEBAS",
     "NVS FLASH · ENTRIES USED":"NVS FLASH · ENTRI TERPAKAI","Available":"Tersedia",
     "· partition":"· partisi","SD CARD STORAGE":"PENYIMPANAN KARTU SD",
     "Waiting":"Menunggu","Capacity unavailable until mounted":"Kapasitas tidak tersedia sebelum dipasang",
@@ -638,6 +682,408 @@
     state.toastTimer = window.setTimeout(() => toast.classList.remove("show"), 2600);
   }
 
+  const WEATHER_LOCATION_STORAGE_KEY = "sibos-weather-location";
+  const WEATHER_DEFAULT_LOCATION = Object.freeze({
+    latitude: -7.6103,
+    longitude: 110.877191,
+    timezone: "Asia/Jakarta"
+  });
+
+  function readWeatherLocation() {
+    try {
+      const saved = JSON.parse(storageGet(WEATHER_LOCATION_STORAGE_KEY) || "null");
+      if (saved && Number.isFinite(Number(saved.latitude)) &&
+          Number.isFinite(Number(saved.longitude))) {
+        return {
+          latitude: Number(saved.latitude),
+          longitude: Number(saved.longitude),
+          timezone: typeof saved.timezone === "string" ? saved.timezone : "Asia/Jakarta"
+        };
+      }
+    } catch (_) { /* Use the configured site default below. */ }
+    return {...WEATHER_DEFAULT_LOCATION};
+  }
+
+  function loadWeatherLocationForm() {
+    const saved = readWeatherLocation();
+    const latitude = $("#weather-latitude");
+    const longitude = $("#weather-longitude");
+    const timezone = $("#weather-timezone");
+    if (saved) {
+      latitude.value = String(saved.latitude);
+      longitude.value = String(saved.longitude);
+      timezone.value = saved.timezone;
+    } else if (!timezone.value) {
+      timezone.value = "Asia/Jakarta";
+    }
+  }
+
+  function weatherSetStatus(message, tone = "") {
+    const element = $("#weather-state");
+    if (!element) return;
+    element.replaceChildren(document.createElement("i"), document.createTextNode(message));
+    element.classList.remove("online", "error", "status-na");
+    element.classList.add(tone || "status-na");
+  }
+
+  function weatherNumber(value, decimals = 1) {
+    const number = Number(value);
+    return value === null || value === undefined || !Number.isFinite(number)
+      ? "--" : number.toFixed(decimals);
+  }
+
+  function weatherTime(value) {
+    if (typeof value !== "string" || value.length < 16) return "--:--";
+    return value.slice(11, 16);
+  }
+
+  function weatherCurrentLocalHour(timezone) {
+    const zone = typeof timezone === "string" && timezone ? timezone : "UTC";
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", hourCycle: "h23"
+      }).formatToParts(new Date());
+      const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+      if (values.year && values.month && values.day && values.hour) {
+        return {
+          key: values.year + "-" + values.month + "-" + values.day + "T" + values.hour,
+          date: values.year + "-" + values.month + "-" + values.day
+        };
+      }
+    } catch (_) { /* Fall through to a UTC clock if the time zone is unavailable. */ }
+    const now = new Date().toISOString();
+    return {key: now.slice(0, 13), date: now.slice(0, 10)};
+  }
+
+  function weatherHourLabel(timestamp, currentDate, locale) {
+    const time = weatherTime(timestamp);
+    const date = typeof timestamp === "string" ? timestamp.slice(0, 10) : "";
+    if (!date || date === currentDate) return time;
+    const parsed = new Date(date + "T12:00:00Z");
+    const day = Number.isNaN(parsed.getTime()) ? date :
+      new Intl.DateTimeFormat(locale, {timeZone: "UTC", weekday: "short"}).format(parsed);
+    return day + " " + time;
+  }
+
+  function renderWeatherHourlyRain(hourly, timezone) {
+    const body = $("#weather-hourly-rain-body");
+    const count = $("#weather-hour-count");
+    if (!body || !count) return;
+    body.replaceChildren();
+
+    if (!hourly || !Array.isArray(hourly.time)) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 8;
+      cell.textContent = translateValue("Waiting for hourly forecast data");
+      row.append(cell);
+      body.append(row);
+      count.textContent = "24 HOURS";
+      return;
+    }
+
+    const localClock = weatherCurrentLocalHour(timezone);
+    const indexes = hourly.time.map((timestamp, index) =>
+      typeof timestamp === "string" && timestamp.length >= 13 &&
+      timestamp.slice(0, 13) > localClock.key ? index : -1
+    ).filter(index => index >= 0).slice(0, 24);
+
+    if (indexes.length === 0) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 8;
+      cell.textContent = translateValue("Waiting for hourly forecast data");
+      row.append(cell);
+      body.append(row);
+      count.textContent = "0 HOURS";
+      return;
+    }
+
+    const locale = state.language === "id" ? "id-ID" : "en-US";
+    indexes.forEach(index => {
+      const row = document.createElement("tr");
+      const timestamp = hourly.time[index];
+      const values = [
+        weatherHourLabel(timestamp, localClock.date, locale),
+        weatherNumber(hourly.precipitation_probability?.[index], 0) + "%",
+        weatherNumber(hourly.precipitation?.[index]) + " mm",
+        weatherNumber(hourly.rain?.[index]) + " mm",
+        weatherNumber(hourly.showers?.[index]) + " mm",
+        weatherCondition(hourly.weather_code?.[index]),
+        weatherNumber(hourly.cloud_cover?.[index], 0) + "%",
+        weatherNumber(hourly.relative_humidity_2m?.[index], 0) + "%"
+      ];
+      values.forEach(value => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      });
+      body.append(row);
+    });
+    count.textContent = indexes.length + " HOURS";
+  }
+
+  function weatherCondition(code) {
+    const labels = {
+      0:"Clear sky",1:"Mainly clear",2:"Partly cloudy",3:"Overcast",
+      45:"Fog",48:"Depositing rime fog",51:"Light drizzle",
+      53:"Moderate drizzle",55:"Dense drizzle",56:"Freezing drizzle",
+      57:"Dense freezing drizzle",61:"Slight rain",63:"Moderate rain",
+      65:"Heavy rain",66:"Light freezing rain",67:"Heavy freezing rain",
+      71:"Slight snow fall",73:"Moderate snow fall",75:"Heavy snow fall",
+      77:"Snow grains",80:"Slight rain showers",81:"Moderate rain showers",
+      82:"Violent rain showers",85:"Slight snow showers",86:"Heavy snow showers",
+      95:"Thunderstorm",96:"Thunderstorm with slight hail",
+      99:"Thunderstorm with heavy hail"
+    };
+    return labels[Number(code)] || "Unknown condition";
+  }
+
+  function weatherDailySolarExposure(hourly, date) {
+    if (!hourly || !Array.isArray(hourly.time) || !Array.isArray(hourly.global_tilted_irradiance)) return null;
+    let sumWh = 0, validHours = 0;
+    hourly.time.forEach((timestamp, index) => {
+      const value = hourly.global_tilted_irradiance[index];
+      if (typeof timestamp === "string" && timestamp.slice(0, 10) === date && typeof value === "number" && Number.isFinite(value)) {
+        sumWh += value; validHours += 1;
+      }
+    });
+    return validHours >= 20 ? sumWh / 1000 : null;
+  }
+
+  function renderWeatherSolarChart(hourly, date) {
+    const ghiPath = $("#weather-ghi-line"), gtiPath = $("#weather-gti-line");
+    const empty = $("#weather-solar-chart-empty");
+    if (!hourly || !Array.isArray(hourly.time)) {
+      ghiPath.setAttribute("d", ""); gtiPath.setAttribute("d", ""); empty.hidden = false; return;
+    }
+    const indexes = hourly.time.map((time, index) => typeof time === "string" && time.slice(0, 10) === date ? index : -1).filter(index => index >= 0);
+    const ghi = indexes.map(index => hourly.shortwave_radiation?.[index]);
+    const gti = indexes.map(index => hourly.global_tilted_irradiance?.[index]);
+    const all = ghi.concat(gti).filter(value => typeof value === "number" && Number.isFinite(value));
+    if (indexes.length < 12 || all.length < 12) {
+      ghiPath.setAttribute("d", ""); gtiPath.setAttribute("d", ""); empty.hidden = false; return;
+    }
+    const maximum = Math.max(100, ...all);
+    const makePath = values => {
+      let path = "", connected = false;
+      values.forEach((value, index) => {
+        if (typeof value !== "number" || !Number.isFinite(value)) { connected = false; return; }
+        const x = indexes.length <= 1 ? 0 : index / (indexes.length - 1) * 900;
+        const y = 220 - Math.max(0, value) / maximum * 195;
+        path += (connected ? " L" : "M") + x.toFixed(1) + " " + y.toFixed(1); connected = true;
+      });
+      return path;
+    };
+    ghiPath.setAttribute("d", makePath(ghi)); gtiPath.setAttribute("d", makePath(gti)); empty.hidden = true;
+  }
+
+  function renderWeather(data) {
+    state.weather = data;
+    const available = data && data.available === true &&
+      data.data && data.data.daily && Array.isArray(data.data.daily.time) &&
+      data.data.hourly && Array.isArray(data.data.hourly.time);
+    if (!available) {
+      const status = data && data.status ? data.status.replace(/_/g, " ").toUpperCase() : "WAITING";
+      weatherSetStatus(status, data && data.status === "error" ? "error" : "");
+      $("#weather-updated").textContent = data && data.last_error
+        ? "LAST REQUEST FAILED" : "NOT UPDATED";
+      $("#weather-gti").textContent = "--";
+      $("#weather-energy").textContent = "--";
+      renderWeatherSolarChart(null, "");
+      renderWeatherHourlyRain(null, null);
+      if (data && data.status === "not_configured") {
+        $("#weather-today-title").textContent = "Set a forecast location";
+      }
+      return;
+    }
+
+    const daily = data.data.daily;
+    const hourly = data.data.hourly;
+    renderWeatherHourlyRain(hourly, data.data.timezone || readWeatherLocation()?.timezone || "UTC");
+    const panelWp = Number(data.solar_config?.panel_rated_power_wp) || 580;
+    const panelKwp = panelWp / 1000;
+    const panelPrPercent = Number(data.solar_config?.performance_ratio_percent) || 100;
+    const panelPr = panelPrPercent / 100;
+    $("#weather-panel-wp").textContent = String(panelWp);
+    $("#weather-panel-tilt").textContent = String(data.solar_config?.panel_tilt_deg ?? 10);
+    $("#weather-panel-direction").textContent = data.solar_config?.panel_direction || "South";
+    $("#weather-panel-azimuth").textContent = String(data.solar_config?.panel_azimuth_deg ?? 0);
+    $("#weather-panel-pr").textContent = String(panelPrPercent);
+    $("#weather-energy-foot").textContent = panelWp + " Wp · PR " + panelPrPercent + "%";
+    const count = daily.time.length;
+    const todayIndex = count >= 8 ? 7 : Math.min(0, count - 1);
+    const todayGti = weatherDailySolarExposure(hourly, daily.time[todayIndex]);
+    const todayGrossEnergy = todayGti === null ? null : todayGti * panelKwp * panelPr;
+    const code = daily.weather_code && daily.weather_code[todayIndex];
+    $("#weather-today-title").textContent = weatherCondition(code);
+    $("#weather-high").textContent = weatherNumber(daily.temperature_2m_max?.[todayIndex]);
+    $("#weather-low").textContent = weatherNumber(daily.temperature_2m_min?.[todayIndex]);
+    $("#weather-rain-probability").textContent = weatherNumber(
+      daily.precipitation_probability_max?.[todayIndex], 0);
+    $("#weather-precipitation").textContent = weatherNumber(
+      daily.precipitation_sum?.[todayIndex]);
+    $("#weather-wind").textContent = weatherNumber(
+      daily.wind_speed_10m_max?.[todayIndex]);
+    $("#weather-sunrise").textContent = weatherTime(daily.sunrise?.[todayIndex]);
+    $("#weather-sunset").textContent = weatherTime(daily.sunset?.[todayIndex]);
+    $("#weather-code").textContent = Number.isFinite(Number(code)) ? String(code) : "--";
+    $("#weather-gti").textContent = weatherNumber(todayGti, 2);
+    $("#weather-energy").textContent = weatherNumber(todayGrossEnergy, 2);
+    renderWeatherSolarChart(hourly, daily.time[todayIndex]);
+    $("#weather-count").textContent = count + " DAYS";
+    $("#weather-updated").textContent = data.updated_ago_s === null
+      ? "UPDATED" : "UPDATED " + Math.max(0, Math.floor(Number(data.updated_ago_s) / 60)) + " MIN AGO";
+    weatherSetStatus(data.status === "stale" ? "ONLINE · STALE DATA" : "FORECAST AVAILABLE",
+                     data.status === "stale" ? "error" : "online");
+
+    const list = $("#weather-daily-list");
+    list.replaceChildren();
+    const locale = state.language === "id" ? "id-ID" : "en-US";
+    daily.time.forEach((date, index) => {
+      const type = index < todayIndex ? "history" : index === todayIndex ? "today" : "future";
+      const row = document.createElement("article");
+      row.className = "weather-day " + type;
+      const day = document.createElement("div");
+      day.className = "weather-day-date";
+      const dateLabel = document.createElement("strong");
+      const parsedDate = new Date(date + "T12:00:00Z");
+      dateLabel.textContent = Number.isNaN(parsedDate.getTime()) ? date :
+        new Intl.DateTimeFormat(locale, {timeZone:"UTC", weekday:"short", month:"short", day:"numeric"}).format(parsedDate);
+      const category = document.createElement("small");
+      category.textContent = type === "history" ? "ARCHIVED FORECAST" :
+        type === "today" ? "TODAY" : "FORECAST";
+      day.append(dateLabel, category);
+
+      const condition = document.createElement("div");
+      condition.className = "weather-day-condition";
+      const conditionName = document.createElement("strong");
+      conditionName.textContent = weatherCondition(daily.weather_code?.[index]);
+      const codeText = document.createElement("small");
+      codeText.textContent = "WMO " + (daily.weather_code?.[index] ?? "--");
+      condition.append(conditionName, codeText);
+
+      const values = document.createElement("div");
+      values.className = "weather-day-values";
+      const dayGti = weatherDailySolarExposure(hourly, date);
+      const dayGrossEnergy = dayGti === null ? null : dayGti * panelKwp * panelPr;
+      const ghiMj = daily.shortwave_radiation_sum?.[index];
+      const dayGhi = typeof ghiMj === "number" && Number.isFinite(ghiMj) ? ghiMj / 3.6 : null;
+      const valueItems = [
+        ["PANEL GTI", weatherNumber(dayGti, 2) + " kWh/m²"],
+        ["HORIZONTAL GHI", weatherNumber(dayGhi, 2) + " kWh/m²"],
+        ["GROSS ENERGY", weatherNumber(dayGrossEnergy, 2) + " kWh"],
+        ["HIGH / LOW", weatherNumber(daily.temperature_2m_max?.[index]) + "° / " +
+          weatherNumber(daily.temperature_2m_min?.[index]) + "°C"],
+        ["RAIN CHANCE", weatherNumber(daily.precipitation_probability_max?.[index], 0) + "%"],
+        ["RAIN TOTAL", weatherNumber(daily.precipitation_sum?.[index]) + " mm"],
+        ["WIND", weatherNumber(daily.wind_speed_10m_max?.[index]) + " km/h"]
+      ];
+      valueItems.forEach(([label, value]) => {
+        const item = document.createElement("span");
+        const itemLabel = document.createElement("small");
+        itemLabel.textContent = label;
+        const itemValue = document.createElement("strong");
+        itemValue.textContent = value;
+        item.append(itemLabel, itemValue);
+        values.append(item);
+      });
+      row.append(day, condition, values);
+      list.append(row);
+    });
+  }
+
+  async function refreshWeather() {
+    if (!state.auth.authenticated || state.weatherPending) return;
+    state.weatherPending = true;
+    try {
+      const data = await requestJson("/api/weather");
+      renderWeather(data);
+    } catch (error) {
+      if (error && error.status === 401) {
+        handleAuthenticationExpired();
+        return;
+      }
+      weatherSetStatus("WEATHER API UNAVAILABLE", "error");
+      $("#weather-updated").textContent = error.message || "REQUEST FAILED";
+    } finally {
+      state.weatherPending = false;
+    }
+  }
+
+  async function configureWeatherLocation() {
+    if (state.weatherConfigPending) return;
+    const latitude = Number($("#weather-latitude").value);
+    const longitude = Number($("#weather-longitude").value);
+    const timezone = $("#weather-timezone").value.trim();
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+        !/^[A-Za-z0-9_+/-]{1,48}$/.test(timezone)) {
+      showToast("Enter valid coordinates and an IANA time zone.");
+      return;
+    }
+
+    const location = {latitude, longitude, timezone};
+    storageSet(WEATHER_LOCATION_STORAGE_KEY, JSON.stringify(location));
+    const query = new URLSearchParams({
+      latitude: String(latitude), longitude: String(longitude), timezone
+    });
+    state.weatherConfigPending = true;
+    $("#weather-save-location").disabled = true;
+    weatherSetStatus("SENDING LOCATION");
+    try {
+      await requestJson("/api/weather/location?" + query.toString(), {method:"POST"});
+      state.weatherLocationSent = true;
+      weatherSetStatus("LOCATION ACCEPTED");
+      showToast("Weather location saved. Forecast request queued.");
+      window.setTimeout(refreshWeather, 1200);
+    } catch (error) {
+      if (error && error.status === 401) handleAuthenticationExpired();
+      else {
+        weatherSetStatus("LOCATION REJECTED", "error");
+        showToast(error.message || "Could not set weather location.");
+      }
+    } finally {
+      state.weatherConfigPending = false;
+      $("#weather-save-location").disabled = false;
+    }
+  }
+
+  async function requestWeatherRefresh() {
+    if (state.weatherConfigPending) return;
+    state.weatherConfigPending = true;
+    $("#weather-refresh-button").disabled = true;
+    try {
+      await requestJson("/api/weather/refresh", {method:"POST"});
+      weatherSetStatus("REFRESH QUEUED");
+      window.setTimeout(refreshWeather, 1200);
+    } catch (error) {
+      if (error && error.status === 401) handleAuthenticationExpired();
+      else showToast(error.message || "Weather refresh could not be queued.");
+    } finally {
+      state.weatherConfigPending = false;
+      $("#weather-refresh-button").disabled = false;
+    }
+  }
+
+  function enterWeatherPage() {
+    loadWeatherLocationForm();
+    if (!state.weatherLocationSent) {
+      const saved = readWeatherLocation();
+      if (saved) {
+        $("#weather-latitude").value = String(saved.latitude);
+        $("#weather-longitude").value = String(saved.longitude);
+        $("#weather-timezone").value = saved.timezone;
+        void configureWeatherLocation();
+      } else {
+        void refreshWeather();
+      }
+    } else {
+      void refreshWeather();
+    }
+  }
+
   function showPage(name) {
     if (!pageMeta[name]) name = "home";
     if ((name === "users" || name === "terminal") &&
@@ -658,6 +1104,7 @@
     $("#breadcrumb-current").textContent = translateValue(pageMeta[name].breadcrumb);
     document.title = translateValue(pageMeta[name].title) + " · SIBOS Solar Energy Monitor";
     closeSidebar();
+    if (name === "weather") enterWeatherPage();
     if (name === "files") refreshFiles();
     if (name === "terminal" && isAdminRole()) {
       refreshTerminalLogs();
@@ -3770,6 +4217,8 @@
     $("#logout-button").addEventListener("click", logout);
     $("#telemetry-history-load").addEventListener("click", () => refreshTelemetryHistory(true));
     $("#telemetry-history-missing").addEventListener("change", () => refreshTelemetryHistory(true));
+    $("#weather-location-form").addEventListener("submit", (event) => { event.preventDefault(); configureWeatherLocation(); });
+    $("#weather-refresh-button").addEventListener("click", requestWeatherRefresh);
     $("#users-logout-button").addEventListener("click", logout);
     $$("[data-page-target]").forEach((button) => button.addEventListener("click",() => showPage(button.dataset.pageTarget)));
     $("#menu-button").addEventListener("click",() => $("#sidebar").classList.contains("is-open") ? closeSidebar() : openSidebar());
@@ -3895,6 +4344,7 @@
     window.setInterval(refreshStatus,1000);
     window.setInterval(refreshTelemetry,1000);
     window.setInterval(refreshTelemetryHistory,15000);
+    window.setInterval(() => { if (state.activePage === "weather") refreshWeather(); },20000);
     window.setInterval(() => { if (state.activePage === "files" && !state.filesUploadPending) refreshFiles(); },15000);
     window.setInterval(() => { if (state.activePage === "users") refreshClients(); },1000);
     window.setInterval(() => {

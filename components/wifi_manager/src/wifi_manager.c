@@ -480,8 +480,7 @@ static esp_err_t prepare_recovery_ap(void)
     }
 
     wifi_config_t ap_config = {0};
-    const size_t ssid_length = strnlen(SIBOS_CFG_WIFI_MANAGER_AP_SSID,
-                                      WIFI_MANAGER_AP_SSID_MAX_LEN);
+    const size_t ssid_length = strlen(SIBOS_CFG_WIFI_MANAGER_AP_SSID);
     const size_t password_length = strlen(s_ap_password);
     if (ssid_length == 0U || ssid_length > WIFI_MANAGER_AP_SSID_MAX_LEN ||
         password_length < 8U ||
