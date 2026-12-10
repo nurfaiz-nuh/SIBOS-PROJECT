@@ -21,7 +21,7 @@ idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "include"
     REQUIRES LVGL_copy common
-    PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb esp_driver_uart esp_driver_gpio LGFX_copy
+    PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb esp_driver_uart esp_driver_gpio LGFX_copy ESP_LV_PORT_copy
 )
 # LVGL_copy also compiles for QEMU, so expose diagnostic gates regardless of backend.
 idf_component_get_property(lvgl_lib "LVGL_copy" COMPONENT_LIB)
@@ -88,10 +88,10 @@ endif()
 
 # ESP32-S3 LVGL software-draw SIMD patch. The shim and custom macro header
 # now live inside this graphics component alongside the display port.
-set(LOCAL_PORT_PATH "${CMAKE_SOURCE_DIR}/components/espressif__esp_lvgl_port")
+set(LOCAL_PORT_PATH "${CMAKE_SOURCE_DIR}/components/ESP_LV_PORT_copy")
 
 if(NOT EXISTS "${LOCAL_PORT_PATH}")
-    message(WARNING "[lvgl_graphics] Managed ESP LVGL port not found; S3 SIMD patch is disabled.")
+    message(WARNING "[lvgl_graphics] Local ESP LVGL port source not found; S3 SIMD patch is disabled.")
     return()
 endif()
 

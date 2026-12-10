@@ -27,8 +27,8 @@ This directory contains the application-owned ESP-IDF components and the locally
 | `web_server/` | HTTP service, authentication, and embedded web assets | [README](web_server/README.md) |
 | `wifi_manager/` | Wi-Fi STA, recovery SoftAP, saved networks, and network time | [README](wifi_manager/README.md) |
 | `LGFX_copy/` | Locally maintained LovyanGFX graphics library | [Third-party source notes](THIRD_PARTY.md) |
-| `LVGL_copy/` | Locally maintained LVGL core library | [Third-party source notes](THIRD_PARTY.md) |
-| `espressif__esp_lvgl_port/` | ESP LVGL port and local ESP32-S3 SIMD integration | [Third-party source notes](THIRD_PARTY.md) |
+| `LVGL_copy/` | Locally maintained LVGL core, upstream demos, and optional extended demos | [Third-party source notes](THIRD_PARTY.md) |
+| `ESP_LV_PORT_copy/` | Locally maintained ESP LVGL port and ESP32-S3 SIMD integration | [Third-party source notes](THIRD_PARTY.md) |
 
 ## Component conventions
 

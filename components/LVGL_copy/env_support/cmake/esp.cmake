@@ -2,6 +2,10 @@ include("${CMAKE_CURRENT_LIST_DIR}/version.cmake")
 
 file(GLOB_RECURSE SOURCES ${LVGL_ROOT_DIR}/src/*.c ${LVGL_ROOT_DIR}/src/*.cpp)
 
+# Compile the optional local demos as part of this LVGL component.
+include(${LVGL_ROOT_DIR}/demos_ext/CMakeLists.txt)
+list(APPEND SOURCES ${LV_DEMOS_EXT_SOURCES})
+
 idf_build_get_property(LV_MICROPYTHON LV_MICROPYTHON)
 idf_build_get_property(target IDF_TARGET)
 
@@ -66,10 +70,15 @@ else()
   idf_component_register(SRCS ${SOURCES} ${EXAMPLE_SOURCES} ${DEMO_SOURCES}
       INCLUDE_DIRS ${LVGL_ROOT_DIR} ${LVGL_ROOT_DIR}/src ${LVGL_ROOT_DIR}/../
                    ${LVGL_ROOT_DIR}/examples ${LVGL_ROOT_DIR}/demos
+                   ${LVGL_ROOT_DIR}/demos_ext ${LVGL_ROOT_DIR}/demos_ext/src
       PRIV_REQUIRES ${IDF_COMPONENTS})
 endif()
 
 target_compile_definitions(${COMPONENT_LIB} PUBLIC "-DLV_CONF_INCLUDE_SIMPLE")
+
+if(LV_DEMOS_EXT_DEFINITIONS)
+  target_compile_definitions(${COMPONENT_LIB} PUBLIC ${LV_DEMOS_EXT_DEFINITIONS})
+endif()
 
 if(CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM)
   target_compile_definitions(${COMPONENT_LIB}
