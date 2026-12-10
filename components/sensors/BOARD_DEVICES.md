@@ -190,7 +190,7 @@ A failed initialization affects only that device. The other devices continue
 initializing and polling normally. An unavailable device is retried every
 3 seconds without restarting the ESP32.
 
-Ready devices are polled every `poll_interval_ms` (default 1000 ms). A failed
+Ready devices are polled every `poll_interval_ms` (default 10000 ms). A failed
 read changes that device to `RECOVERING`; subsequent polls continue trying
 its read operation. Three consecutive failed polls trigger deinitialization
 and move it to `UNAVAILABLE`. After its independent 3-second retry interval,
@@ -201,7 +201,7 @@ Connectivity state, init attempt count, consecutive failures, last-success
 monotonic timestamp, next retry timestamp, and last error are copied into
 `device_data_snapshot_t` and are therefore visible through both the
 mutex-protected direct API and the FreeRTOS queue. State changes are logged;
-repeated failures between state transitions are not logged every second.
+repeated failures between state transitions are not logged on every poll.
 
 The current PZEM-004T GPIO19/20 USB Serial/JTAG protection remains in place.
 While those pins are assigned to UART1 and the protected USB peripheral is

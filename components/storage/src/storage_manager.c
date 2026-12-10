@@ -156,6 +156,17 @@ esp_err_t storage_manager_init(void)
         s_flash_io_mutex = xSemaphoreCreateMutex();
         if (s_flash_io_mutex == NULL) return ESP_ERR_NO_MEM;
     }
+#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
+    /* Start this independently of LittleFS state; the mounted fast path below
+     * must not bypass the periodic onboard WS2812 blanking task. */
+    const esp_err_t rgb_led_error = sd_shared_rgb_led_start();
+    if (rgb_led_error == ESP_OK) {
+        ESP_LOGI(TAG, "Periodic shared SD-CS/WS2812 blanking task started");
+    } else {
+        ESP_LOGW(TAG, "Could not start shared SD-CS/RGB-LED task: %s",
+                 esp_err_to_name(rgb_led_error));
+    }
+#endif
 
     if (s_flash_mounted || esp_littlefs_mounted(STORAGE_MANAGER_FLASH_PARTITION)) {
         s_flash_mounted = true;
@@ -197,13 +208,6 @@ esp_err_t storage_manager_init(void)
                  "Existing SPIFFS data, if any, remains untouched.",
                  esp_err_to_name(flash_error));
     }
-#if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
-    const esp_err_t rgb_led_error = sd_shared_rgb_led_start();
-    if (rgb_led_error != ESP_OK) {
-        ESP_LOGW(TAG, "Could not start shared SD-CS/RGB-LED task: %s",
-                 esp_err_to_name(rgb_led_error));
-    }
-#endif
     return ESP_OK;
 }
 

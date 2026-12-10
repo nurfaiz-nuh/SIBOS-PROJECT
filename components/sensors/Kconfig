@@ -23,7 +23,7 @@ menu "Board sensors and peripherals"
     config DEVICES_POLL_INTERVAL_MS
         int "Device polling interval (ms)"
         range 100 60000
-        default 1000
+        default 10000
         help
             Time between monitoring cycles. Each enabled device is polled
             independently within every cycle.

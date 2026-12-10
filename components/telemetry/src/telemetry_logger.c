@@ -21,7 +21,7 @@
 #define TELEMETRY_QUEUE_DEPTH        24U
 #define TELEMETRY_BATCH_SIZE         8U
 #define TELEMETRY_BUFFER_BYTES       2048U
-#define TELEMETRY_FLUSH_INTERVAL_MS  5000U
+#define TELEMETRY_FLUSH_INTERVAL_MS  30000U
 #define TELEMETRY_FILE_FLUSH_GAP_MS  750U
 #define TELEMETRY_TASK_STACK_BYTES   10240U
 #define TELEMETRY_STACK_REPORT_INTERVAL_US (60LL * 1000LL * 1000LL)
@@ -465,7 +465,7 @@ static void telemetry_writer_task(void *argument)
 
         /*
          * Start a batch on the first received sample, then collect until either
-         * the five-second flush deadline or the bounded batch capacity is
+         * the thirty-second flush deadline or the bounded batch capacity is
          * reached. A queue timeout now represents the real flush deadline;
          * it no longer causes a single sample to be written after 250 ms.
          */

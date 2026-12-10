@@ -31,7 +31,7 @@ provides append-only text/CSV primitives for the telemetry component.
   connected to the onboard WS2812 RGB LED data input on this board.
 - `sd_shared_rgb_led.c` time-shares that pad: once shortly after startup and
   then every 60 seconds, it takes the shared SD I/O mutex, waits for current
-  filesystem activity to finish, sends an all-black WS2812 frame through RMT
+  filesystem activity to finish, initializes Espressif's `led_strip` RMT backend (10 MHz, GRB/WS2812) and calls `led_strip_clear`
   while SPI3 is idle, and restores GPIO48 as SD CS output HIGH before releasing
   the mutex. A failed lock or LED update is skipped rather than interrupting
   an SD transaction. Keep other GPIO48 users out of this arrangement.

@@ -1,9 +1,12 @@
 # SD telemetry logger
 
 The telemetry logger consumes the immutable `device_data_snapshot_t` published
-by the Core 0 device monitor. The polling task only copies each snapshot into an
-eight-entry FreeRTOS queue; a lower-priority Core 0 worker batches up to four
-samples and performs SD writes independently.
+by the Core 0 device monitor.
+The device monitor samples at a default interval of 10 seconds and submits
+each completed snapshot to a 24-entry FreeRTOS queue. A lower-priority Core 0
+worker batches up to eight samples and writes them independently, normally
+flushing after a 30-second deadline (whichever comes first: deadline or batch
+capacity).
 
 When local wall-clock time is valid (DS3231 RTC or synchronized system clock),
 CSV files are appended under `/sdcard/SIBOS/Telemetry/YYYY/MM/DD/`. When the

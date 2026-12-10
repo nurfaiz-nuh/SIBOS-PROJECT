@@ -17,7 +17,7 @@ set(storage_private_requires
 if(SIBOS_CFG_DEVICES_ENABLE_SD_CARD)
     list(APPEND storage_sources "src/sd_card.c")
     list(APPEND storage_sources "src/sd_shared_rgb_led.c")
-    list(APPEND storage_private_requires esp_driver_rmt)
+    list(APPEND storage_private_requires led_strip)
 endif()
 
 idf_component_register(
