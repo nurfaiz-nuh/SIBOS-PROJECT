@@ -21,7 +21,7 @@ idf_component_register(
     SRCS ${sources}
     INCLUDE_DIRS "include"
     REQUIRES LVGL_copy common
-    PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb esp_driver_uart esp_driver_gpio LovyanGFX
+    PRIV_REQUIRES esp_lcd esp_lcd_qemu_rgb esp_driver_uart esp_driver_gpio LGFX_copy
 )
 # LVGL_copy also compiles for QEMU, so expose diagnostic gates regardless of backend.
 idf_component_get_property(lvgl_lib "LVGL_copy" COMPONENT_LIB)
@@ -53,7 +53,7 @@ if(CONFIG_DISPLAY_PORT_BACKEND_LGFX)
     # from inside the LVGL_copy component. Inject our include path and the
     # LovyanGFX headers into that target.
     idf_component_get_property(lvgl_lib "LVGL_copy" COMPONENT_LIB)
-    idf_component_get_property(lgfx_lib "LovyanGFX" COMPONENT_LIB)
+    idf_component_get_property(lgfx_lib "LGFX_copy" COMPONENT_LIB)
 
     # The LVGL LovyanGFX translation unit includes lgfx_config.hpp, which
     # consumes board_config.h from the shared common component.
@@ -67,7 +67,7 @@ if(CONFIG_DISPLAY_PORT_BACKEND_LGFX)
         if(lgfx_lib)
             target_link_libraries(${lvgl_lib} PUBLIC ${lgfx_lib})
         else()
-            message(WARNING "[display_port] LovyanGFX target not found")
+            message(WARNING "[display_port] LGFX_copy component target not found")
         endif()
 
         # The LGFX class constructor is referenced from lv_lovyan_gfx.cpp.

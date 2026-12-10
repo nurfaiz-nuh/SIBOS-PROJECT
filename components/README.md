@@ -11,7 +11,7 @@
 
 </div>
 
-This directory contains the application-owned ESP-IDF components. The nested LVGL display group is registered from the project-level `CMakeLists.txt`; external managed components and the LovyanGFX submodule have their own upstream ownership.
+This directory contains the application-owned ESP-IDF components and the locally maintained vendor source trees used by the firmware. The nested LVGL display group is registered from the project-level build configuration. Vendor libraries are tracked as ordinary directories in this repository, not as Git submodules; their upstream origins and baseline revisions are documented in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Component index
 
@@ -26,7 +26,9 @@ This directory contains the application-owned ESP-IDF components. The nested LVG
 | `sys_mon/` | Read-only memory, storage, and uptime telemetry | [README](sys_mon/README.md) |
 | `web_server/` | HTTP service, authentication, and embedded web assets | [README](web_server/README.md) |
 | `wifi_manager/` | Wi-Fi STA, recovery SoftAP, saved networks, and network time | [README](wifi_manager/README.md) |
-| `LovyanGFX/` | Third-party graphics library submodule | Upstream project documentation |
+| `LGFX_copy/` | Locally maintained LovyanGFX graphics library | [Third-party source notes](THIRD_PARTY.md) |
+| `LVGL_copy/` | Locally maintained LVGL core library | [Third-party source notes](THIRD_PARTY.md) |
+| `espressif__esp_lvgl_port/` | ESP LVGL port and local ESP32-S3 SIMD integration | [Third-party source notes](THIRD_PARTY.md) |
 
 ## Component conventions
 
