@@ -233,13 +233,12 @@
           </section>
           <section class="panel weather-hourly-rain-panel">
             <div class="panel-heading"><div><span class="eyebrow">NEXT 24 HOURS</span><h3>Hourly rain and precipitation forecast</h3><p>Precipitation chance, expected amounts, conditions, cloud cover and humidity.</p></div><span class="weather-source" id="weather-hour-count">24 HOURS</span></div>
-            <div class="weather-hourly-rain-wrap">
-              <table class="weather-hourly-rain-table" aria-label="Next 24 hours of hourly rain and weather forecast">
-                <thead><tr><th>HOUR ENDING</th><th>PRECIPITATION CHANCE</th><th>PRECIPITATION</th><th>RAIN</th><th>SHOWERS</th><th>WEATHER CONDITION</th><th>CLOUD COVER</th><th>RELATIVE HUMIDITY</th></tr></thead>
-                <tbody id="weather-hourly-rain-body"><tr><td colspan="8">Waiting for hourly forecast data</td></tr></tbody>
-              </table>
+            <div class="weather-hourly-rain-wrap" aria-label="Next 24 hours of hourly rain and weather forecast">
+              <div class="weather-hourly-rain-track" id="weather-hourly-rain-body" aria-live="polite">
+                <article class="weather-hour-card weather-hour-card-empty">Waiting for hourly forecast data</article>
+              </div>
             </div>
-            <p class="metric-foot weather-hourly-rain-note">Precipitation probability, precipitation, rain and showers describe the hour ending at the listed time. Precipitation is the total (rain + showers + snow); Rain and Showers are its components. Weather code reflects clouds and fog at the listed time, and precipitation during the preceding hour. Cloud cover and relative humidity are measured at the listed time.</p>
+            <p class="metric-foot weather-hourly-rain-note">Each card shows the local hour, weather condition, precipitation probability and expected amounts. Cloud cover and relative humidity are measured at the listed time.</p>
           </section>
           <section class="panel chart-panel weather-solar-chart-panel">
             <div class="panel-heading"><div><span class="eyebrow">HOURLY SOLAR RESOURCE</span><h3>Solar radiation profile</h3><p>Global horizontal and panel-plane irradiance · W/m²</p></div><span class="weather-source">TODAY · HOURLY</span></div>

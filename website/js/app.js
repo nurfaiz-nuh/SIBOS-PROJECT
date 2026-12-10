@@ -766,6 +766,23 @@
     return day + " " + time;
   }
 
+  function weatherConditionIcon(code, timestamp) {
+    const hour = Number(typeof timestamp === "string" ? timestamp.slice(11, 13) : 12);
+    if (hour >= 5 && hour < 7) return {symbol:"🌅", label:"Sunrise"};
+    if (hour >= 17 && hour < 19 && Number(code) <= 3) return {symbol:"🌇", label:"Sunset"};
+    const value = Number(code);
+    if (value === 0) return {symbol: hour >= 19 || hour < 5 ? "🌙" : "☀️", label:"Clear sky"};
+    if (value <= 2) return {symbol:"🌤️", label:"Partly cloudy"};
+    if (value === 3) return {symbol:"☁️", label:"Overcast"};
+    if (value === 45 || value === 48) return {symbol:"🌫️", label:"Fog"};
+    if (value >= 51 && value <= 57) return {symbol:"🌦️", label:"Drizzle"};
+    if (value >= 61 && value <= 67) return {symbol: value >= 65 ? "🌧️" : "🌦️", label: value >= 65 ? "Heavy rain" : "Rain"};
+    if (value >= 71 && value <= 77 || value >= 85 && value <= 86) return {symbol:"🌨️", label:"Snow"};
+    if (value >= 80 && value <= 82) return {symbol: value === 82 ? "🌧️" : "🌦️", label: value === 82 ? "Heavy showers" : "Rain showers"};
+    if (value >= 95) return {symbol:"⛈️", label:"Thunderstorm"};
+    return {symbol:"🌥️", label:"Variable conditions"};
+  }
+
   function renderWeatherHourlyRain(hourly, timezone) {
     const body = $("#weather-hourly-rain-body");
     const count = $("#weather-hour-count");
@@ -773,13 +790,11 @@
     body.replaceChildren();
 
     if (!hourly || !Array.isArray(hourly.time)) {
-      const row = document.createElement("tr");
-      const cell = document.createElement("td");
-      cell.colSpan = 8;
-      cell.textContent = translateValue("Waiting for hourly forecast data");
-      row.append(cell);
-      body.append(row);
-      count.textContent = "24 HOURS";
+      const card = document.createElement("article");
+      card.className = "weather-hour-card weather-hour-card-empty";
+      card.textContent = translateValue("Waiting for hourly forecast data");
+      body.append(card);
+      count.textContent = translateValue("24 HOURS");
       return;
     }
 
@@ -790,38 +805,73 @@
     ).filter(index => index >= 0).slice(0, 24);
 
     if (indexes.length === 0) {
-      const row = document.createElement("tr");
-      const cell = document.createElement("td");
-      cell.colSpan = 8;
-      cell.textContent = translateValue("Waiting for hourly forecast data");
-      row.append(cell);
-      body.append(row);
-      count.textContent = "0 HOURS";
+      const card = document.createElement("article");
+      card.className = "weather-hour-card weather-hour-card-empty";
+      card.textContent = translateValue("Waiting for hourly forecast data");
+      body.append(card);
+      count.textContent = translateValue("0 HOURS");
       return;
     }
 
     const locale = state.language === "id" ? "id-ID" : "en-US";
     indexes.forEach(index => {
-      const row = document.createElement("tr");
       const timestamp = hourly.time[index];
-      const values = [
-        weatherHourLabel(timestamp, localClock.date, locale),
-        weatherNumber(hourly.precipitation_probability?.[index], 0) + "%",
-        weatherNumber(hourly.precipitation?.[index]) + " mm",
-        weatherNumber(hourly.rain?.[index]) + " mm",
-        weatherNumber(hourly.showers?.[index]) + " mm",
-        weatherCondition(hourly.weather_code?.[index]),
-        weatherNumber(hourly.cloud_cover?.[index], 0) + "%",
-        weatherNumber(hourly.relative_humidity_2m?.[index], 0) + "%"
-      ];
-      values.forEach(value => {
-        const cell = document.createElement("td");
-        cell.textContent = value;
-        row.append(cell);
-      });
-      body.append(row);
+      const condition = weatherConditionIcon(hourly.weather_code?.[index], timestamp);
+      const probability = hourly.precipitation_probability?.[index];
+      const precipitation = hourly.precipitation?.[index];
+      const rain = hourly.rain?.[index];
+      const showers = hourly.showers?.[index];
+      const cloud = hourly.cloud_cover?.[index];
+      const humidity = hourly.relative_humidity_2m?.[index];
+      const card = document.createElement("article");
+      card.className = "weather-hour-card";
+      const top = document.createElement("div");
+      top.className = "weather-hour-card-top";
+      const time = document.createElement("strong");
+      time.className = "weather-hour-time";
+      time.textContent = weatherHourLabel(timestamp, localClock.date, locale);
+      const icon = document.createElement("span");
+      icon.className = "weather-hour-icon";
+      icon.setAttribute("role", "img");
+      icon.setAttribute("aria-label", condition.label);
+      icon.textContent = condition.symbol;
+      top.append(time, icon);
+
+      const label = document.createElement("div");
+      label.className = "weather-hour-condition";
+      label.textContent = weatherCondition(hourly.weather_code?.[index]);
+
+      const chance = document.createElement("div");
+      chance.className = "weather-hour-chance";
+      const chanceLabel = document.createElement("span");
+      chanceLabel.textContent = "RAIN CHANCE";
+      const chanceValue = document.createElement("strong");
+      chanceValue.textContent = weatherNumber(probability, 0) + "%";
+      chance.append(chanceLabel, chanceValue);
+
+      const amount = document.createElement("div");
+      amount.className = "weather-hour-amount";
+      amount.innerHTML = "";
+      const addMetric = (name, value) => {
+        const metric = document.createElement("span");
+        const key = document.createElement("small");
+        const reading = document.createElement("strong");
+        key.textContent = name;
+        reading.textContent = weatherNumber(value, 1) + " mm";
+        metric.append(key, reading);
+        amount.append(metric);
+      };
+      addMetric("PRECIP.", precipitation);
+      addMetric("RAIN", rain);
+      addMetric("SHOWERS", showers);
+
+      const details = document.createElement("div");
+      details.className = "weather-hour-details";
+      details.textContent = "☁ " + weatherNumber(cloud, 0) + "%  ·  💧 " + weatherNumber(humidity, 0) + "%";
+      card.append(top, label, chance, amount, details);
+      body.append(card);
     });
-    count.textContent = indexes.length + " HOURS";
+    count.textContent = translateValue(indexes.length + " HOURS");
   }
 
   function weatherCondition(code) {
@@ -941,6 +991,13 @@
     const list = $("#weather-daily-list");
     list.replaceChildren();
     const locale = state.language === "id" ? "id-ID" : "en-US";
+    const dailyGrossEnergies = daily.time.map(date => {
+      const gti = weatherDailySolarExposure(hourly, date);
+      return gti === null ? null : gti * panelKwp * panelPr;
+    });
+    const validGrossEnergies = dailyGrossEnergies.filter(value =>
+      typeof value === "number" && Number.isFinite(value) && value >= 0);
+    const maxGrossEnergy = validGrossEnergies.length ? Math.max(...validGrossEnergies) : 0;
     daily.time.forEach((date, index) => {
       const type = index < todayIndex ? "history" : index === todayIndex ? "today" : "future";
       const row = document.createElement("article");
@@ -964,10 +1021,32 @@
       codeText.textContent = "WMO " + (daily.weather_code?.[index] ?? "--");
       condition.append(conditionName, codeText);
 
+      const dayGti = weatherDailySolarExposure(hourly, date);
+      const dayGrossEnergy = dailyGrossEnergies[index];
+      const energyRatio = dayGrossEnergy === null || maxGrossEnergy <= 0
+        ? null : Math.max(0, Math.min(1, dayGrossEnergy / maxGrossEnergy));
+      const energyBar = document.createElement("div");
+      energyBar.className = "weather-day-energy" + (energyRatio === null ? " no-data" : "");
+      energyBar.setAttribute("role", "img");
+      energyBar.setAttribute("aria-label", "Estimated gross energy: " +
+        (dayGrossEnergy === null ? "unavailable" : weatherNumber(dayGrossEnergy, 2) + " kWh"));
+      const energyTrack = document.createElement("div");
+      energyTrack.className = "weather-day-energy-track";
+      const energyFill = document.createElement("div");
+      energyFill.className = "weather-day-energy-fill";
+      if (energyRatio !== null) {
+        energyFill.style.setProperty("--energy-ratio", energyRatio.toFixed(4));
+        energyFill.style.setProperty("--energy-hue", String(8 + energyRatio * 112));
+        energyFill.style.setProperty("--energy-height", (8 + energyRatio * 60) + "px");
+      }
+      const energyValue = document.createElement("strong");
+      energyValue.className = "weather-day-energy-value";
+      energyValue.textContent = dayGrossEnergy === null ? "-- kWh" : weatherNumber(dayGrossEnergy, 2) + " kWh";
+      energyTrack.append(energyFill);
+      energyBar.append(energyValue, energyTrack);
+
       const values = document.createElement("div");
       values.className = "weather-day-values";
-      const dayGti = weatherDailySolarExposure(hourly, date);
-      const dayGrossEnergy = dayGti === null ? null : dayGti * panelKwp * panelPr;
       const ghiMj = daily.shortwave_radiation_sum?.[index];
       const dayGhi = typeof ghiMj === "number" && Number.isFinite(ghiMj) ? ghiMj / 3.6 : null;
       const valueItems = [
@@ -989,7 +1068,7 @@
         item.append(itemLabel, itemValue);
         values.append(item);
       });
-      row.append(day, condition, values);
+      row.append(day, condition, energyBar, values);
       list.append(row);
     });
   }

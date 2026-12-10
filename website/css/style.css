@@ -945,3 +945,74 @@ html[data-theme="light"] .capacity-model-notice {
 #weather-state.online i{background:var(--green)}
 #weather-state.error{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent);border-color:color-mix(in srgb,var(--red) 30%,transparent)}
 #weather-state.error i{background:var(--red)}
+
+/* Horizontal 15-day solar series with energy-relative bar coloring. */
+.weather-day-list{display:flex;flex-direction:row;gap:14px;overflow-x:auto;overflow-y:hidden;padding:14px 16px 18px;scroll-snap-type:x mandatory;scroll-padding-inline:16px;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.weather-day{display:flex;flex:0 0 286px;min-width:286px;flex-direction:column;align-items:stretch;gap:12px;padding:14px;border:1px solid var(--border);border-top:3px solid var(--border);border-radius:12px;scroll-snap-align:start;background:color-mix(in srgb,var(--panel) 84%,transparent)}
+.weather-day.history{border-top-color:var(--purple);border-left-color:var(--border)}
+.weather-day.today{border-top-color:var(--green);border-left-color:var(--border)}
+.weather-day.future{border-top-color:var(--accent);border-left-color:var(--border)}
+.weather-day-date,.weather-day-condition{width:100%}
+.weather-day-condition{align-items:flex-start;text-align:left}
+.weather-day-energy{display:flex;min-height:106px;flex-direction:column;justify-content:flex-end;gap:7px;padding:8px 10px 10px;border:1px solid color-mix(in srgb,var(--border) 75%,transparent);border-radius:9px;background:color-mix(in srgb,var(--panel) 72%,transparent)}
+.weather-day-energy-value{font-size:10px;font-weight:850;font-variant-numeric:tabular-nums}
+.weather-day-energy-track{display:flex;width:100%;height:68px;align-items:flex-end;overflow:hidden;border-radius:5px;background:color-mix(in srgb,var(--muted) 10%,transparent)}
+.weather-day-energy-fill{width:100%;height:var(--energy-height,8px);border-radius:5px 5px 2px 2px;background:hsl(var(--energy-hue,8) 78% 48%);box-shadow:0 0 18px color-mix(in srgb,hsl(var(--energy-hue,8) 78% 48%) 24%,transparent);transition:height .35s ease,background-color .35s ease}
+.weather-day-energy.no-data .weather-day-energy-fill{height:8px;background:var(--muted);opacity:.35}
+.weather-day-values{width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;padding-top:2px}
+.weather-day-values>span{min-height:30px;gap:4px}
+.weather-day-values small{font-size:7px}
+.weather-day-values strong{font-size:10px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:590px){.weather-day-list{gap:11px;padding:12px 12px 16px;scroll-padding-inline:12px}.weather-day{flex-basis:270px;min-width:270px;padding:12px}.weather-day-values{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Swipeable 24-hour forecast cards, matching the glass-like preview. */
+.weather-hourly-rain-wrap{width:100%;overflow-x:auto;overflow-y:hidden;padding:8px 16px 16px;scroll-snap-type:x mandatory;scroll-padding-inline:16px;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.weather-hourly-rain-track{display:flex;flex-direction:row;align-items:stretch;gap:12px;width:max-content;min-width:100%;padding:4px 2px 10px}
+.weather-hour-card{position:relative;display:flex;flex:0 0 174px;min-width:174px;min-height:220px;flex-direction:column;gap:10px;padding:13px;border:1px solid color-mix(in srgb,var(--border) 70%,transparent);border-radius:14px;scroll-snap-align:start;background:linear-gradient(155deg,color-mix(in srgb,var(--panel) 64%,transparent),color-mix(in srgb,var(--panel) 36%,transparent));box-shadow:0 8px 22px color-mix(in srgb,#000 9%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.weather-hour-card:first-child{margin-left:2px}
+.weather-hour-card:last-child{margin-right:2px}
+.weather-hour-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.weather-hour-time{font-size:12px;font-weight:900;font-variant-numeric:tabular-nums}
+.weather-hour-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:color-mix(in srgb,var(--accent) 10%,transparent);font-size:25px;line-height:1}
+.weather-hour-condition{min-height:28px;color:var(--muted);font-size:9px;font-weight:750;line-height:1.35}
+.weather-hour-chance{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 9px;border:1px solid color-mix(in srgb,var(--accent) 18%,transparent);border-radius:9px;background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.weather-hour-chance span{color:var(--muted);font-size:7px;font-weight:850;letter-spacing:.06em}
+.weather-hour-chance strong{color:var(--accent);font-size:15px;font-weight:950;font-variant-numeric:tabular-nums}
+.weather-hour-amount{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.weather-hour-amount>span{display:flex;min-width:0;flex-direction:column;gap:4px;padding:6px 4px;border-radius:7px;background:color-mix(in srgb,var(--panel) 52%,transparent);text-align:center}
+.weather-hour-amount small{color:var(--muted);font-size:6px;font-weight:850;letter-spacing:.02em}
+.weather-hour-amount strong{font-size:8px;font-weight:850;font-variant-numeric:tabular-nums}
+.weather-hour-details{margin-top:auto;padding-top:7px;border-top:1px solid color-mix(in srgb,var(--border) 65%,transparent);color:var(--muted);font-size:8px;font-weight:700;font-variant-numeric:tabular-nums}
+.weather-hour-card-empty{justify-content:center;align-items:center;min-height:140px;color:var(--muted);font-size:10px;text-align:center}
+.weather-hourly-rain-note{padding:0 16px 14px;line-height:1.5}
+.weather-day{background:linear-gradient(155deg,color-mix(in srgb,var(--panel) 62%,transparent),color-mix(in srgb,var(--panel) 34%,transparent));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 8px 22px color-mix(in srgb,#000 8%,transparent)}
+.weather-day-energy{background:color-mix(in srgb,var(--panel) 38%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.weather-day-energy-track{background:color-mix(in srgb,var(--muted) 7%,transparent)}
+.weather-day-energy-fill{background:hsl(var(--energy-hue,8) 78% 52% / .78);box-shadow:0 0 22px hsl(var(--energy-hue,8) 78% 52% / .24);border:1px solid hsl(var(--energy-hue,8) 78% 60% / .35)}
+.weather-day-energy.no-data .weather-day-energy-fill{background:color-mix(in srgb,var(--muted) 35%,transparent);box-shadow:none}
+@media(max-width:590px){.weather-hourly-rain-wrap{padding:7px 12px 14px;scroll-padding-inline:12px}.weather-hourly-rain-track{gap:10px}.weather-hour-card{flex-basis:164px;min-width:164px;padding:12px}}
+
+
+/* Unified glass-card treatment for both weather forecast carousels. */
+.weather-hour-card,
+.weather-day {
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 14px;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--panel) 64%, transparent), color-mix(in srgb, var(--panel) 36%, transparent));
+  box-shadow: 0 8px 22px color-mix(in srgb, #000 9%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.weather-day.history { box-shadow: inset 0 3px 0 var(--purple), 0 8px 22px color-mix(in srgb, #000 9%, transparent); }
+.weather-day.today { box-shadow: inset 0 3px 0 var(--green), 0 8px 22px color-mix(in srgb, #000 9%, transparent); }
+.weather-day.future { box-shadow: inset 0 3px 0 var(--accent), 0 8px 22px color-mix(in srgb, #000 9%, transparent); }
+.weather-day-energy {
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  border-radius: 12px;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--panel) 42%, transparent), color-mix(in srgb, var(--panel) 24%, transparent));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.weather-day-energy-track { background: color-mix(in srgb, var(--muted) 7%, transparent); }
+.weather-day-energy-fill { background: hsl(var(--energy-hue, 8) 78% 52% / .78); box-shadow: 0 0 22px hsl(var(--energy-hue, 8) 78% 52% / .24); border: 1px solid hsl(var(--energy-hue, 8) 78% 60% / .35); }
+.weather-day-energy.no-data .weather-day-energy-fill { background: color-mix(in srgb, var(--muted) 35%, transparent); box-shadow: none; }
