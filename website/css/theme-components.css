@@ -1,0 +1,245 @@
+/* Theme-aware language controls and persistent dashboard scale. */
+body{zoom:var(--page-scale,1)}
+.language-toggle{min-width:36px;padding:0 9px;color:var(--text);background:var(--panel);border-color:var(--border);font-size:10px;font-weight:850;letter-spacing:.05em}
+.language-toggle:hover{color:var(--accent);background:var(--card);border-color:var(--accent)}
+.language-choice{color:var(--text);background:var(--card);border-color:var(--border)}
+.language-choice>strong{color:var(--text)}
+.language-choice>small{color:var(--muted)}
+.language-choice .theme-swatch{color:var(--text);background:var(--panel);border-color:var(--border)}
+.scale-options{grid-template-columns:repeat(3,minmax(0,1fr))}
+.scale-choice{min-height:67px;align-content:center;justify-items:center;text-align:center}
+.scale-choice>strong{font-size:12px}
+@media(max-width:590px){.language-toggle{min-width:33px;padding:0 7px}.scale-options{gap:7px}.scale-choice{padding:9px 5px}}
+
+
+/* Consistent animated focus for information cards and dashboard panels. */
+@property --card-border-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes card-border-orbit {
+  to { --card-border-angle: 360deg; }
+}
+@keyframes card-border-touch {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb,var(--accent) 0%,transparent); }
+  55% { box-shadow: 0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent); }
+  100% { box-shadow: 0 0 0 1px color-mix(in srgb,var(--accent) 10%,transparent); }
+}
+.info-card,.metric-card,.panel,.auth-card,.file-preview,.storage-dialog {
+  position: relative;
+  isolation: isolate;
+  transition: transform .18s ease,border-color .18s ease,box-shadow .18s ease,
+              background-color .18s ease;
+}
+.info-card::after,.metric-card::after,.panel::after,.auth-card::after,.file-preview::after,.storage-dialog::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--card-border-angle),
+    transparent 0deg 245deg,
+    color-mix(in srgb,var(--accent) 82%,#ffffff) 274deg,
+    color-mix(in srgb,var(--green) 76%,var(--accent)) 302deg,
+    transparent 330deg 360deg
+  );
+  opacity: 0;
+  pointer-events: none;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  transition: opacity .18s ease;
+}
+@media (hover:hover) and (pointer:fine) {
+  .info-card:hover,.metric-card:hover,.panel:hover,.auth-card:hover,.file-preview:hover,.storage-dialog:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb,var(--accent) 70%,var(--border));
+    box-shadow: 0 12px 28px color-mix(in srgb,var(--accent) 10%,transparent),var(--shadow);
+  }
+  .info-card:hover::after,.metric-card:hover::after,.panel:hover::after,
+  .auth-card:hover::after,.file-preview:hover::after,.storage-dialog:hover::after,
+  .info-card:focus-within::after,.metric-card:focus-within::after,.panel:focus-within::after,
+.auth-card:focus-within::after,.file-preview:focus-within::after,.storage-dialog:focus-within::after {
+    opacity: 1;
+    animation: card-border-orbit 2.6s linear infinite;
+  }
+}
+.info-card:focus-within,.metric-card:focus-within,.panel:focus-within,
+.auth-card:focus-within,.file-preview:focus-within,.storage-dialog:focus-within {
+  border-color: color-mix(in srgb,var(--accent) 70%,var(--border));
+}
+.info-card:focus-within::after,.metric-card:focus-within::after,.panel:focus-within::after {
+  opacity: 1;
+  animation: card-border-orbit 2.6s linear infinite;
+}
+
+
+@media (hover:none), (pointer:coarse) {
+  .info-card:active,.metric-card:active,.panel:active,
+  .auth-card:active,.file-preview:active,.storage-dialog:active {
+    border-color: color-mix(in srgb,var(--accent) 75%,var(--border));
+    box-shadow: 0 0 0 2px color-mix(in srgb,var(--accent) 17%,transparent);
+  }
+  .info-card:active::after,.metric-card:active::after,.panel:active::after,
+  .auth-card:active::after,.file-preview:active::after,.storage-dialog:active::after {
+    opacity: 1;
+    animation: card-border-orbit .55s linear 1;
+  }
+}
+
+/* Rows respond consistently in System Health, account management, and client monitor. */
+.component-row,.client-row,.registered-user-row,.remembered-session-row,.detail-list>div,
+.auth-account-details>div,.file-row {
+  border-radius: 7px;
+  transition: background-color .16s ease,border-color .16s ease,
+              box-shadow .16s ease,transform .16s ease;
+}
+@media (hover:hover) and (pointer:fine) {
+  .component-row:hover,.client-row:hover,.registered-user-row:hover,.remembered-session-row:hover,
+  .detail-list>div:hover,.auth-account-details>div:hover,.file-row:hover {
+    background: color-mix(in srgb,var(--accent) 8%,transparent);
+    box-shadow: inset 3px 0 0 color-mix(in srgb,var(--accent) 70%,var(--green));
+  }
+}
+.component-row:active,.client-row:active,.registered-user-row:active,.remembered-session-row:active,
+.detail-list>div:active,.auth-account-details>div:active,.file-row:active {
+  background: color-mix(in srgb,var(--accent) 12%,transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+  animation: card-border-touch .42s ease-out 1;
+}
+.component-row:focus-within,.client-row:focus-within,.registered-user-row:focus-within,.remembered-session-row:focus-within,
+.detail-list>div:focus-within,.auth-account-details>div:focus-within,.file-row:focus-within {
+  background: color-mix(in srgb,var(--accent) 8%,transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* A distinct, accessible notice for the unconfigured LiFePO4 capacity model. */
+.capacity-model-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin-top: 12px;
+  padding: 7px 10px;
+  color: var(--orange);
+  background: color-mix(in srgb,var(--orange) 10%,transparent);
+  border: 1px solid color-mix(in srgb,var(--orange) 35%,var(--border));
+  border-radius: 8px;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: .085em;
+}
+.capacity-model-notice svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+.capacity-model-notice strong {
+  overflow-wrap: anywhere;
+}
+
+/* Improve small telemetry/snapshot labels against the light palette. */
+html[data-theme="light"] {
+  --muted: #526277;
+  --orange: #925d00;
+}
+html[data-theme="light"] .awaiting-tag {
+  color: #805300;
+  background: #fff3cf;
+  border-color: #d9ad54;
+}
+html[data-theme="light"] .capacity-model-notice {
+  color: #805300;
+  background: #fff4d7;
+  border-color: #d9ad54;
+}
+
+/* Native text selection uses the interface's teal accent in both themes. */
+::selection {
+  color: #f0fdfa;
+  background: #0f766e;
+}
+::-moz-selection {
+  color: #f0fdfa;
+  background: #0f766e;
+}
+
+@media(prefers-reduced-motion:reduce) {
+  .info-card,.metric-card,.panel,.auth-card,.file-preview,.storage-dialog,
+  .component-row,.client-row,.registered-user-row,.remembered-session-row,.detail-list>div,
+  .auth-account-details>div,.file-row {
+    animation: none !important;
+    transition: none !important;
+  }
+  .info-card::after,.metric-card::after,.panel::after,
+  .auth-card::after,.file-preview::after,.storage-dialog::after {
+    animation: none !important;
+  }
+}
+
+
+/* Match the row hover geometry across the four dashboard/account panels. */
+/* System Health follows the edge-to-edge panel layout used by the client monitor. */
+.component-panel {
+  padding: 0;
+  overflow: hidden;
+}
+.component-panel .panel-heading {
+  padding: 17px;
+  border-bottom: 1px solid var(--border);
+}
+.component-list {
+  margin-top: 0;
+}
+.component-row {
+  min-height: 48px;
+  padding: 13px 17px;
+  border-bottom-color: var(--border);
+}
+
+/* Account Security moves its spacing onto each row, like Account Management. */
+.account-security-content {
+  padding: 0 0 17px;
+}
+.account-security .auth-account-details {
+  margin: 0;
+  gap: 0;
+}
+.account-security .auth-account-details > div {
+  min-height: 46px;
+  padding: 10px 17px;
+  gap: 18px;
+}
+.account-security .account-actions {
+  margin: 16px 17px 0;
+}
+
+@media (max-width: 590px) {
+  .component-row {
+    min-height: 46px;
+    padding: 12px;
+  }
+  .account-security-content {
+    padding: 0 0 15px;
+  }
+  .account-security .auth-account-details > div {
+    gap: 10px;
+  }
+}
+
+
+/* Keep each live battery metadata reading and its unit on one line. */
+.battery-meta b,
+.battery-meta b [data-telemetry-value] {
+  white-space: nowrap;
+}
+.battery-meta b [data-telemetry-value] {
+  display: inline;
+}
+

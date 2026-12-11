@@ -17,8 +17,12 @@
 The browser UI source of truth is this directory:
 
 - `index.html` — responsive dashboard, page sections and authentication gate.
-- `css/style.css` — desktop/tablet/mobile layout and dark/light palettes.
-- `js/app.js` — screen navigation, first-use setup/login/logout, status/telemetry polling, session charts, file listing and GPIO control.
+- `css/` — ordered CSS sections: `base-dashboard.css`, `clients-storage.css`, `theme-components.css`, `accounts.css`, `terminal-storage.css` and `weather.css`.
+- `js/` — ordered JavaScript sections: `core.js`, `weather.js`, `dashboard.js`, `storage.js`, `clients.js`, `accounts.js`, `controls-auth.js`, `terminal.js` and `app.js`.
+
+The CSS and JavaScript source files are concatenated by `components/web_server/CMakeLists.txt` during CMake configuration. Firmware still embeds and serves exactly one `/css/style.css` and one `/js/app.js` asset. This keeps the browser request count, existing HTTP routes, content-security policy, and shared JavaScript scope unchanged while making the source easier to maintain. CMake tracks the source modules as configure dependencies, so editing a module regenerates the embedded bundle on the next build.
+
+Keep the module order in CMake intact: the CSS order preserves the original cascade, and the JavaScript order preserves the original single IIFE/private scope. The last JavaScript module contains the event binding and initialization entry point.
 
 ## ESP32-S3 use
 
@@ -40,10 +44,11 @@ The UI stores only the browser's theme preference in local storage. Passwords an
 
 ## Local static preview
 
-You can preview layout and theme styling without a device:
+Generate the two bundled browser assets and a preview directory, then serve it:
 
 ```sh
-python3 -m http.server 8080 --directory website
+python3 website/build_preview.py
+python3 -m http.server 8080 --directory website/preview
 ```
 
 Open `http://localhost:8080`. The preview does not provide the firmware authentication service, device APIs, telemetry, storage listing or GPIO control.

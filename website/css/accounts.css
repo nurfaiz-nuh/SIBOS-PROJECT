@@ -1,0 +1,172 @@
+/* Account-management actions and credential forms. */
+.admin-credentials-form {
+  border-top: 1px solid var(--border);
+}
+.admin-credentials-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.admin-credentials-heading strong {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 750;
+}
+.admin-credentials-heading small {
+  color: var(--muted);
+  font-size: 8px;
+}
+.admin-credential-fields {
+  grid-template-columns: repeat(3,minmax(0,1fr));
+}
+.registered-user-identity {
+  flex: 1;
+}
+.registered-user-actions {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  justify-self: stretch;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.account-row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 29px;
+  padding: 0 9px;
+  color: var(--accent);
+  background: var(--card);
+  border: 1px solid color-mix(in srgb,var(--accent) 32%,var(--border));
+  border-radius: 7px;
+  font-size: 7px;
+  font-weight: 850;
+  letter-spacing: .055em;
+  cursor: pointer;
+  transition: background-color .16s ease,border-color .16s ease,transform .16s ease;
+}
+.account-row-action svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: 0 0 auto;
+}
+.account-row-action span { white-space: nowrap; }
+.account-row-action:hover:not(:disabled) {
+  background: color-mix(in srgb,var(--accent) 9%,var(--card));
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+.account-row-action.role {
+  color: var(--green);
+  background: color-mix(in srgb,var(--green) 10%,var(--card));
+  border-color: color-mix(in srgb,var(--green) 42%,var(--border));
+}
+.account-row-action.role:hover:not(:disabled) {
+  background: color-mix(in srgb,var(--green) 17%,var(--card));
+  border-color: var(--green);
+}
+.account-row-action.danger {
+  color: var(--red);
+  border-color: color-mix(in srgb,var(--red) 35%,var(--border));
+}
+.account-row-action.danger:hover:not(:disabled) {
+  background: color-mix(in srgb,var(--red) 9%,var(--card));
+  border-color: var(--red);
+}
+.account-row-action:disabled {
+  opacity: .5;
+  cursor: wait;
+}
+.account-confirm-dialog{width:min(100%,460px)}
+.account-confirm-message{margin:16px 0;color:var(--text);font-size:11px;line-height:1.65;overflow-wrap:anywhere}
+.account-role-choice{display:flex;flex-direction:column;gap:7px;margin:14px 0 8px;color:var(--muted);font-size:8px;font-weight:850;letter-spacing:.1em}
+.account-role-choice select{width:100%;min-height:39px;padding:0 11px;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:8px;font:inherit;font-size:11px;letter-spacing:normal}
+.account-role-choice select:focus{outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:1px}
+
+.account-confirm-message.error{color:var(--red)}
+.account-confirm-dialog .storage-dialog-footer{margin-top:4px}
+.account-confirm-dialog .account-dialog-actions .action-danger{
+  color:#fff;background:var(--red);border-color:var(--red)
+}
+.account-password-dialog > form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+}
+.account-password-dialog .storage-dialog-heading p strong {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.member-password-fields {
+  grid-template-columns: repeat(2,minmax(0,1fr));
+}
+.account-password-dialog .account-create-feedback {
+  margin: 0;
+}
+.account-dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 800px) {
+  .registered-user-row {
+    grid-template-columns: minmax(0,1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .registered-user-identity { grid-column: 1; grid-row: 1; }
+  .registered-user-role { grid-column: 2; grid-row: 1; }
+  .registered-user-actions {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-width: 0;
+    width: auto;
+    justify-self: start;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  .account-row-action { min-height: 28px; padding: 0 7px; gap: 4px; }
+}
+@media (max-width: 590px) {
+  .registered-user-row {
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 6px;
+    padding: 10px;
+  }
+  .registered-user-actions { gap: 4px; }
+  .registered-user-role { font-size: 6px; padding: 3px 5px; }
+  .account-row-action { min-height: 27px; padding: 0 7px; gap: 4px; font-size: 7px; }
+  .account-row-action svg { width: 11px; height: 11px; }
+  .admin-credential-fields,.member-password-fields {
+    grid-template-columns: minmax(0,1fr);
+  }
+  .account-password-dialog .storage-dialog-footer,
+  .account-confirm-dialog .storage-dialog-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .account-dialog-actions {
+    width: 100%;
+  }
+  .account-dialog-actions .action-button {
+    flex: 1;
+  }
+}
+
+/* Battery fill rectangles are driven only by a valid SOC percentage. */
+.battery-icon-fill{fill:currentColor;stroke:none}
+.nav-link svg.nav-battery-icon{width:26px;height:25px;flex:0 0 auto;margin-right:-8px;overflow:visible}
+.nav-link svg.nav-battery-icon .battery-badge path,.nav-link svg.nav-battery-icon .battery-badge rect{fill:none;stroke:currentColor;stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round}
+
