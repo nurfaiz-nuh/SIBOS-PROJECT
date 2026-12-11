@@ -1,4 +1,5 @@
 #include "widgets/ui_theme.h"
+#include "widgets/ui_theme_config.h"
 
 #include "widgets/ui_components.h"
 #include "widgets/insert_wifi.h"
@@ -65,13 +66,13 @@ static const uint32_t s_dark_palette[THEME_COLOR_COUNT] = {
 };
 
 static const uint32_t s_light_palette[THEME_COLOR_COUNT] = {
-    0xF4F7FB, /* background */
-    0xE8EEF5, /* panel */
+    UI_ILI9341_LIGHT_BACKGROUND, /* background */
+    UI_ILI9341_LIGHT_PANEL,      /* panel */
     0xFFFFFF, /* card */
-    0xC9D4E0, /* border */
+    UI_ILI9341_LIGHT_BORDER,     /* border */
     0x172435, /* text */
-    0x64748B, /* muted text */
-    0xD5DEE8, /* chart grid */
+    UI_ILI9341_LIGHT_MUTED,      /* muted text */
+    UI_ILI9341_LIGHT_GRID,       /* chart grid */
     0x15803D, /* semantic success green */
     0x166534, /* bright green status indicator */
     0x0369A1, /* darker primary accent for light surfaces */

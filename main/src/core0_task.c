@@ -40,6 +40,7 @@ static void log_diagnostic_internal_heap(const char *stage)
 }
 #endif
 
+#if !SIBOS_CFG_DISPLAY_ONLY_TEST_ENABLE
 /*
  * The Wi-Fi manager starts AP+STA asynchronously. A fixed delay from
  * wifi_manager_init() is not enough: station association and DHCP can still
@@ -116,12 +117,33 @@ static void wait_for_wifi_startup_before_ui(void)
                  "Recovery AP has settled (STA is not required); starting display/UI");
     }
 }
+#endif /* !SIBOS_CFG_DISPLAY_ONLY_TEST_ENABLE */
 
 void core0_task(void *arg)
 {
     (void)arg;
     ESP_LOGI(TAG, "Core 0 task started");
 
+#if SIBOS_CFG_DISPLAY_ONLY_TEST_ENABLE
+    /* Display-only path: no storage, GPIO control, sensors, Wi-Fi, HTTP,
+     * telemetry or terminal initialization. Only software data + display. */
+    (void)time(NULL);
+    esp_err_t display_data_error = device_data_init(8);
+    if (display_data_error != ESP_OK && display_data_error != ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(TAG, "Display-only device-data queue unavailable: %s",
+                 esp_err_to_name(display_data_error));
+    }
+    const BaseType_t display_task_result =
+        xTaskCreatePinnedToCore(core1_task, "core1_task",
+                                SYS_MON_CORE1_TASK_STACK_SIZE_BYTES, NULL, 8, NULL, 1);
+    if (display_task_result == pdPASS) {
+        ESP_LOGI(TAG, "Display-only Core 1 task created immediately; optional services remain disabled");
+    } else {
+        ESP_LOGE(TAG, "Could not create display-only Core 1 task");
+    }
+    vTaskDelete(NULL);
+    return;
+#else
 #if defined(CONFIG_SIBOS_DISPLAY_STARTUP_EARLY) && CONFIG_SIBOS_DISPLAY_STARTUP_EARLY
     /*
      * ESP-IDF lazily allocates the libc timekeeping mutex on the first time()
@@ -343,5 +365,6 @@ void core0_task(void *arg)
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
-#endif
+#endif /* normal startup path */
+#endif /* !SIBOS_CFG_DISPLAY_ONLY_TEST_ENABLE */
 }

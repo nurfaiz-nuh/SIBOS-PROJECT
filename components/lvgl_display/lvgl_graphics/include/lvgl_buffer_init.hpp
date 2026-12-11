@@ -2,6 +2,7 @@
 #define LVGL_BUFFER_INIT_HPP_
 
 #pragma once
+#include "project_config.h"
 
 #include "lvgl.h"
 #include "sdkconfig.h"
@@ -13,7 +14,7 @@ namespace LVGL_Config
     // Resolution
     constexpr uint32_t LCD_H_RES = 320;
     constexpr uint32_t LCD_V_RES = 240;
-#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 #if CONFIG_DISPLAY_PORT_BACKEND_QEMU
     constexpr uint32_t LCD_BYTES_PER_PIXEL = 4; // ARGB8888
 #else

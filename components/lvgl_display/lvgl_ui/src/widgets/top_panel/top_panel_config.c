@@ -17,6 +17,7 @@
 #include "widgets/top_panel/rtc_editor.h"
 #include "widgets/top_panel/temperature_source.h"
 #include "widgets/ui_theme.h"
+#include "widgets/ui_theme_config.h"
 #include "widgets/ui_language.h"
 #include "widgets/ui_time_format.h"
 #include "widgets/ui_components.h"
@@ -127,6 +128,7 @@ static void config_close_saved_network_popup(void);
 static void config_close_network_time_popup(void);
 static void config_update_network_time_popup(void);
 static void config_refresh_saved_network_count(void);
+static void config_apply_footer_switch_colors(void);
 
 static void config_label_set_text_if_changed(lv_obj_t *label, const char *text)
 {
@@ -305,6 +307,7 @@ static void config_theme_event_cb(lv_event_t *event)
 
     const bool dark = lv_obj_has_state(s_theme_switch, LV_STATE_CHECKED);
     ui_theme_set_mode(dark ? UI_THEME_MODE_DARK : UI_THEME_MODE_LIGHT);
+    config_apply_footer_switch_colors();
     status_bar_set_theme(dark);
     if (s_theme_value_label != NULL) {
         lv_label_set_text(s_theme_value_label, dark ? "Dark" : "Light");
@@ -372,6 +375,26 @@ static lv_obj_t *config_create_menu_row(lv_obj_t *parent,
     return row;
 }
 
+static void config_apply_footer_switch_colors(void)
+{
+    const bool light = ui_theme_get_mode() == UI_THEME_MODE_LIGHT;
+    const lv_color_t off_color = light
+        ? ui_theme_get_color(UI_THEME_COLOR_MUTED)
+        : lv_color_hex(0x64748B);
+    const lv_color_t knob_color = light
+        ? lv_color_hex(UI_ILI9341_LIGHT_SWITCH_KNOB)
+        : lv_color_hex(0xEEEEEE);
+
+    if (s_language_switch != NULL) {
+        lv_obj_set_style_bg_color(s_language_switch, off_color, LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(s_language_switch, knob_color, LV_PART_KNOB);
+    }
+    if (s_theme_switch != NULL) {
+        lv_obj_set_style_bg_color(s_theme_switch, off_color, LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(s_theme_switch, knob_color, LV_PART_KNOB);
+    }
+}
+
 static void config_create_footer(lv_obj_t *parent)
 {
     lv_obj_t *language_card = lv_obj_create(parent);
@@ -406,10 +429,8 @@ static void config_create_footer(lv_obj_t *parent)
     s_language_switch = lv_switch_create(language_card);
     lv_obj_set_size(s_language_switch, 32, 18);
     lv_obj_align(s_language_switch, LV_ALIGN_RIGHT_MID, -1, 0);
-    lv_obj_set_style_bg_color(s_language_switch, lv_color_hex(0x64748B), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(s_language_switch, lv_color_hex(0x38BDF8),
                               LV_PART_INDICATOR | LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(s_language_switch, lv_color_hex(0xEEEEEE), LV_PART_KNOB);
     lv_obj_set_style_pad_all(s_language_switch, -2, LV_PART_KNOB);
     if (ui_language_get() == UI_LANGUAGE_INDONESIAN) {
         lv_obj_add_state(s_language_switch, LV_STATE_CHECKED);
@@ -444,16 +465,16 @@ static void config_create_footer(lv_obj_t *parent)
     s_theme_switch = lv_switch_create(theme_card);
     lv_obj_set_size(s_theme_switch, 34, 19);
     lv_obj_align(s_theme_switch, LV_ALIGN_RIGHT_MID, -2, 0);
-    lv_obj_set_style_bg_color(s_theme_switch, lv_color_hex(0x64748B), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(s_theme_switch, lv_color_hex(0x38BDF8),
                               LV_PART_INDICATOR | LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(s_theme_switch, lv_color_hex(0xEEEEEE), LV_PART_KNOB);
     lv_obj_set_style_pad_all(s_theme_switch, -2, LV_PART_KNOB);
     if (ui_theme_get_mode() == UI_THEME_MODE_DARK) {
         lv_obj_add_state(s_theme_switch, LV_STATE_CHECKED);
     }
     lv_obj_add_event_cb(s_theme_switch, config_theme_event_cb,
                         LV_EVENT_VALUE_CHANGED, NULL);
+
+    config_apply_footer_switch_colors();
 }
 
 static void config_temperature_back_event_cb(lv_event_t *event)

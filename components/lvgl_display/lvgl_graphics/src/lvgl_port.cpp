@@ -1,6 +1,6 @@
+#include "project_config.h"
 #include <LovyanGFX.hpp>
 #include "lvgl_port.hpp"
-#include "project_config.h"
 #include "lgfx_config.hpp"
 #include "core/lv_obj_class_private.h"
 
@@ -1097,7 +1097,7 @@ namespace {
 
 constexpr uint32_t COLOR_CALIBRATION_CHUNK_PIXELS = 2048;
 
-#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 
 // LVGL's RGB888 pixels are stored B,G,R. Repack them explicitly into the
 // ILI9341's RGB666 wire order: R,G,B, with the unused low two bits cleared.
@@ -1203,7 +1203,7 @@ static inline uint16_t calibrate_rgb565_swapped(uint16_t pixel_swapped)
 }
 #endif // DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE
 
-#endif // CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#endif // SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 
 } // namespace
 
@@ -1246,7 +1246,7 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     const int64_t setup_elapsed_us = esp_timer_get_time() - flush_started_us;
 #endif
 
-#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 
     const uint8_t *source = px_map;
 
@@ -1313,7 +1313,7 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     write_elapsed_us += esp_timer_get_time() - write_started_us;
 #endif
 
-#endif // CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#endif // SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 
     const int64_t end_write_started_us = esp_timer_get_time();
     lcd.endWrite();
@@ -1482,7 +1482,7 @@ void lcd_init(void)
 
     lcd.init();
 
-#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
     // ILI9341 18-bit mode uses three RGB bytes per pixel (COLMOD 0x66).
     // LovyanGFX uses its 24-bit / three-byte output representation for this
     // controller mode; the flush callback supplies RGB666-aligned channel
@@ -1494,7 +1494,7 @@ void lcd_init(void)
 
 #if DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE
     initialize_color_calibration();
-#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
     ESP_LOGI(TAG, "RGB888 -> ILI9341 RGB666 calibration enabled (R=%d%%, G=%d%%, B=%d%%)",
              CONFIG_DISPLAY_PORT_COLOR_RED_GAIN,
              CONFIG_DISPLAY_PORT_COLOR_GREEN_GAIN,
@@ -1509,7 +1509,7 @@ void lcd_init(void)
     ESP_LOGI(TAG, "Color calibration enabled with identity gains; pixel path remains unmodified");
 #endif
 
-#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
     ESP_LOGI(TAG, "ILI9341 pixel output: RGB666 (3 bytes/pixel), direct RGB byte order");
 #endif
 

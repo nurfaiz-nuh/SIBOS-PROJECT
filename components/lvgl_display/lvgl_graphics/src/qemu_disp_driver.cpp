@@ -1,3 +1,4 @@
+#include "project_config.h"
 #include "qemu_disp_driver.hpp"
 
 #include "esp_err.h"
@@ -16,7 +17,7 @@ static void *s_qemu_framebuffer;
 static size_t s_qemu_framebuffer_size;
 static bool s_display_power_save;
 
-#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 static constexpr esp_lcd_rgb_qemu_bpp_t QEMU_PANEL_BPP = RGB_QEMU_BPP_32;
 static constexpr lv_color_format_t QEMU_COLOR_FORMAT = LV_COLOR_FORMAT_ARGB8888;
 static constexpr const char *QEMU_COLOR_FORMAT_NAME = "ARGB8888";

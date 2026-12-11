@@ -86,6 +86,45 @@
     "Waiting for a weather location":"Menunggu lokasi cuaca",
     "Apply your coordinates to request the 15-day daily series.":"Terapkan koordinat untuk meminta data harian 15 hari.",
     "The previous seven dates use Open-Meteo's archived forecast data. They are not guaranteed to be measured observations from a local weather station. Forecast availability and accuracy depend on the selected coordinates and model coverage.":"Tujuh tanggal sebelumnya menggunakan data prakiraan arsip Open-Meteo. Data ini bukan pengukuran pasti dari stasiun cuaca lokal. Ketersediaan dan akurasi prakiraan bergantung pada koordinat dan cakupan model.",
+    "LOCATION NOT SET":"LOKASI BELUM DIATUR","NOT UPDATED":"BELUM DIPERBARUI",
+    "LAST REQUEST FAILED":"PERMINTAAN TERAKHIR GAGAL","RESTORED FROM SD CARD":"DIPULIHKAN DARI KARTU SD",
+    "UPDATED":"DIPERBARUI","Set a forecast location":"Atur lokasi prakiraan",
+    "Fixed mounting":"Pemasangan tetap","Wp · Fixed mounting":"Wp · Pemasangan tetap",
+    "° tilt ·":"° kemiringan ·","-facing · Open-Meteo azimuth":"-menghadap · azimut Open-Meteo","South":"Selatan",
+    "Waiting for forecast":"Menunggu prakiraan","PV ENERGY ESTIMATE":"ESTIMASI ENERGI PV",
+    "Hourly global horizontal and tilted solar irradiance":"Iradiasi surya horizontal dan bidang miring per jam",
+    "WEATHER · OPEN-METEO API":"CUACA · API OPEN-METEO",
+    "CONFIGURED IN FIRMWARE":"DIKONFIGURASI DI FIRMWARE","Daily GTI · tilted panel":"GTI harian · panel miring",
+    "TODAY · HOURLY":"HARI INI · PER JAM","15 DAYS":"15 HARI",
+    "Next 24 hours of hourly rain and weather forecast":"Prakiraan hujan dan cuaca per jam untuk 24 jam ke depan",
+    "Each card shows the local hour, weather condition, precipitation probability and expected amounts. Cloud cover and relative humidity are measured at the listed time.":"Setiap kartu menampilkan jam lokal, kondisi cuaca, probabilitas presipitasi, dan perkiraan jumlahnya. Tutupan awan dan kelembapan relatif diukur pada waktu yang tercantum.",
+    "The previous seven dates are archived forecasts, not measured weather observations. Daily panel-plane exposure is summed from hourly GTI; the 580 Wp PV energy estimate uses the configured performance ratio (default 100%, an ideal upper reference before system losses). It is not measured battery charging energy.":"Tujuh tanggal sebelumnya merupakan arsip prakiraan, bukan hasil pengukuran cuaca. Paparan pada bidang panel harian dijumlahkan dari GTI per jam; estimasi energi PV 580 Wp menggunakan rasio kinerja yang dikonfigurasi (default 100%, acuan ideal sebelum rugi-rugi sistem). Nilai ini bukan energi pengisian baterai yang diukur.",
+    "PREVIOUS":"SEBELUMNYA","TODAY":"HARI INI","FORECAST":"PRAKIRAAN",
+    "LOCAL":"LOKAL","rain chance":"peluang hujan","Rain":"Hujan",
+    "Estimated gross energy":"Perkiraan energi bruto","unavailable":"tidak tersedia",
+    "Unknown condition":"Kondisi tidak diketahui",
+    "Clear sky":"Cerah","Mainly clear":"Umumnya cerah","Partly cloudy":"Cerah berawan",
+    "Overcast":"Berawan tebal","Fog":"Kabut","Depositing rime fog":"Kabut es",
+    "Light drizzle":"Gerimis ringan","Moderate drizzle":"Gerimis sedang","Dense drizzle":"Gerimis lebat",
+    "Freezing drizzle":"Gerimis membeku","Dense freezing drizzle":"Gerimis membeku lebat",
+    "Slight rain":"Hujan ringan","Moderate rain":"Hujan sedang","Heavy rain":"Hujan lebat",
+    "Light freezing rain":"Hujan beku ringan","Heavy freezing rain":"Hujan beku lebat",
+    "Slight snow fall":"Salju ringan","Moderate snow fall":"Salju sedang","Heavy snow fall":"Salju lebat",
+    "Snow grains":"Butiran salju","Slight rain showers":"Hujan lokal ringan",
+    "Moderate rain showers":"Hujan lokal sedang","Violent rain showers":"Hujan lokal sangat lebat",
+    "Slight snow showers":"Hujan salju ringan","Heavy snow showers":"Hujan salju lebat",
+    "Thunderstorm":"Badai petir","Thunderstorm with slight hail":"Badai petir dengan hujan es ringan",
+    "Thunderstorm with heavy hail":"Badai petir dengan hujan es lebat",
+    "Sunrise":"Matahari terbit","Sunset":"Matahari terbenam",
+    "STALE · SD CACHE":"DATA LAMA · CACHE SD","STALE FORECAST":"PRAKIRAAN LAMA",
+    "RESTORED · SD CACHE":"DIPULIHKAN · CACHE SD","FORECAST AVAILABLE":"PRAKIRAAN TERSEDIA",
+    "WEATHER API UNAVAILABLE":"API CUACA TIDAK TERSEDIA","REQUEST FAILED":"PERMINTAAN GAGAL",
+    "SENDING LOCATION":"MENGIRIM LOKASI",
+    "LOCATION ACCEPTED":"LOKASI DITERIMA","Weather location saved. Forecast request queued.":"Lokasi cuaca disimpan. Permintaan prakiraan masuk antrean.",
+    "LOCATION REJECTED":"LOKASI DITOLAK","Could not set weather location.":"Tidak dapat mengatur lokasi cuaca.",
+    "REFRESH QUEUED":"PEMUTAKHIRAN MASUK ANTREAN",
+    "Weather refresh could not be queued.":"Permintaan pemutakhiran cuaca tidak dapat dimasukkan ke antrean.",
+    "Enter valid coordinates and an IANA time zone.":"Masukkan koordinat dan zona waktu IANA yang valid.",
 
     "DEVICE ACCESS":"AKSES PERANGKAT",
     "Sign in to your device":"Masuk ke perangkat",
@@ -532,6 +571,10 @@
       if (match) return leading + match[1] + " AKUN" + trailing;
       match = core.match(/^(\d+) req$/i);
       if (match) return leading + match[1] + " permintaan" + trailing;
+      match = core.match(/^UPDATED (\d+) MIN AGO$/);
+      if (match) return leading + "DIPERBARUI " + match[1] + " MENIT LALU" + trailing;
+      match = core.match(/^(\d+) DAYS$/);
+      if (match) return leading + match[1] + " HARI" + trailing;
     } else {
       let match = core.match(/^(\d+)(\+)? ITEM$/);
       if (match) return leading + match[1] + (match[2] || "") + " ITEMS" + trailing;
@@ -539,6 +582,10 @@
       if (match) return leading + match[1] + " CLIENTS" + trailing;
       match = core.match(/^(\d+) AKUN$/);
       if (match) return leading + match[1] + " ACCOUNTS" + trailing;
+      match = core.match(/^DIPERBARUI (\d+) MENIT LALU$/);
+      if (match) return leading + "UPDATED " + match[1] + " MIN AGO" + trailing;
+      match = core.match(/^(\d+) HARI$/);
+      if (match) return leading + match[1] + " DAYS" + trailing;
     }
     return value;
   }
@@ -589,6 +636,10 @@
     });
     translateDocument();
     formatClock();
+    if (state.activePage === "weather" && state.weather &&
+        typeof renderWeather === "function") {
+      renderWeather(state.weather);
+    }
     const languageToggle = $("#topbar-language-toggle");
     if (languageToggle) {
       const nextLanguage = state.language === "id" ? "English" : "Bahasa Indonesia";

@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#if CONFIG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 // The physical ILI9341 receives RGB666-compatible 3-byte pixels from this
 // RGB888 LVGL draw buffer. QEMU uses its own ARGB8888 display path.
 #define DISPLAY_PORT_DRAW_COLOR_FORMAT LV_COLOR_FORMAT_RGB888

@@ -41,12 +41,15 @@ The central header mirrors project-owned application options from the component 
 | Group in project_config.h | Options |
 |---|---|
 | Project-wide features | Master optional-application feature gate |
+| Display-only test mode | Skip optional application services and launch the display immediately in `*_test` presets |
+| Display pixel format | RGB565 (16-bit) or high-color (physical RGB888 draw buffer to RGB666 ILI9341 output; QEMU ARGB8888) for `*_test` presets |
 | Board control | Control enable, buzzer/switch polarity, switch pull mode, debounce, beep duration |
 | Sensors and peripherals | Device monitor, polling/retry policy, INA226, DS3231, temperature sensors, SD, PZEM |
 | Wi-Fi manager | Radio mode, startup diagnostics, AP SSID/password, timezone |
 | HTTP web server | Enable, port, HTTP task stack |
 | Graphics test suite | Suite enable, auto-start, color/cursor/touch tests |
 | Terminal device test suite | USB Serial/JTAG commands, suite enable, auto-start, poll interval and device tests |
+| ILI9341 light-theme palette | Physical-display background, panel, border, muted text, switch knob and chart-grid RGB888 colors (C-macros for `*_test`; Kconfig for other presets) |
 
 The macro values are initialized to the project's current actual_last application settings. The AP password macro is intentionally empty: in macro mode this keeps the Wi-Fi manager's existing generated-and-NVS-persisted per-device password behavior rather than putting a credential in source control.
 

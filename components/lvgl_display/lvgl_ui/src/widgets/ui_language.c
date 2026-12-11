@@ -53,7 +53,7 @@ static const ui_language_entry_t s_translations[] = {
     { "SYSTEM STATUS", "STATUS SISTEM" },
     { "Waiting for telemetry", "Menunggu telemetri" },
     { "SYSTEM MONITOR", "MONITOR SISTEM" },
-    { "ENERGY MONITORING", "PEMANTAUAN ENERGI" },
+    { "DEVICE STATUS", "STATUS PERANGKAT" },
     { "INTERNAL SRAM", "SRAM INTERNAL" },
     { "INTERNAL DMA HEAP", "HEAP DMA INTERNAL" },
     { "EXTERNAL PSRAM", "PSRAM EKSTERNAL" },

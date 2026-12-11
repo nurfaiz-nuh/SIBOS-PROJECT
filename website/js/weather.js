@@ -30,7 +30,7 @@
   function weatherSetStatus(message, tone = "") {
     const element = $("#weather-state");
     if (!element) return;
-    element.replaceChildren(document.createElement("i"), document.createTextNode(message));
+    element.replaceChildren(document.createElement("i"), document.createTextNode(translateValue(message)));
     element.classList.remove("online", "error", "restored", "status-na");
     element.classList.add(tone || "status-na");
   }
@@ -141,13 +141,13 @@
       time.textContent = weatherHourLabel(timestamp, localClock.date, locale);
       const localTag = document.createElement("span");
       localTag.className = "weather-hour-local";
-      localTag.textContent = "LOCAL";
+      localTag.textContent = translateValue("LOCAL");
       top.append(time, localTag);
 
       const icon = document.createElement("div");
       icon.className = "weather-hour-icon";
       icon.setAttribute("role", "img");
-      icon.setAttribute("aria-label", condition.label);
+      icon.setAttribute("aria-label", translateValue(condition.label));
       icon.textContent = condition.symbol;
 
       const label = document.createElement("div");
@@ -161,7 +161,7 @@
       chanceValue.style.color = `color-mix(in srgb, var(--accent) ${chancePercent}%, #fff)`;
       chanceValue.textContent = weatherNumber(probability, 0) + "%";
       const chanceLabel = document.createElement("span");
-      chanceLabel.textContent = "rain chance";
+      chanceLabel.textContent = translateValue("rain chance");
       chance.append(chanceValue, chanceLabel);
 
       const chanceLine = document.createElement("div");
@@ -173,7 +173,7 @@
       const rainRow = document.createElement("div");
       rainRow.className = "weather-hour-rain-amount";
       const rainLabel = document.createElement("span");
-      rainLabel.textContent = "Rain";
+      rainLabel.textContent = translateValue("Rain");
       const rainValue = document.createElement("strong");
       rainValue.textContent = weatherNumber(rain, 1) + " mm";
       rainRow.append(rainLabel, rainValue);
@@ -200,7 +200,7 @@
       95:"Thunderstorm",96:"Thunderstorm with slight hail",
       99:"Thunderstorm with heavy hail"
     };
-    return labels[Number(code)] || "Unknown condition";
+    return translateValue(labels[Number(code)] || "Unknown condition");
   }
 
   function weatherDailySolarExposure(hourly, date) {
@@ -251,13 +251,13 @@
       const status = data && data.status ? data.status.replace(/_/g, " ").toUpperCase() : "WAITING";
       weatherSetStatus(status, data && data.status === "error" ? "error" : "");
       $("#weather-updated").textContent = data && data.last_error
-        ? "LAST REQUEST FAILED" : "NOT UPDATED";
+        ? translateValue("LAST REQUEST FAILED") : translateValue("NOT UPDATED");
       $("#weather-gti").textContent = "--";
       $("#weather-energy").textContent = "--";
       renderWeatherSolarChart(null, "");
       renderWeatherHourlyRain(null, null);
       if (data && data.status === "not_configured") {
-        $("#weather-today-title").textContent = "Set a forecast location";
+        $("#weather-today-title").textContent = translateValue("Set a forecast location");
       }
       return;
     }
@@ -271,7 +271,7 @@
     const panelPr = panelPrPercent / 100;
     $("#weather-panel-wp").textContent = String(panelWp);
     $("#weather-panel-tilt").textContent = String(data.solar_config?.panel_tilt_deg ?? 10);
-    $("#weather-panel-direction").textContent = data.solar_config?.panel_direction || "South";
+    $("#weather-panel-direction").textContent = translateValue(data.solar_config?.panel_direction || "South");
     $("#weather-panel-azimuth").textContent = String(data.solar_config?.panel_azimuth_deg ?? 0);
     $("#weather-panel-pr").textContent = String(panelPrPercent);
     $("#weather-energy-foot").textContent = panelWp + " Wp · PR " + panelPrPercent + "%";
@@ -295,10 +295,10 @@
     $("#weather-gti").textContent = weatherNumber(todayGti, 2);
     $("#weather-energy").textContent = weatherNumber(todayGrossEnergy, 2);
     renderWeatherSolarChart(hourly, daily.time[todayIndex]);
-    $("#weather-count").textContent = count + " DAYS";
+    $("#weather-count").textContent = translateValue(count + " DAYS");
     $("#weather-updated").textContent = data.updated_ago_s === null
-      ? (data.cache_restored ? "RESTORED FROM SD CARD" : "UPDATED")
-      : "UPDATED " + Math.max(0, Math.floor(Number(data.updated_ago_s) / 60)) + " MIN AGO";
+      ? translateValue(data.cache_restored ? "RESTORED FROM SD CARD" : "UPDATED")
+      : translateValue("UPDATED " + Math.max(0, Math.floor(Number(data.updated_ago_s) / 60)) + " MIN AGO");
     if (data.status === "stale" && data.cache_restored) {
       weatherSetStatus("STALE · SD CACHE", "restored");
     } else if (data.status === "stale") {
@@ -331,7 +331,7 @@
         new Intl.DateTimeFormat(locale, {timeZone:"UTC", weekday:"short", month:"short", day:"numeric"}).format(parsedDate);
       const category = document.createElement("small");
       category.className = "weather-day-type";
-      category.textContent = type === "history" ? "PREVIOUS" : type === "today" ? "TODAY" : "FORECAST";
+      category.textContent = translateValue(type === "history" ? "PREVIOUS" : type === "today" ? "TODAY" : "FORECAST");
       day.append(dateLabel, category);
 
       const dayGti = weatherDailySolarExposure(hourly, date);
@@ -344,15 +344,15 @@
       const energyBar = document.createElement("div");
       energyBar.className = "weather-day-energy" + (energyRatio === null ? " no-data" : "");
       energyBar.setAttribute("role", "img");
-      energyBar.setAttribute("aria-label", "Estimated gross energy: " +
-        (dayGrossEnergy === null ? "unavailable" : weatherNumber(dayGrossEnergy, 2) + " kWh"));
+      energyBar.setAttribute("aria-label", translateValue("Estimated gross energy") + ": " +
+        (dayGrossEnergy === null ? translateValue("unavailable") : weatherNumber(dayGrossEnergy, 2) + " kWh"));
       if (energyRatio !== null) {
         energyBar.style.setProperty("--energy-hue", String(8 + energyRatio * 112));
         energyBar.style.setProperty("--energy-height", Math.round(47 + energyRatio * 72) + "px");
       }
       const energyLabel = document.createElement("span");
       energyLabel.className = "weather-day-energy-label";
-      energyLabel.textContent = "GROSS ENERGY";
+      energyLabel.textContent = translateValue("GROSS ENERGY");
       const energyValue = document.createElement("strong");
       energyValue.className = "weather-day-energy-value";
       energyValue.textContent = dayGrossEnergy === null ? "-- kWh" : weatherNumber(dayGrossEnergy, 2) + " kWh";
@@ -376,7 +376,7 @@
       valueItems.forEach(([label, value]) => {
         const item = document.createElement("span");
         const itemLabel = document.createElement("small");
-        itemLabel.textContent = label;
+        itemLabel.textContent = translateValue(label);
         const itemValue = document.createElement("strong");
         itemValue.textContent = value;
         item.append(itemLabel, itemValue);
@@ -400,7 +400,7 @@
         return;
       }
       weatherSetStatus("WEATHER API UNAVAILABLE", "error");
-      $("#weather-updated").textContent = error.message || "REQUEST FAILED";
+      $("#weather-updated").textContent = translateValue(error.message || "REQUEST FAILED");
     } finally {
       state.weatherPending = false;
     }
@@ -414,7 +414,7 @@
     if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
         !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
         !/^[A-Za-z0-9_+/-]{1,48}$/.test(timezone)) {
-      showToast("Enter valid coordinates and an IANA time zone.");
+      showToast(translateValue("Enter valid coordinates and an IANA time zone."));
       return;
     }
 
@@ -430,13 +430,13 @@
       await requestJson("/api/weather/location?" + query.toString(), {method:"POST"});
       state.weatherLocationSent = true;
       weatherSetStatus("LOCATION ACCEPTED");
-      showToast("Weather location saved. Forecast request queued.");
+      showToast(translateValue("Weather location saved. Forecast request queued."));
       window.setTimeout(refreshWeather, 1200);
     } catch (error) {
       if (error && error.status === 401) handleAuthenticationExpired();
       else {
         weatherSetStatus("LOCATION REJECTED", "error");
-        showToast(error.message || "Could not set weather location.");
+        showToast(translateValue(error.message || "Could not set weather location."));
       }
     } finally {
       state.weatherConfigPending = false;
@@ -454,7 +454,7 @@
       window.setTimeout(refreshWeather, 1200);
     } catch (error) {
       if (error && error.status === 401) handleAuthenticationExpired();
-      else showToast(error.message || "Weather refresh could not be queued.");
+      else showToast(translateValue(error.message || "Weather refresh could not be queued."));
     } finally {
       state.weatherConfigPending = false;
       $("#weather-refresh-button").disabled = false;

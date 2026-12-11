@@ -46,9 +46,13 @@ static void enable_sd_early_diag_logs(void)
 
 extern "C" void app_main(void)
 {
-    /* Start application logging before initializing shared services. */
-    (void)terminal_log_capture_init();
     ESP_LOGI(TAG, "Starting lvgl_wifi");
+
+#if SIBOS_CFG_DISPLAY_ONLY_TEST_ENABLE
+    ESP_LOGW(TAG, "DISPLAY-ONLY TEST: skipping storage, log capture and optional services");
+#else
+    /* Start application log capture before initializing shared services. */
+    (void)terminal_log_capture_init();
 
     /* Initialize shared internal-flash/SD infrastructure before any storage users. */
     const esp_err_t storage_init_error = storage_manager_init();
@@ -91,9 +95,13 @@ extern "C" void app_main(void)
              esp_err_to_name(sd_early_mount_error),
              storage_manager_sd_is_mounted() ? "yes" : "no");
     log_sd_early_diag_heap("after early mount attempt");
-#endif
+#endif /* SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT */
+#endif /* !SIBOS_CFG_DISPLAY_ONLY_TEST_ENABLE */
 
-#if defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY
+#if SIBOS_CFG_DISPLAY_ONLY_TEST_ENABLE
+    ESP_LOGI(TAG, "Starting display-only Core 1 task immediately (no service settling delay)");
+    xTaskCreatePinnedToCore(core0_task, "core0_task", SYS_MON_CORE0_TASK_STACK_SIZE_BYTES, NULL, 5, NULL, 0);
+#elif defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY
     ESP_LOGW(TAG, "Starting diagnostic: Core 0 Wi-Fi manager + HTTP server only");
     xTaskCreatePinnedToCore(core0_task, "core0_task", SYS_MON_CORE0_TASK_STACK_SIZE_BYTES, NULL, 5, NULL, 0);
 #elif defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY

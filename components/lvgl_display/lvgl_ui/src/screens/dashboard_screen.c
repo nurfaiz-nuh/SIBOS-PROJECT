@@ -10,7 +10,6 @@
 
 static lv_obj_t *s_username_label;
 static lv_obj_t *s_contactor_label;
-static lv_obj_t *s_battery_label;
 static lv_obj_t *s_active_sessions_label;
 static lv_obj_t *s_uptime_label;
 static lv_timer_t *s_overview_refresh_timer;
@@ -195,7 +194,7 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
     lv_obj_align(tagline, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 
     lv_obj_t *energy_heading = lv_label_create(page);
-    lv_label_set_text(energy_heading, "ENERGY MONITORING");
+    lv_label_set_text(energy_heading, "DEVICE STATUS");
     lv_obj_set_style_text_font(energy_heading, &lv_font_montserrat_10, LV_PART_MAIN);
     lv_obj_set_style_text_color(energy_heading, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
 
@@ -212,7 +211,6 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
     lv_obj_set_scrollable(cards, false);
 
     create_info_card(cards, "CONTACTOR PIN", "Unavailable", lv_pct(48), &s_contactor_label);
-    create_info_card(cards, "MAIN BATTERY", "Waiting for data", lv_pct(48), &s_battery_label);
     create_info_card(cards, "UPTIME", "Waiting", lv_pct(48), &s_uptime_label);
 
     lv_obj_t *state_card = lv_obj_create(page);
@@ -465,28 +463,4 @@ void dashboard_screen_set_system_monitor(const device_data_snapshot_t *snapshot)
         }
         label_set_if_changed(s_system_labels[7U + i], value);
     }
-}
-
-void dashboard_screen_set_battery(const lvgl_master_battery_data_t *data)
-{
-    if (s_battery_label == NULL) {
-        return;
-    }
-
-    if (data == NULL || !data->valid) {
-        label_set_if_changed(s_battery_label,
-                             ui_language_translate_text("Waiting for data"));
-        return;
-    }
-
-    char value[40];
-    if (data->state_of_charge_percent >= 0.0f &&
-        data->state_of_charge_percent <= 100.0f) {
-        (void)snprintf(value, sizeof(value), "%.1f V  /  %.0f%%",
-                       (double)data->voltage_v,
-                       (double)data->state_of_charge_percent);
-    } else {
-        (void)snprintf(value, sizeof(value), "%.1f V", (double)data->voltage_v);
-    }
-    label_set_if_changed(s_battery_label, value);
 }

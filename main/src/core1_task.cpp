@@ -103,7 +103,9 @@ void core1_task(void *arg)
         /* Keep servicing Core 1 command requests so 'disp check' can report
          * the initialization failure rather than timing out. */
         while (true) {
+#if SIBOS_CFG_TERMINAL_COMMAND_ENABLE
             terminal_command_core1_poll(false, 0, 0);
+#endif
             sys_mon_sample_current_task_stack(
                 SYS_MON_TASK_CORE1, SYS_MON_CORE1_TASK_STACK_SIZE_BYTES);
             vTaskDelay(pdMS_TO_TICKS(20));
@@ -140,7 +142,9 @@ void core1_task(void *arg)
      * latest-value reads from either core.
      */
     device_data_snapshot_t queued_snapshot = {};
+#if SIBOS_CFG_WEB_SERVER_ENABLE && (!defined(SIBOS_CFG_GRAPHICS_TESTS_AUTO_START) || !SIBOS_CFG_GRAPHICS_TESTS_AUTO_START)
     int64_t last_client_refresh_us = 0;
+#endif
     bool first_service_pass = true;
 
     /* Low-overhead rolling timing for diagnosing refresh stalls during SD IO. */
@@ -170,6 +174,7 @@ void core1_task(void *arg)
             ESP_LOGI(TAG, "Core 1 first pass: device-data queue drained");
         }
 #if !defined(SIBOS_CFG_GRAPHICS_TESTS_AUTO_START) || !SIBOS_CFG_GRAPHICS_TESTS_AUTO_START
+#if SIBOS_CFG_WEB_SERVER_ENABLE
         web_auth_login_event_t login_event = {};
         while (web_auth_take_login_event(&login_event)) {
             lvgl_master_login_state_t notification_state =
@@ -250,6 +255,7 @@ void core1_task(void *arg)
                 login_event.username, notification_state,
                 login_event.role);
         }
+#endif /* SIBOS_CFG_WEB_SERVER_ENABLE */
 
         if (received_snapshot) {
             lvgl_master_set_device_snapshot(&queued_snapshot);
@@ -259,7 +265,7 @@ void core1_task(void *arg)
             ESP_LOGI(TAG, "Core 1 first pass: login events and snapshot updates complete");
         }
 
-#if !defined(SIBOS_CFG_GRAPHICS_TESTS_AUTO_START) || !SIBOS_CFG_GRAPHICS_TESTS_AUTO_START
+#if SIBOS_CFG_WEB_SERVER_ENABLE && (!defined(SIBOS_CFG_GRAPHICS_TESTS_AUTO_START) || !SIBOS_CFG_GRAPHICS_TESTS_AUTO_START)
         const int64_t now_us = esp_timer_get_time();
         if (lvgl_master_get_active_page() == LVGL_MASTER_PAGE_LOGGED_USERS &&
             now_us - last_client_refresh_us >= 1000000LL) {
@@ -299,8 +305,10 @@ void core1_task(void *arg)
             ESP_LOGI(TAG, "Core 1 first pass: checking pending Core 1 command requests");
         }
 
-        /* Core 1 owns Display/LVGL and services optional Core 1 data requests. */
+        /* Core 1 owns Display/LVGL; terminal requests are optional. */
+#if SIBOS_CFG_TERMINAL_COMMAND_ENABLE
         terminal_command_core1_poll(true, DISPLAY_PORT_H_RES, DISPLAY_PORT_V_RES);
+#endif
         if (first_service_pass) {
             ESP_LOGI(TAG, "Core 1 first pass: command request poll complete");
         }

@@ -462,7 +462,6 @@ void lvgl_master_set_device_snapshot(const device_data_snapshot_t *snapshot)
         .history_count = s_history_count,
     };
     battery_screen_set_data(LVGL_BATTERY_MAIN, &main_battery);
-    dashboard_screen_set_battery(&main_battery);
     navigation_sidebar_set_battery(&s_sidebar, LVGL_BATTERY_MAIN,
                                    main_battery.valid &&
                                        main_battery.state_of_charge_percent >= 0.0f,
@@ -504,7 +503,6 @@ void lvgl_master_set_battery_data(lvgl_battery_id_t battery,
 
     battery_screen_set_data(battery, data);
     if (battery == LVGL_BATTERY_MAIN) {
-        dashboard_screen_set_battery(data);
         bool valid = data != NULL && data->valid &&
                      data->state_of_charge_percent >= 0.0f;
         navigation_sidebar_set_battery(&s_sidebar, LVGL_BATTERY_MAIN, valid,
