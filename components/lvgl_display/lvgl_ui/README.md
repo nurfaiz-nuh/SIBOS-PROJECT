@@ -46,7 +46,6 @@ lvgl_ui/
 | Discharging | `screens/discharging_screen.h` |
 | File Manager | `screens/file_manager_screen.h` |
 | Logged Users | `screens/logged_users_screen.h` |
-| Touch Test | `screens/touch_test.h` |
 
 ## Shared widgets and preferences
 

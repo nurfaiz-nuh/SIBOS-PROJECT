@@ -18,7 +18,7 @@ LGFX::LGFX()
         cfg.spi_3wire = false;
         cfg.dma_channel = SPI_DMA_CH_AUTO;
         cfg.freq_write = 80000000;
-        // cfg.freq_read = 16000000;
+        cfg.freq_read = 8000000;
         cfg.pin_sclk = LGFX_Config::TFT_SCLK;
         cfg.pin_mosi = LGFX_Config::TFT_MOSI;
         cfg.pin_miso = LGFX_Config::TFT_MISO;  // Required for XPT2046 touch reads
@@ -56,7 +56,8 @@ LGFX::LGFX()
         cfg.offset_y = 0;
         cfg.offset_rotation = LGFX_Config::PANEL_ROT;
         cfg.dummy_read_pixel = 8;
-        cfg.dummy_read_bits = 1;
+        // ILI9341 readback was validated on ESP32-S3 without an extra dummy bit.
+        cfg.dummy_read_bits = 0;
         cfg.readable = true;
         cfg.invert = false;
         cfg.rgb_order = true;

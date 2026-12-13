@@ -32,7 +32,7 @@ idf.py --preset virtual_first menuconfig
 Under **Graphics test suite**:
 
 - Enable **Build LVGL graphics tests**.
-- Select the color-bar, cursor or touch test modules.
+- Select the color-bar, light-grayscale, dark-grayscale, or cursor test modules.
 - Enable **Open the graphics test menu on Core 1 at startup** to replace the
   normal application UI with the test launcher.
 
@@ -59,8 +59,9 @@ Individual screen entry points are available in their own headers:
 
 ```c
 color_test_start(display);
+grayscale_test_start(display);
+dark_grayscale_test_start(display);
 cursor_test_start(display);
-touch_test_start(display);
 ```
 
 All LVGL calls must remain on the LVGL-owning Core 1 task. Do not call these

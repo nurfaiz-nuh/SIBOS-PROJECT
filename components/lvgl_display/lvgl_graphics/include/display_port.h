@@ -64,6 +64,9 @@ lv_display_t *display_port_init(const display_port_config_t *config);
  */
 esp_err_t display_port_set_power_save(bool enabled);
 
+/** Read one pixel from the physical LCD over SPI MISO; QEMU returns ESP_ERR_NOT_SUPPORTED. */
+esp_err_t display_port_read_pixel_rgb(uint16_t x, uint16_t y, uint8_t *red, uint8_t *green, uint8_t *blue);
+
 #ifdef __cplusplus
 }
 #endif

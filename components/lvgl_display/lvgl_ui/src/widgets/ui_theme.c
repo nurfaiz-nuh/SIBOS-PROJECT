@@ -8,7 +8,19 @@
 #include <stddef.h>
 
 static lv_display_t *s_display;
-static ui_theme_mode_t s_mode = UI_THEME_MODE_DARK;
+
+#if SIBOS_CONFIG_SOURCE == SIBOS_CONFIG_SOURCE_MACROS
+#if SIBOS_MACRO_UI_THEME_BOOT_MODE == 1
+#define UI_THEME_INITIAL_MODE UI_THEME_MODE_LIGHT
+#else
+#define UI_THEME_INITIAL_MODE UI_THEME_MODE_DARK
+#endif
+#else
+/* Non-macro presets retain the normal dark startup behavior. */
+#define UI_THEME_INITIAL_MODE UI_THEME_MODE_DARK
+#endif
+
+static ui_theme_mode_t s_mode = UI_THEME_INITIAL_MODE;
 
 /*
  * The first palette is the existing dark UI. The second palette is its
@@ -192,7 +204,7 @@ static void refresh_object_tree(lv_obj_t *obj)
 void ui_theme_init(lv_display_t *display)
 {
     s_display = display;
-    s_mode = UI_THEME_MODE_DARK;
+    s_mode = UI_THEME_INITIAL_MODE;
     apply_default_lvgl_theme();
 }
 

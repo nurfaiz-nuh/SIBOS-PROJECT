@@ -98,10 +98,19 @@ endif()
 if(CONFIG_IDF_TARGET_ESP32S3)
     message(STATUS "[lvgl_graphics] Enabling ESP32-S3 LVGL SIMD assembly patch")
 
-    file(GLOB_RECURSE ASM_SRCS CONFIGURE_DEPENDS
-        "${LOCAL_PORT_PATH}/src/lvgl9/simd/*_esp32s3.S")
-    file(GLOB_RECURSE ASM_MACROS CONFIGURE_DEPENDS
-        "${LOCAL_PORT_PATH}/src/lvgl9/simd/lv_macro_*.S")
+    # Keep this source list explicit. The CONFIGURE_DEPENDS glob check
+    # was reporting a mismatch on every build in this WSL/Ninja tree.
+    # Add newly introduced ESP32-S3 SIMD assembly files here deliberately.
+    set(ASM_SRCS
+        "${LOCAL_PORT_PATH}/src/lvgl9/simd/lv_color_blend_to_argb8888_esp32s3.S"
+        "${LOCAL_PORT_PATH}/src/lvgl9/simd/lv_color_blend_to_rgb565_esp32s3.S"
+        "${LOCAL_PORT_PATH}/src/lvgl9/simd/lv_color_blend_to_rgb888_esp32s3.S"
+        "${LOCAL_PORT_PATH}/src/lvgl9/simd/lv_rgb565_blend_normal_to_rgb565_esp32s3.S"
+        "${LOCAL_PORT_PATH}/src/lvgl9/simd/lv_rgb888_blend_normal_to_rgb888_esp32s3.S"
+    )
+    set(ASM_MACROS
+        "${LOCAL_PORT_PATH}/src/lvgl9/simd/lv_macro_memcpy.S"
+    )
 
     target_sources(${COMPONENT_LIB} PRIVATE ${ASM_SRCS} ${ASM_MACROS})
 

@@ -199,8 +199,13 @@ namespace lgfx
       if (cmd == 0xFF && num == 0xFF) break;
       writeCommand(cmd, 1);  // Read, issue command
       _bus->flush();
-      uint_fast8_t ms = num & CMD_INIT_DELAY;       // If hibit set, delay follows args
-      num &= ~CMD_INIT_DELAY;          // Mask out delay bit
+      // RGBSET (2Dh) has a fixed 128-byte payload. Its count (0x80)
+      // collides with CMD_INIT_DELAY, so preserve it as a full argument count.
+      const bool rgbset_128 = (cmd == 0x2D && num == 128);
+      uint_fast8_t ms = rgbset_128 ? 0 : (num & CMD_INIT_DELAY);
+      if (!rgbset_128) {
+        num &= ~CMD_INIT_DELAY;        // Mask out delay bit for normal commands
+      }
       if (num)
       {
         do

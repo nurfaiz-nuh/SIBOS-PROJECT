@@ -18,15 +18,16 @@ This optional ESP-IDF component provides standalone display and pointer tests. I
 | Test | Header | Purpose |
 |---|---|---|
 | Color bars | `color_test.h` | Verify rendered color channels and display output |
+| Light grayscale | `grayscale_test.h` | Inspect neutral mid-to-near-white steps |
+| Dark grayscale | `dark_grayscale_test.h` | Inspect dark-grey steps down to black |
 | Cursor | `cursor_test.h` | Verify pointer/cursor tracking |
-| Touch | `touch_test.h` | Verify touch input and coordinate mapping |
 
 ## Enable the suite
 
 Open menuconfig for the selected project configuration and enable:
 
 - **Build LVGL graphics tests** — `CONFIG_GRAPHICS_TESTS_ENABLE`
-- Select the individual color, cursor, and touch tests.
+- Select the individual color, grayscale, and cursor tests.
 - **Open the graphics test menu on Core 1 at startup** — `CONFIG_GRAPHICS_TESTS_AUTO_START`
 
 When auto-start is enabled, the graphics launcher replaces the regular application UI. Otherwise, it can be launched manually after the display is initialized:
@@ -50,7 +51,6 @@ The test component is registered as `graphics` from the root CMake `EXTRA_COMPON
 
 - [ ] Color bars on the physical panel.
 - [ ] Cursor tracking with the selected input backend.
-- [ ] Touch coordinates and orientation.
 - [ ] QEMU display/input path.
 - [ ] Correct return/navigation and timer cleanup.
 

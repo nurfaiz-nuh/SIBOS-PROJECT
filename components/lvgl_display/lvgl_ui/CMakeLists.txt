@@ -5,7 +5,6 @@ set(master
 
 set(screens
     ui_hello.cpp
-    touch_test.c
     dashboard_screen.c
     battery_screen.c
     charging_screen.c

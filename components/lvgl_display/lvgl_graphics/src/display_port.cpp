@@ -2,6 +2,9 @@
 
 #include "esp_log.h"
 #include "sdkconfig.h"
+#if CONFIG_DISPLAY_PORT_BACKEND_LGFX
+#include "lgfx_config.hpp"
+#endif
 
 #if CONFIG_DISPLAY_PORT_BACKEND_QEMU
 #include "qemu_disp_driver.hpp"
@@ -23,6 +26,19 @@ esp_err_t display_port_set_power_save(bool enabled)
     return ESP_OK;
 #else
     (void)enabled;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
+esp_err_t display_port_read_pixel_rgb(uint16_t x, uint16_t y, uint8_t *red, uint8_t *green, uint8_t *blue)
+{
+    if (red == NULL || green == NULL || blue == NULL) return ESP_ERR_INVALID_ARG;
+#if CONFIG_DISPLAY_PORT_BACKEND_LGFX
+    const auto pixel = lcd.readPixelRGB(x, y);
+    *red = pixel.r; *green = pixel.g; *blue = pixel.b;
+    return ESP_OK;
+#else
+    (void)x; (void)y;
     return ESP_ERR_NOT_SUPPORTED;
 #endif
 }

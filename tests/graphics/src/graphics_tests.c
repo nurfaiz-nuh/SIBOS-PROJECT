@@ -10,22 +10,26 @@
 #if SIBOS_CFG_GRAPHICS_TESTS_COLOR
 #include "color_test.h"
 #endif
+#if SIBOS_CFG_GRAPHICS_TESTS_GRAYSCALE
+#include "grayscale_test.h"
+#endif
+#if SIBOS_CFG_GRAPHICS_TESTS_DARK_GRAYSCALE
+#include "dark_grayscale_test.h"
+#endif
 #if SIBOS_CFG_GRAPHICS_TESTS_CURSOR
 #include "cursor_test.h"
-#endif
-#if SIBOS_CFG_GRAPHICS_TESTS_TOUCH
-#include "touch_test.h"
 #endif
 
 static const char *TAG = "graphics_tests";
 static lv_display_t *s_display;
 static lv_obj_t *s_menu;
 
-#if SIBOS_CFG_GRAPHICS_TESTS_COLOR || SIBOS_CFG_GRAPHICS_TESTS_CURSOR || SIBOS_CFG_GRAPHICS_TESTS_TOUCH
+#if SIBOS_CFG_GRAPHICS_TESTS_COLOR || SIBOS_CFG_GRAPHICS_TESTS_GRAYSCALE || SIBOS_CFG_GRAPHICS_TESTS_CURSOR || SIBOS_CFG_GRAPHICS_TESTS_DARK_GRAYSCALE
 typedef enum {
     GRAPHICS_TEST_COLOR = 1,
+    GRAPHICS_TEST_GRAYSCALE,
+    GRAPHICS_TEST_DARK_GRAYSCALE,
     GRAPHICS_TEST_CURSOR,
-    GRAPHICS_TEST_TOUCH,
 } graphics_test_id_t;
 
 static void launch_test_event(lv_event_t *event)
@@ -41,14 +45,19 @@ static void launch_test_event(lv_event_t *event)
         (void)color_test_start(s_display);
         break;
 #endif
+#if SIBOS_CFG_GRAPHICS_TESTS_GRAYSCALE
+    case GRAPHICS_TEST_GRAYSCALE:
+        (void)grayscale_test_start(s_display);
+        break;
+#endif
+#if SIBOS_CFG_GRAPHICS_TESTS_DARK_GRAYSCALE
+    case GRAPHICS_TEST_DARK_GRAYSCALE:
+        (void)dark_grayscale_test_start(s_display);
+        break;
+#endif
 #if SIBOS_CFG_GRAPHICS_TESTS_CURSOR
     case GRAPHICS_TEST_CURSOR:
         (void)cursor_test_start(s_display);
-        break;
-#endif
-#if SIBOS_CFG_GRAPHICS_TESTS_TOUCH
-    case GRAPHICS_TEST_TOUCH:
-        (void)touch_test_start(s_display);
         break;
 #endif
     default:
@@ -61,7 +70,7 @@ static void add_menu_button(const char *caption, graphics_test_id_t id,
                             int32_t y, int32_t width)
 {
     lv_obj_t *button = lv_button_create(s_menu);
-    lv_obj_set_size(button, width, 38);
+    lv_obj_set_size(button, width, 32);
     lv_obj_align(button, LV_ALIGN_TOP_MID, 0, y);
     lv_obj_add_event_cb(button, launch_test_event, LV_EVENT_CLICKED,
                         (void *)(intptr_t)id);
@@ -76,7 +85,7 @@ esp_err_t graphics_tests_start(lv_display_t *display)
 {
     if (display == NULL) return ESP_ERR_INVALID_ARG;
 
-#if !(SIBOS_CFG_GRAPHICS_TESTS_COLOR || SIBOS_CFG_GRAPHICS_TESTS_CURSOR || SIBOS_CFG_GRAPHICS_TESTS_TOUCH)
+#if !(SIBOS_CFG_GRAPHICS_TESTS_COLOR || SIBOS_CFG_GRAPHICS_TESTS_GRAYSCALE || SIBOS_CFG_GRAPHICS_TESTS_CURSOR || SIBOS_CFG_GRAPHICS_TESTS_DARK_GRAYSCALE)
     ESP_LOGW(TAG, "No graphics test is selected in menuconfig");
     return ESP_ERR_NOT_SUPPORTED;
 #else
@@ -85,19 +94,24 @@ esp_err_t graphics_tests_start(lv_display_t *display)
     if (s_menu == NULL) return ESP_ERR_NO_MEM;
 
     const int32_t width = lv_display_get_horizontal_resolution(display);
-    int32_t y = 54;
+    int32_t y = 50;
     const int32_t button_width = (width > 40) ? width - 40 : width;
 
 #if SIBOS_CFG_GRAPHICS_TESTS_COLOR
     add_menu_button("RGB565 color bars", GRAPHICS_TEST_COLOR, y, button_width);
-    y += 48;
+    y += 38;
+#endif
+#if SIBOS_CFG_GRAPHICS_TESTS_GRAYSCALE
+    add_menu_button("Light grayscale palette", GRAPHICS_TEST_GRAYSCALE, y, button_width);
+    y += 38;
+#endif
+#if SIBOS_CFG_GRAPHICS_TESTS_DARK_GRAYSCALE
+    add_menu_button("Dark grayscale palette", GRAPHICS_TEST_DARK_GRAYSCALE, y, button_width);
+    y += 38;
 #endif
 #if SIBOS_CFG_GRAPHICS_TESTS_CURSOR
     add_menu_button("Pointer / cursor tracking", GRAPHICS_TEST_CURSOR, y, button_width);
-    y += 48;
-#endif
-#if SIBOS_CFG_GRAPHICS_TESTS_TOUCH
-    add_menu_button("Touch coordinate test", GRAPHICS_TEST_TOUCH, y, button_width);
+    y += 38;
 #endif
 
     lv_obj_t *hint = lv_label_create(s_menu);

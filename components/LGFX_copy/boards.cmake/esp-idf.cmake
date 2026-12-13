@@ -22,7 +22,7 @@ set(SRCS
 set(COMPONENT_SRCS ${SRCS})
 
 if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
-    set(COMPONENT_REQUIRES nvs_flash efuse esp_lcd driver esp_timer esp_mm esp_driver_ledc esp_driver_i2s hal)
+    set(COMPONENT_REQUIRES nvs_flash efuse esp_lcd driver esp_timer esp_mm esp_driver_ledc esp_driver_i2s hal common)
 elseif (IDF_VERSION_MAJOR GREATER_EQUAL 5)
     if(IDF_VERSION_MINOR GREATER_EQUAL 1)
         set(COMPONENT_REQUIRES nvs_flash efuse esp_lcd driver esp_timer esp_mm)

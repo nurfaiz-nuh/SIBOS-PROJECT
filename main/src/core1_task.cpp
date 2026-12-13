@@ -19,6 +19,8 @@
 #include "project_config.h"
 #include "sys_mon.h"
 
+#include "lv_demos.h"
+#include "lv_demos_ext.h"
 #include "lv_examples.h"
 #include "color_test.h"
 
@@ -128,6 +130,7 @@ void core1_task(void *arg)
 #else
     lvgl_master_create();
     // lv_example_gif_src();
+    // lv_demo_benchmark();
     // color_test_start(display);
     ESP_LOGI(TAG, "Application UI started");
 #endif

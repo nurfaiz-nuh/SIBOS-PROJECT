@@ -31,7 +31,7 @@ endif()
 set(SIBOS_PROJECT_ROOT "${CMAKE_CURRENT_LIST_DIR}")
 include("${SIBOS_PROJECT_ROOT}/components/common/cmake/project_config.cmake")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${SIBOS_PROJECT_ROOT}/components/common/include/project_config.h")
+    "${SIBOS_PROJECT_ROOT}/components/common/include/project_build_config.h")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 

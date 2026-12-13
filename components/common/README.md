@@ -20,8 +20,9 @@ Shared definitions and project-wide configuration helpers used across the firmwa
 |---|---|
 | `include/board_config.h` | Single source of truth for the ESP32-S3 (Goouuu Tech N16R8) GPIO and bus pin map |
 | `Kconfig` | Project-wide master gate for optional application feature groups |
-| include/project_config.h | Editable Kconfig/C-macro source selector and effective SIBOS_CFG_* definitions |
-| cmake/project_config.cmake | CMake bridge applying the same selected source to source/dependency selection |
+| include/project_config.h | Ordinary editable C-macro settings and effective SIBOS_CFG_* definitions |
+| include/project_build_config.h | Macro-mode options that alter component/source selection |
+| cmake/project_config.cmake | CMake bridge for build-structure options and Kconfig source selection |
 
 Keep cross-component definitions here. Feature-specific settings and implementation code should remain with their owning component.
 
@@ -30,25 +31,25 @@ Keep cross-component definitions here. Feature-specific settings and implementat
 SIBOS supports **two alternative sources of truth** for project-owned application configuration. Select exactly one in components/common/include/project_config.h:
 
 - **Kconfig mode** (SIBOS_CONFIG_SOURCE_KCONFIG) uses the selected sdkconfig values managed by idf.py menuconfig. This remains the default.
-- **Macro mode** (SIBOS_CONFIG_SOURCE_MACROS) uses the editable SIBOS_MACRO_* definitions in components/common/include/project_config.h. It does not merge values with Kconfig: the selected source supplies the complete SIBOS application configuration.
+- **Macro mode** (SIBOS_CONFIG_SOURCE_MACROS) uses two coordinated headers: project_config.h contains ordinary compile-time/application settings, while project_build_config.h contains options that change component/source selection. It does not merge values with Kconfig: these macro headers supply the complete SIBOS application configuration.
 
 To switch sources, change the SIBOS_CONFIG_SOURCE definition near the top of project_config.h to either SIBOS_CONFIG_SOURCE_KCONFIG or SIBOS_CONFIG_SOURCE_MACROS.
 
 ### Macro groups
 
-The central header mirrors project-owned application options from the component Kconfig files. It is grouped by subsystem so quick changes are easy to find:
+The configuration headers mirror project-owned application options from the component Kconfig files. They are grouped by subsystem so quick changes are easy to find:
 
-| Group in project_config.h | Options |
+| Configuration group | Options |
 |---|---|
-| Project-wide features | Master optional-application feature gate |
-| Display-only test mode | Skip optional application services and launch the display immediately in `*_test` presets |
+| Build-structure options (project_build_config.h) | Master optional-application feature gate, display-only mode, optional device drivers, Wi-Fi/web-server inclusion, and test-suite source selection |
+| Compile-time/application options (project_config.h) | Display pixel format, calibration, RGB gains, gamma, theme, board behavior, polling/retry values, Wi-Fi runtime settings and other tuning values |
 | Display pixel format | RGB565 (16-bit) or high-color (physical RGB888 draw buffer to RGB666 ILI9341 output; QEMU ARGB8888) for `*_test` presets |
 | Board control | Control enable, buzzer/switch polarity, switch pull mode, debounce, beep duration |
 | Sensors and peripherals | Device monitor, polling/retry policy, INA226, DS3231, temperature sensors, SD, PZEM |
 | Wi-Fi manager | Radio mode, startup diagnostics, AP SSID/password, timezone |
 | HTTP web server | Enable, port, HTTP task stack |
-| Graphics test suite | Suite enable, auto-start, color/cursor/touch tests |
-| Terminal device test suite | USB Serial/JTAG commands, suite enable, auto-start, poll interval and device tests |
+| Graphics test suite | Source-selection switches live in project_build_config.h; runtime/test behavior settings remain in project_config.h |
+| Terminal device test suite | Source-selection switches live in project_build_config.h; USB Serial/JTAG behavior and polling values remain in project_config.h |
 | ILI9341 light-theme palette | Physical-display background, panel, border, muted text, switch knob and chart-grid RGB888 colors (C-macros for `*_test`; Kconfig for other presets) |
 
 The macro values are initialized to the project's current actual_last application settings. The AP password macro is intentionally empty: in macro mode this keeps the Wi-Fi manager's existing generated-and-NVS-persisted per-device password behavior rather than putting a credential in source control.
@@ -73,9 +74,11 @@ Do not use the project's raw CONFIG_* symbols directly in application code for o
 
 ### CMake integration
 
-The file components/common/cmake/project_config.cmake provides the sibos_config_get() helper to component CMakeLists files. It reads the same selected configuration source as the C/C++ header. This is important for options that select actual source files or test drivers: changing a macro can include or omit those files in the build, not just change a runtime condition.
+The file components/common/cmake/project_config.cmake provides the sibos_config_get() helper to component CMakeLists files. In Kconfig mode it reads CONFIG_* values. In macro mode it reads only the build-structure options from components/common/include/project_build_config.h. This keeps CMake source/dependency selection synchronized with the C/C++ configuration without making ordinary tuning changes trigger regeneration.
 
-The central header is a CMake configure dependency. After editing its source selector or macro values, run the normal build command again so CMake reconfigures the component source lists.
+Only project_build_config.h is a project-owned CMake configure dependency. Changes to its feature/source-selection options can cause CMake to regenerate the component source lists. Ordinary values in project_config.h (display gains, gamma, theme, timeouts, polling intervals, logging and similar settings) are read by the compiler and should trigger only normal incremental compilation and linking. The selected SIBOS_CONFIG_SOURCE remains a CMake preset choice.
+
+When changing an option that genuinely adds/removes a source file or dependency, edit the corresponding build-structure option in project_build_config.h for macro-mode presets, or use the owning Kconfig option for Kconfig-mode presets.
 
 ### Settings intentionally kept in Kconfig
 

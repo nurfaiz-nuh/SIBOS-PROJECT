@@ -1,4 +1,5 @@
 #pragma once
+
 #include "esp_err.h"
 #include "lvgl.h"
 
@@ -6,7 +7,7 @@
 extern "C" {
 #endif
 
-esp_err_t touch_test_start(lv_display_t *display);
+esp_err_t grayscale_test_start(lv_display_t *display);
 
 #ifdef __cplusplus
 }

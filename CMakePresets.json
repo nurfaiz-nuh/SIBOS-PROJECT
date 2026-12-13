@@ -23,6 +23,7 @@
       "name": "actual_test",
       "displayName": "Actual ESP Devboard - Test",
       "description": "Testing the actual ESP devboard version for debugging",
+      "generator": "Ninja",
       "binaryDir": "./build/actual_test",
       "cacheVariables": {
         "IDF_TARGET": "esp32s3",

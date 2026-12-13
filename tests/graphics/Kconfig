@@ -1,11 +1,11 @@
 menu "Graphics test suite"
-    depends on SIBOS_APPLICATION_FEATURES_ENABLE
+    depends on SIBOS_APPLICATION_FEATURES_ENABLE || DISPLAY_ONLY_TEST_ENABLE
 
     config GRAPHICS_TESTS_ENABLE
         bool "Build LVGL graphics tests"
         default n
         help
-            Compile the standalone display, pointer and touch test screens.
+            Compile the standalone display and pointer test screens.
 
     config GRAPHICS_TESTS_AUTO_START
         bool "Open the graphics test menu on Core 1 at startup"
@@ -21,12 +21,21 @@ menu "Graphics test suite"
             bool "RGB565 color-bar test"
             default y
 
+        config GRAPHICS_TESTS_GRAYSCALE
+            bool "Light-grayscale palette test"
+            default y
+            help
+                Display a neutral grayscale palette from dark grey to near-white.
+                Each patch is reported to the serial log with its RGB value.
+
+        config GRAPHICS_TESTS_DARK_GRAYSCALE
+            bool "Dark-grayscale palette test"
+            default y
+            help
+                Display neutral dark-grey steps down to black and log each RGB value.
+
         config GRAPHICS_TESTS_CURSOR
             bool "Pointer/cursor tracking test"
-            default y
-
-        config GRAPHICS_TESTS_TOUCH
-            bool "Touch/pointer coordinate test"
             default y
 
     endif

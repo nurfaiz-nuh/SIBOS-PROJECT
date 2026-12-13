@@ -1084,10 +1084,10 @@ void lvgl_port_profile_report(void)
 #endif
 }
 
-#if CONFIG_DISPLAY_PORT_COLOR_CALIBRATION_ENABLE && \
-    ((CONFIG_DISPLAY_PORT_COLOR_RED_GAIN != 100) || \
-     (CONFIG_DISPLAY_PORT_COLOR_GREEN_GAIN != 100) || \
-     (CONFIG_DISPLAY_PORT_COLOR_BLUE_GAIN != 100))
+#if SIBOS_CFG_DISPLAY_PORT_COLOR_CALIBRATION_ENABLE && \
+    ((SIBOS_CFG_DISPLAY_PORT_COLOR_RED_GAIN != 100) || \
+     (SIBOS_CFG_DISPLAY_PORT_COLOR_GREEN_GAIN != 100) || \
+     (SIBOS_CFG_DISPLAY_PORT_COLOR_BLUE_GAIN != 100))
 #define DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE 1
 #else
 #define DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE 0
@@ -1128,9 +1128,9 @@ static void build_channel_lut(uint8_t *lut, uint32_t channel_max,
 
 static void initialize_color_calibration(void)
 {
-    build_channel_lut(s_red_lut, 255U, CONFIG_DISPLAY_PORT_COLOR_RED_GAIN);
-    build_channel_lut(s_green_lut, 255U, CONFIG_DISPLAY_PORT_COLOR_GREEN_GAIN);
-    build_channel_lut(s_blue_lut, 255U, CONFIG_DISPLAY_PORT_COLOR_BLUE_GAIN);
+    build_channel_lut(s_red_lut, 255U, SIBOS_CFG_DISPLAY_PORT_COLOR_RED_GAIN);
+    build_channel_lut(s_green_lut, 255U, SIBOS_CFG_DISPLAY_PORT_COLOR_GREEN_GAIN);
+    build_channel_lut(s_blue_lut, 255U, SIBOS_CFG_DISPLAY_PORT_COLOR_BLUE_GAIN);
 }
 #endif
 
@@ -1178,9 +1178,9 @@ static void build_channel_lut(uint8_t *lut, uint8_t channel_max,
 
 static void initialize_color_calibration(void)
 {
-    build_channel_lut(s_red_lut, 31U, CONFIG_DISPLAY_PORT_COLOR_RED_GAIN);
-    build_channel_lut(s_green_lut, 63U, CONFIG_DISPLAY_PORT_COLOR_GREEN_GAIN);
-    build_channel_lut(s_blue_lut, 31U, CONFIG_DISPLAY_PORT_COLOR_BLUE_GAIN);
+    build_channel_lut(s_red_lut, 31U, SIBOS_CFG_DISPLAY_PORT_COLOR_RED_GAIN);
+    build_channel_lut(s_green_lut, 63U, SIBOS_CFG_DISPLAY_PORT_COLOR_GREEN_GAIN);
+    build_channel_lut(s_blue_lut, 31U, SIBOS_CFG_DISPLAY_PORT_COLOR_BLUE_GAIN);
 }
 
 static inline uint16_t calibrate_rgb565_swapped(uint16_t pixel_swapped)
@@ -1214,6 +1214,37 @@ static const uint32_t LEGACY_MIN_FLUSH_INTERVAL_MS = 77;  // ~13 FPS
 #endif
 
 static bool s_first_flush_logged;
+#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && !SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+static bool s_theme_color_readback_done;
+struct theme_color_diag_sample_t {
+    uint16_t expected_rgb565;
+    const char *name;
+    bool done;
+};
+static theme_color_diag_sample_t s_theme_color_diag_samples[] = {
+    {0xEF9F, "panel #EEF3F8", false},
+    {0xD6FD, "border #D5DEE8", false},
+    {0xDF3D, "grid #DEE6EF", false},
+    {0x7412, "muted #718096", false},
+    {0xFFDF, "knob #F8FAFC", false},
+};
+#endif
+
+#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+struct theme_color_diag_rgb888_t {
+    uint32_t expected_rgb888;
+    const char *name;
+    bool done;
+};
+static theme_color_diag_rgb888_t s_theme_color_diag_rgb888_samples[] = {
+    {0xFAFCFE, "background #FAFCFE", false},
+    {0xEEF3F8, "panel #EEF3F8", false},
+    {0xD5DEE8, "border #D5DEE8", false},
+    {0xDEE6EF, "grid #DEE6EF", false},
+    {0x718096, "muted #718096", false},
+    {0xF8FAFC, "knob #F8FAFC", false},
+};
+#endif
 
 // Flush callback: transfer the LVGL draw buffer through LovyanGFX.
 static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
@@ -1227,6 +1258,55 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     const uint32_t w = static_cast<uint32_t>(area->x2 - area->x1 + 1);
     const uint32_t h = static_cast<uint32_t>(area->y2 - area->y1 + 1);
     const uint32_t pixel_count = w * h;
+#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+    constexpr size_t N = sizeof(s_theme_color_diag_rgb888_samples) / sizeof(s_theme_color_diag_rgb888_samples[0]);
+    bool hit[N] = {}; int16_t sx[N] = {}, sy[N] = {}; uint8_t bgr[N][3] = {};
+    for (uint32_t i = 0; i < pixel_count; ++i) {
+        const uint8_t *p = px_map + i * 3U;
+        const uint32_t c = (uint32_t(p[2]) << 16) | (uint32_t(p[1]) << 8) | p[0];
+        for (size_t j = 0; j < N; ++j) if (!s_theme_color_diag_rgb888_samples[j].done && !hit[j] && c == s_theme_color_diag_rgb888_samples[j].expected_rgb888) { hit[j] = true; sx[j] = area->x1 + i % w; sy[j] = area->y1 + i / w; bgr[j][0] = p[0]; bgr[j][1] = p[1]; bgr[j][2] = p[2]; }
+    }
+#endif
+#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && !SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+    /* Sample the opaque page background, away from dashboard cards/overlays. */
+    constexpr int32_t COLOR_DIAG_X = 310;
+    constexpr int32_t COLOR_DIAG_Y = 230;
+    bool readback_this_flush = false;
+    uint16_t color_diag_lvgl_rgb565 = 0U;
+    uint16_t color_diag_panel_set_rgb565 = 0U;
+    constexpr size_t THEME_SAMPLE_COUNT =
+        sizeof(s_theme_color_diag_samples) / sizeof(s_theme_color_diag_samples[0]);
+    bool theme_sample_this_flush[THEME_SAMPLE_COUNT] = {};
+    int16_t theme_sample_x[THEME_SAMPLE_COUNT] = {};
+    int16_t theme_sample_y[THEME_SAMPLE_COUNT] = {};
+    uint16_t theme_sample_input_swapped[THEME_SAMPLE_COUNT] = {};
+    const uint16_t *theme_pixels = reinterpret_cast<const uint16_t *>(px_map);
+    for (uint32_t i = 0; i < pixel_count; ++i) {
+        const uint16_t native = lv_color_swap_16(theme_pixels[i]);
+        for (size_t sample = 0; sample < THEME_SAMPLE_COUNT; ++sample) {
+            if (!s_theme_color_diag_samples[sample].done &&
+                !theme_sample_this_flush[sample] &&
+                native == s_theme_color_diag_samples[sample].expected_rgb565) {
+                theme_sample_this_flush[sample] = true;
+                theme_sample_x[sample] = static_cast<int16_t>(area->x1 + (i % w));
+                theme_sample_y[sample] = static_cast<int16_t>(area->y1 + (i / w));
+                theme_sample_input_swapped[sample] = theme_pixels[i];
+            }
+        }
+    }
+    if (!s_theme_color_readback_done && area->x1 <= COLOR_DIAG_X && area->x2 >= COLOR_DIAG_X && area->y1 <= COLOR_DIAG_Y && area->y2 >= COLOR_DIAG_Y) {
+        const uint32_t sample_index = static_cast<uint32_t>(COLOR_DIAG_Y - area->y1) * w + static_cast<uint32_t>(COLOR_DIAG_X - area->x1);
+        const uint16_t *source = reinterpret_cast<const uint16_t *>(px_map);
+        const uint16_t input_swapped = source[sample_index];
+        uint16_t output_swapped = input_swapped;
+#if DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE
+        output_swapped = calibrate_rgb565_swapped(input_swapped);
+#endif
+        color_diag_lvgl_rgb565 = lv_color_swap_16(input_swapped);
+        color_diag_panel_set_rgb565 = lv_color_swap_16(output_swapped);
+        readback_this_flush = true;
+    }
+#endif
     const int64_t flush_started_us = esp_timer_get_time();
 
     if (!s_first_flush_logged) {
@@ -1317,6 +1397,42 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 
     const int64_t end_write_started_us = esp_timer_get_time();
     lcd.endWrite();
+#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+    for (size_t j = 0; j < N; ++j) if (hit[j]) {
+        const auto q = lcd.readPixelRGB(sx[j], sy[j]);
+        ESP_LOGI(TAG, "THEME RGB666 %s @(%d,%d): LVGL=(%u,%u,%u) sent=(%u,%u,%u) panel=(%u,%u,%u)", s_theme_color_diag_rgb888_samples[j].name, sx[j], sy[j], static_cast<unsigned>(bgr[j][2]), static_cast<unsigned>(bgr[j][1]), static_cast<unsigned>(bgr[j][0]), static_cast<unsigned>(bgr[j][2] & 0xFCU), static_cast<unsigned>(bgr[j][1] & 0xFCU), static_cast<unsigned>(bgr[j][0] & 0xFCU), static_cast<unsigned>(q.r), static_cast<unsigned>(q.g), static_cast<unsigned>(q.b));
+        s_theme_color_diag_rgb888_samples[j].done = true;
+    }
+#endif
+#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && !SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+    for (size_t sample = 0; sample < THEME_SAMPLE_COUNT; ++sample) {
+        if (!theme_sample_this_flush[sample]) continue;
+        uint16_t output_swapped = theme_sample_input_swapped[sample];
+#if DISPLAY_PORT_COLOR_CALIBRATION_ACTIVE
+        output_swapped = calibrate_rgb565_swapped(output_swapped);
+#endif
+        const uint16_t panel_set_rgb565 = lv_color_swap_16(output_swapped);
+        const uint16_t panel_get_rgb565 = lcd.readPixel(theme_sample_x[sample], theme_sample_y[sample]);
+        const auto panel_get_rgb888 = lcd.readPixelRGB(theme_sample_x[sample], theme_sample_y[sample]);
+        ESP_LOGI(TAG,
+                 "THEME GRAY READBACK %s @(%d,%d): LVGL=%04X sent=%04X panel=%04X RGB888=(%u,%u,%u)",
+                 s_theme_color_diag_samples[sample].name,
+                 theme_sample_x[sample], theme_sample_y[sample],
+                 lv_color_swap_16(theme_sample_input_swapped[sample]),
+                 panel_set_rgb565, panel_get_rgb565,
+                 static_cast<unsigned>(panel_get_rgb888.r),
+                 static_cast<unsigned>(panel_get_rgb888.g),
+                 static_cast<unsigned>(panel_get_rgb888.b));
+        s_theme_color_diag_samples[sample].done = true;
+    }
+    if (readback_this_flush) {
+        const uint16_t panel_get_rgb565 = lcd.readPixel(COLOR_DIAG_X, COLOR_DIAG_Y);
+        const auto panel_get_rgb888 = lcd.readPixelRGB(COLOR_DIAG_X, COLOR_DIAG_Y);
+        ESP_LOGI(TAG, "COLOR READBACK @(%d,%d): LVGL-buffer RGB565=%04X, panel-set RGB565=%04X, panel-get RGB565=%04X", COLOR_DIAG_X, COLOR_DIAG_Y, color_diag_lvgl_rgb565, color_diag_panel_set_rgb565, panel_get_rgb565);
+        ESP_LOGI(TAG, "COLOR READBACK RGB888: panel-get=(R:%u G:%u B:%u)", static_cast<unsigned>(panel_get_rgb888.r), static_cast<unsigned>(panel_get_rgb888.g), static_cast<unsigned>(panel_get_rgb888.b));
+        s_theme_color_readback_done = true;
+    }
+#endif
     const int64_t end_write_elapsed_us =
         esp_timer_get_time() - end_write_started_us;
     const int64_t flush_elapsed_us =
@@ -1482,6 +1598,16 @@ void lcd_init(void)
 
     lcd.init();
 
+#if SIBOS_CFG_DISPLAY_ILI9341_GAMMA_PROFILE == SIBOS_DISPLAY_ILI9341_GAMMA_PROFILE_A
+    ESP_LOGI(TAG, "ILI9341 gamma profile: A (original LovyanGFX baseline)");
+#elif SIBOS_CFG_DISPLAY_ILI9341_GAMMA_PROFILE == SIBOS_DISPLAY_ILI9341_GAMMA_PROFILE_B
+    ESP_LOGI(TAG, "ILI9341 gamma profile: B (alternative TFT_eSPI)");
+#elif SIBOS_CFG_DISPLAY_ILI9341_GAMMA_PROFILE == SIBOS_DISPLAY_ILI9341_GAMMA_PROFILE_C
+    ESP_LOGI(TAG, "ILI9341 gamma profile: C (experimental A-derived curve)");
+#else
+#error Invalid ILI9341 gamma profile selection
+#endif
+
 #if SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
     // ILI9341 18-bit mode uses three RGB bytes per pixel (COLMOD 0x66).
     // LovyanGFX uses its 24-bit / three-byte output representation for this
@@ -1496,16 +1622,16 @@ void lcd_init(void)
     initialize_color_calibration();
 #if SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
     ESP_LOGI(TAG, "RGB888 -> ILI9341 RGB666 calibration enabled (R=%d%%, G=%d%%, B=%d%%)",
-             CONFIG_DISPLAY_PORT_COLOR_RED_GAIN,
-             CONFIG_DISPLAY_PORT_COLOR_GREEN_GAIN,
-             CONFIG_DISPLAY_PORT_COLOR_BLUE_GAIN);
+             SIBOS_CFG_DISPLAY_PORT_COLOR_RED_GAIN,
+             SIBOS_CFG_DISPLAY_PORT_COLOR_GREEN_GAIN,
+             SIBOS_CFG_DISPLAY_PORT_COLOR_BLUE_GAIN);
 #else
     ESP_LOGI(TAG, "RGB565 calibration enabled (R=%d%%, G=%d%%, B=%d%%)",
-             CONFIG_DISPLAY_PORT_COLOR_RED_GAIN,
-             CONFIG_DISPLAY_PORT_COLOR_GREEN_GAIN,
-             CONFIG_DISPLAY_PORT_COLOR_BLUE_GAIN);
+             SIBOS_CFG_DISPLAY_PORT_COLOR_RED_GAIN,
+             SIBOS_CFG_DISPLAY_PORT_COLOR_GREEN_GAIN,
+             SIBOS_CFG_DISPLAY_PORT_COLOR_BLUE_GAIN);
 #endif
-#elif CONFIG_DISPLAY_PORT_COLOR_CALIBRATION_ENABLE
+#elif SIBOS_CFG_DISPLAY_PORT_COLOR_CALIBRATION_ENABLE
     ESP_LOGI(TAG, "Color calibration enabled with identity gains; pixel path remains unmodified");
 #endif
 
