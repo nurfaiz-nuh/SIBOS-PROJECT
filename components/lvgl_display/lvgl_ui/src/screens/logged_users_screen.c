@@ -1,4 +1,5 @@
 #include "screens/logged_users_screen.h"
+#include "widgets/ui_fonts.h"
 #include "widgets/ui_components.h"
 #include "widgets/ui_theme.h"
 #include "widgets/ui_language.h"
@@ -101,7 +102,7 @@ static lv_obj_t *create_dialog_button(lv_obj_t *parent,
     lv_obj_t *label = lv_label_create(button);
     lv_obj_set_clickable(label, false);
     lv_label_set_text(label, text);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(label, UI_FONT_REGULAR(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(label, ui_theme_get_color(UI_THEME_COLOR_TEXT),
                                 LV_PART_MAIN);
     lv_obj_center(label);
@@ -319,7 +320,7 @@ static void open_action_dialog(const logged_user_action_context_t *context)
     s_action_title = lv_label_create(s_action_dialog);
     lv_label_set_text(s_action_title, "MANAGE WEB SESSION");
     lv_obj_set_width(s_action_title, 260);
-    lv_obj_set_style_text_font(s_action_title, &lv_font_montserrat_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_action_title, UI_FONT_SEMIBOLD(14), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_action_title,
                                 ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(s_action_title, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -328,7 +329,7 @@ static void open_action_dialog(const logged_user_action_context_t *context)
     ui_language_mark_dynamic_label(s_action_target);
     lv_obj_set_width(s_action_target, 260);
     lv_label_set_long_mode(s_action_target, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(s_action_target, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_action_target, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_action_target,
                                 ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     char target[88];
@@ -351,7 +352,7 @@ static void open_action_dialog(const logged_user_action_context_t *context)
     s_action_status = lv_label_create(s_action_dialog);
     lv_obj_set_width(s_action_status, 260);
     lv_label_set_long_mode(s_action_status, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(s_action_status, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_action_status, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_action_status,
                                 ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_label_set_text(s_action_status,
@@ -409,7 +410,7 @@ static void open_visitor_nudge_dialog(const logged_user_action_context_t *contex
     s_action_title = lv_label_create(s_action_dialog);
     lv_label_set_text(s_action_title, "NUDGE VISITOR");
     lv_obj_set_width(s_action_title, 260);
-    lv_obj_set_style_text_font(s_action_title, &lv_font_montserrat_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_action_title, UI_FONT_SEMIBOLD(14), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_action_title,
                                 ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(s_action_title, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -418,7 +419,7 @@ static void open_visitor_nudge_dialog(const logged_user_action_context_t *contex
     ui_language_mark_dynamic_label(s_action_target);
     lv_obj_set_width(s_action_target, 260);
     lv_label_set_long_mode(s_action_target, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(s_action_target, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_action_target, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_action_target,
                                 ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     char target[88];
@@ -438,7 +439,7 @@ static void open_visitor_nudge_dialog(const logged_user_action_context_t *contex
     s_action_status = lv_label_create(s_action_dialog);
     lv_obj_set_width(s_action_status, 260);
     lv_label_set_long_mode(s_action_status, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(s_action_status, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_action_status, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_action_status,
                                 ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_label_set_text(s_action_status,
@@ -478,7 +479,7 @@ static void add_user_row(const lvgl_master_user_entry_t *user)
 
     lv_obj_t *status = lv_label_create(row);
     lv_label_set_text(status, user->active ? LV_SYMBOL_OK : LV_SYMBOL_MINUS);
-    lv_obj_set_style_text_font(status, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(status, UI_FONT_SEMIBOLD(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(status,
         user->active ? ui_theme_get_color(UI_THEME_COLOR_GREEN)
                      : lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
@@ -509,7 +510,7 @@ static void add_user_row(const lvgl_master_user_entry_t *user)
     lv_label_set_text(name, title);
     lv_obj_set_width(name, text_width);
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(name, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(name, UI_FONT_REGULAR(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(name,
         user->authenticated ? ui_theme_get_color(UI_THEME_COLOR_GREEN)
                              : lv_color_hex(UI_COLOR_TEXT),
@@ -527,7 +528,7 @@ static void add_user_row(const lvgl_master_user_entry_t *user)
     lv_label_set_text(meta, details);
     lv_obj_set_width(meta, text_width);
     lv_label_set_long_mode(meta, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(meta, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(meta, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(meta, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(meta, LV_ALIGN_BOTTOM_LEFT, 17, 1);
 
@@ -566,7 +567,7 @@ static void add_user_row(const lvgl_master_user_entry_t *user)
         lv_obj_set_clickable(edit_icon, false);
         lv_label_set_text(edit_icon,
                           user->authenticated ? LV_SYMBOL_EDIT : LV_SYMBOL_BELL);
-        lv_obj_set_style_text_font(edit_icon, &lv_font_montserrat_14, LV_PART_MAIN);
+        lv_obj_set_style_text_font(edit_icon, UI_FONT_REGULAR(14), LV_PART_MAIN);
         lv_obj_set_style_text_color(edit_icon,
                                     ui_theme_get_color(UI_THEME_COLOR_TEXT),
                                     LV_PART_MAIN);
@@ -587,14 +588,14 @@ lv_obj_t *logged_users_screen_create(lv_obj_t *parent)
     lv_label_set_text(s_account_label,
                       ui_language_translate_label_text(s_account_label,
                                                        "OWNER ACCOUNT: CHECKING"));
-    lv_obj_set_style_text_font(s_account_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_account_label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_account_label,
                                 lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
 
     s_summary_label = lv_label_create(page);
     ui_language_mark_dynamic_label(s_summary_label);
     lv_label_set_text(s_summary_label, "Waiting for HTTP client activity...");
-    lv_obj_set_style_text_font(s_summary_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_summary_label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_summary_label,
                                 lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
 
@@ -610,7 +611,7 @@ lv_obj_t *logged_users_screen_create(lv_obj_t *parent)
 
     lv_obj_t *empty = lv_label_create(s_users_container);
     lv_label_set_text(empty, "No web clients observed yet.");
-    lv_obj_set_style_text_font(empty, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(empty, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(empty, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
 
     if (s_action_result_timer == NULL) {
@@ -676,7 +677,7 @@ void logged_users_screen_set_users(const lvgl_master_user_entry_t *users, size_t
     if (users == NULL || count == 0U) {
         lv_obj_t *empty = lv_label_create(s_users_container);
         lv_label_set_text(empty, "No web clients observed yet.");
-        lv_obj_set_style_text_font(empty, &lv_font_montserrat_10, LV_PART_MAIN);
+        lv_obj_set_style_text_font(empty, UI_FONT_REGULAR(10), LV_PART_MAIN);
         lv_obj_set_style_text_color(empty, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
         return;
     }

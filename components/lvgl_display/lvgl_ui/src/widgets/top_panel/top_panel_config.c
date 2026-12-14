@@ -1,4 +1,5 @@
 #include "widgets/top_panel/top_panel_config.h"
+#include "widgets/ui_fonts.h"
 
 #include <stdio.h>
 #include <stdint.h>
@@ -208,7 +209,7 @@ static lv_obj_t *config_create_text_button(lv_obj_t *parent,
 
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_center(label);
 
     if (callback != NULL) {
@@ -342,7 +343,7 @@ static lv_obj_t *config_create_menu_row(lv_obj_t *parent,
 
     lv_obj_t *title_label = lv_label_create(row);
     lv_label_set_text(title_label, title);
-    lv_obj_set_style_text_font(title_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(title_label, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(title_label,
                                 lv_color_hex(disabled ? UI_COLOR_MUTED : UI_COLOR_TEXT),
                                 LV_PART_MAIN);
@@ -353,7 +354,7 @@ static lv_obj_t *config_create_menu_row(lv_obj_t *parent,
     lv_obj_set_width(value_label, 112);
     lv_label_set_long_mode(value_label, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(value_label, value != NULL ? value : "");
-    lv_obj_set_style_text_font(value_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(value_label, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(value_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(value_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_align(value_label, LV_ALIGN_RIGHT_MID, -9, 0);
@@ -412,7 +413,7 @@ static void config_create_footer(lv_obj_t *parent)
     ui_language_mark_dynamic_label(s_language_title_label);
     lv_label_set_text(s_language_title_label,
         ui_language_get() == UI_LANGUAGE_INDONESIAN ? "Bahasa" : "Language");
-    lv_obj_set_style_text_font(s_language_title_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_language_title_label, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_language_title_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(s_language_title_label, LV_ALIGN_LEFT_MID, 2, -5);
 
@@ -422,7 +423,7 @@ static void config_create_footer(lv_obj_t *parent)
         ui_language_get() == UI_LANGUAGE_INDONESIAN ? "Bahasa Indonesia" : "English");
     lv_obj_set_width(s_language_value_label, 94);
     lv_label_set_long_mode(s_language_value_label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(s_language_value_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_language_value_label, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_language_value_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(s_language_value_label, LV_ALIGN_LEFT_MID, 2, 6);
 
@@ -451,14 +452,14 @@ static void config_create_footer(lv_obj_t *parent)
 
     lv_obj_t *theme_title = lv_label_create(theme_card);
     lv_label_set_text(theme_title, "Theme");
-    lv_obj_set_style_text_font(theme_title, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(theme_title, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(theme_title, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(theme_title, LV_ALIGN_LEFT_MID, 2, -5);
 
     s_theme_value_label = lv_label_create(theme_card);
     lv_label_set_text(s_theme_value_label,
                       ui_theme_get_mode() == UI_THEME_MODE_DARK ? "Dark" : "Light");
-    lv_obj_set_style_text_font(s_theme_value_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_theme_value_label, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_theme_value_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(s_theme_value_label, LV_ALIGN_LEFT_MID, 2, 6);
 
@@ -513,20 +514,20 @@ static void config_create_temperature_option(lv_obj_t *parent,
 
     lv_obj_t *title_label = lv_label_create(button);
     lv_label_set_text(title_label, title);
-    lv_obj_set_style_text_font(title_label, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(title_label, UI_FONT_SEMIBOLD(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(title_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(title_label, LV_ALIGN_TOP_LEFT, 10, 4);
 
     lv_obj_t *description_label = lv_label_create(button);
     lv_label_set_text(description_label, description);
-    lv_obj_set_style_text_font(description_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(description_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(description_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(description_label, LV_ALIGN_BOTTOM_LEFT, 10, -4);
 
     lv_obj_t *state_label = lv_label_create(button);
     lv_obj_set_width(state_label, 76);
     lv_label_set_text(state_label, "");
-    lv_obj_set_style_text_font(state_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(state_label, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(state_label, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_text_align(state_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_align(state_label, LV_ALIGN_RIGHT_MID, -9, -7);
@@ -534,7 +535,7 @@ static void config_create_temperature_option(lv_obj_t *parent,
     lv_obj_t *temperature_label = lv_label_create(button);
     lv_obj_set_width(temperature_label, 76);
     lv_label_set_text(temperature_label, "--.-°C");
-    lv_obj_set_style_text_font(temperature_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(temperature_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(temperature_label,
                                 ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(temperature_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
@@ -569,7 +570,7 @@ static void config_create_temperature_page(lv_obj_t *parent)
     ui_language_mark_dynamic_label(s_temperature_title_label);
     lv_obj_set_width(s_temperature_title_label, lv_pct(100));
     lv_obj_set_style_text_align(s_temperature_title_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_temperature_title_label, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_temperature_title_label, UI_FONT_SEMIBOLD(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_temperature_title_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(s_temperature_title_label, LV_ALIGN_TOP_MID, 0, 8);
 
@@ -597,7 +598,7 @@ static void config_create_temperature_page(lv_obj_t *parent)
     lv_obj_t *note = lv_label_create(s_temperature_page);
     lv_label_set_text(note, "TAP A SOURCE TO USE IT IN THE STATUS BAR.");
     lv_obj_set_width(note, lv_pct(100));
-    lv_obj_set_style_text_font(note, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(note, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(note, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(note, LV_ALIGN_BOTTOM_MID, 0, -8);
@@ -789,7 +790,7 @@ static void config_create_web_server_page(lv_obj_t *parent)
     lv_label_set_text(title, "WEB SERVER");
     lv_obj_set_width(title, lv_pct(100));
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(title, UI_FONT_SEMIBOLD(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(title, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
 
@@ -806,19 +807,19 @@ static void config_create_web_server_page(lv_obj_t *parent)
 
     lv_obj_t *service_title = lv_label_create(service_card);
     lv_label_set_text(service_title, "SERVER STATUS");
-    lv_obj_set_style_text_font(service_title, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(service_title, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(service_title, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(service_title, LV_ALIGN_TOP_LEFT, 2, 0);
 
     s_web_server_status_label = lv_label_create(service_card);
     lv_label_set_text(s_web_server_status_label, "STARTING...");
-    lv_obj_set_style_text_font(s_web_server_status_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_web_server_status_label, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_web_server_status_label, lv_color_hex(UI_COLOR_ORANGE), LV_PART_MAIN);
     lv_obj_align(s_web_server_status_label, LV_ALIGN_TOP_RIGHT, -2, 0);
 
     lv_obj_t *service_note = lv_label_create(service_card);
     lv_label_set_text(service_note, "AUTO-STARTS WHEN WI-FI RECEIVES AN IP");
-    lv_obj_set_style_text_font(service_note, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(service_note, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(service_note, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(service_note, LV_ALIGN_BOTTOM_LEFT, 2, -1);
 
@@ -835,7 +836,7 @@ static void config_create_web_server_page(lv_obj_t *parent)
 
     lv_obj_t *network_title = lv_label_create(network_card);
     lv_label_set_text(network_title, "WI-FI NETWORK");
-    lv_obj_set_style_text_font(network_title, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(network_title, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(network_title, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(network_title, LV_ALIGN_TOP_LEFT, 2, 0);
 
@@ -844,7 +845,7 @@ static void config_create_web_server_page(lv_obj_t *parent)
     lv_obj_set_width(s_web_server_ssid_label, 270);
     lv_label_set_long_mode(s_web_server_ssid_label, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(s_web_server_ssid_label, "Not connected");
-    lv_obj_set_style_text_font(s_web_server_ssid_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_web_server_ssid_label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_web_server_ssid_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(s_web_server_ssid_label, LV_ALIGN_TOP_LEFT, 2, 14);
 
@@ -853,7 +854,7 @@ static void config_create_web_server_page(lv_obj_t *parent)
     lv_obj_set_width(s_web_server_ip_label, 270);
     lv_label_set_long_mode(s_web_server_ip_label, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(s_web_server_ip_label, "Connect Wi-Fi to obtain an IP");
-    lv_obj_set_style_text_font(s_web_server_ip_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_web_server_ip_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_web_server_ip_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(s_web_server_ip_label, LV_ALIGN_BOTTOM_LEFT, 2, 0);
 
@@ -870,14 +871,14 @@ static void config_create_web_server_page(lv_obj_t *parent)
 
     lv_obj_t *port_title = lv_label_create(port_card);
     lv_label_set_text(port_title, "HTTP PORT");
-    lv_obj_set_style_text_font(port_title, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(port_title, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(port_title, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(port_title, LV_ALIGN_TOP_LEFT, 1, 0);
 
     s_web_server_port_label = lv_label_create(port_card);
     ui_language_mark_dynamic_label(s_web_server_port_label);
     lv_label_set_text(s_web_server_port_label, "80");
-    lv_obj_set_style_text_font(s_web_server_port_label, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_web_server_port_label, UI_FONT_REGULAR(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_web_server_port_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(s_web_server_port_label, LV_ALIGN_RIGHT_MID, -3, 0);
 
@@ -894,14 +895,14 @@ static void config_create_web_server_page(lv_obj_t *parent)
 
     lv_obj_t *control_title = lv_label_create(control_card);
     lv_label_set_text(control_title, "BOARD OUTPUT");
-    lv_obj_set_style_text_font(control_title, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(control_title, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(control_title, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(control_title, LV_ALIGN_TOP_LEFT, 1, 0);
 
     s_web_server_output_label = lv_label_create(control_card);
     ui_language_mark_dynamic_label(s_web_server_output_label);
     lv_label_set_text(s_web_server_output_label, "GPIO 16: OFF");
-    lv_obj_set_style_text_font(s_web_server_output_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_web_server_output_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_web_server_output_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(s_web_server_output_label, LV_ALIGN_RIGHT_MID, -3, 0);
 
@@ -909,7 +910,7 @@ static void config_create_web_server_page(lv_obj_t *parent)
     lv_label_set_text(s_web_server_note_label, "CONNECT WI-FI — HTTP AUTO-STARTS AFTER DHCP");
     lv_obj_set_width(s_web_server_note_label, 302);
     lv_label_set_long_mode(s_web_server_note_label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(s_web_server_note_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_web_server_note_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_web_server_note_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_web_server_note_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(s_web_server_note_label, LV_ALIGN_BOTTOM_MID, 0, -2);
@@ -1110,7 +1111,7 @@ static void config_saved_networks_refresh_rows(void)
     if (count == 0U) {
         lv_obj_t *empty = lv_label_create(s_saved_network_rows);
         lv_label_set_text(empty, "No saved networks yet.");
-        lv_obj_set_style_text_font(empty, &lv_font_montserrat_10, LV_PART_MAIN);
+        lv_obj_set_style_text_font(empty, UI_FONT_REGULAR(10), LV_PART_MAIN);
         lv_obj_set_style_text_color(empty, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
         lv_obj_center(empty);
         return;
@@ -1141,7 +1142,7 @@ static void config_saved_networks_refresh_rows(void)
          * more room than CONNECT without colliding with the remove button. */
         lv_point_t connect_text_size = {0};
         lv_text_get_size(&connect_text_size, connect_text,
-                         &lv_font_montserrat_10, 0, 0, LV_COORD_MAX,
+                         UI_FONT_MEDIUM(10), 0, 0, LV_COORD_MAX,
                          LV_TEXT_FLAG_NONE);
         const int32_t measured_connect_width =
             connect_text_size.x + CONFIG_SAVED_NETWORK_BUTTON_TEXT_PAD;
@@ -1160,7 +1161,7 @@ static void config_saved_networks_refresh_rows(void)
         lv_obj_set_width(ssid, ssid_width);
         lv_label_set_long_mode(ssid, LV_LABEL_LONG_MODE_DOTS);
         lv_label_set_text(ssid, networks[i].ssid);
-        lv_obj_set_style_text_font(ssid, &lv_font_montserrat_10, LV_PART_MAIN);
+        lv_obj_set_style_text_font(ssid, UI_FONT_REGULAR(10), LV_PART_MAIN);
         lv_obj_set_style_text_color(ssid, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
         lv_obj_align(ssid, LV_ALIGN_LEFT_MID,
                      CONFIG_SAVED_NETWORK_ROW_PADDING_X, 0);
@@ -1211,14 +1212,14 @@ static void config_saved_networks_open_event_cb(lv_event_t *event)
 
     lv_obj_t *title = lv_label_create(dialog);
     lv_label_set_text(title, "SAVED NETWORKS");
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(title, UI_FONT_SEMIBOLD(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(title, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 10, 8);
 
     s_saved_network_count_label = lv_label_create(dialog);
     ui_language_mark_dynamic_label(s_saved_network_count_label);
     lv_label_set_text(s_saved_network_count_label, "0 SAVED");
-    lv_obj_set_style_text_font(s_saved_network_count_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_saved_network_count_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_saved_network_count_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(s_saved_network_count_label, LV_ALIGN_TOP_RIGHT, -10, 12);
 
@@ -1376,7 +1377,7 @@ static void config_network_time_open_event_cb(lv_event_t *event)
     s_network_time_prompt_label = lv_label_create(dialog);
     lv_obj_set_width(s_network_time_prompt_label, 284);
     lv_label_set_long_mode(s_network_time_prompt_label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(s_network_time_prompt_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_network_time_prompt_label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_network_time_prompt_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_network_time_prompt_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(s_network_time_prompt_label, LV_ALIGN_TOP_MID, 0, 12);
@@ -1384,7 +1385,7 @@ static void config_network_time_open_event_cb(lv_event_t *event)
     s_network_time_value_label = lv_label_create(dialog);
     lv_obj_set_width(s_network_time_value_label, 284);
     lv_label_set_text(s_network_time_value_label, "WAITING FOR TIME");
-    lv_obj_set_style_text_font(s_network_time_value_label, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_network_time_value_label, UI_FONT_SEMIBOLD(16), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_network_time_value_label, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_network_time_value_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(s_network_time_value_label, LV_ALIGN_CENTER, 0,
@@ -1393,7 +1394,7 @@ static void config_network_time_open_event_cb(lv_event_t *event)
     s_network_time_status_label = lv_label_create(dialog);
     lv_obj_set_width(s_network_time_status_label, 284);
     lv_label_set_text(s_network_time_status_label, "WAITING FOR SNTP SYNC");
-    lv_obj_set_style_text_font(s_network_time_status_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_network_time_status_label, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_network_time_status_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_network_time_status_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(s_network_time_status_label, LV_ALIGN_CENTER, 0,
@@ -1472,7 +1473,7 @@ static void config_create_wifi_page(lv_obj_t *parent,
     lv_obj_set_width(s_wifi_ap_info_label, 296);
     lv_label_set_long_mode(s_wifi_ap_info_label, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(s_wifi_ap_info_label, "RECOVERY AP: CHECKING...");
-    lv_obj_set_style_text_font(s_wifi_ap_info_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_wifi_ap_info_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_wifi_ap_info_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_pos(s_wifi_ap_info_label, 12, 149);
 

@@ -1,4 +1,5 @@
 #include "lvgl_master.h"
+#include "widgets/ui_fonts.h"
 #include "display_port.h"
 #include "project_config.h"
 #include "esp_log.h"
@@ -236,7 +237,7 @@ static void master_login_notification_create(void)
     lv_obj_set_width(s_login_notification_title, lv_pct(100));
     lv_label_set_long_mode(s_login_notification_title, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(s_login_notification_title,
-                               &lv_font_montserrat_16, LV_PART_MAIN);
+                               UI_FONT_SEMIBOLD(16), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_login_notification_title,
                                 ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_align(s_login_notification_title, LV_ALIGN_TOP_MID, 0, 3);
@@ -248,7 +249,7 @@ static void master_login_notification_create(void)
     lv_obj_set_width(s_login_notification_user, lv_pct(100));
     lv_label_set_long_mode(s_login_notification_user, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(s_login_notification_user,
-                               &lv_font_montserrat_14, LV_PART_MAIN);
+                               UI_FONT_REGULAR(14), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_login_notification_user,
                                 lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_login_notification_user,

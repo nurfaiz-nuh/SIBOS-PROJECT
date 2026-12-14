@@ -1,4 +1,5 @@
 #include "widgets/insert_wifi.h"
+#include "widgets/ui_fonts.h"
 #include "widgets/ui_language.h"
 #include "widgets/ui_components.h"
 #include "widgets/ui_theme.h"
@@ -213,7 +214,7 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_t *title = lv_label_create(parent);
     lv_label_set_text(title, ui_language_translate_text("WI-FI STA CONFIG"));
     lv_obj_set_width(title, lv_pct(100));
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(title, UI_FONT_SEMIBOLD(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(title, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 5);
@@ -221,7 +222,7 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_t *ssid_label = lv_label_create(parent);
     lv_label_set_text(ssid_label, ui_language_translate_text("Name"));
     lv_obj_set_width(ssid_label, lv_pct(88));
-    lv_obj_set_style_text_font(ssid_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(ssid_label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(ssid_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(ssid_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_align(ssid_label, LV_ALIGN_TOP_MID, 0, 20);
@@ -239,7 +240,7 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_t *password_label = lv_label_create(parent);
     lv_label_set_text(password_label, ui_language_translate_text("Password"));
     lv_obj_set_width(password_label, lv_pct(88));
-    lv_obj_set_style_text_font(password_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(password_label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(password_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(password_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_align(password_label, LV_ALIGN_TOP_MID, 0, 69);
@@ -269,7 +270,7 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_t *eye_label = lv_label_create(password_eye);
     lv_label_set_text(eye_label,
                       password_visible ? LV_SYMBOL_EYE_OPEN : LV_SYMBOL_EYE_CLOSE);
-    lv_obj_set_style_text_font(eye_label, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_set_style_text_font(eye_label, UI_FONT_REGULAR(16), LV_PART_MAIN);
     lv_obj_set_style_text_color(eye_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_center(eye_label);
 
@@ -296,7 +297,7 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_set_width(connection_status_label, lv_pct(90));
     lv_label_set_long_mode(connection_status_label, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(connection_status_label, "Enter Wi-Fi credentials to connect.");
-    lv_obj_set_style_text_font(connection_status_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(connection_status_label, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(connection_status_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(connection_status_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(connection_status_label, LV_ALIGN_TOP_MID, 0, 126);

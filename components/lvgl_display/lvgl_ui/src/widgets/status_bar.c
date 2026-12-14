@@ -1,4 +1,5 @@
 #include "widgets/status_bar.h"
+#include "widgets/ui_fonts.h"
 #include "widgets/ui_components.h"
 #include "widgets/ui_language.h"
 #include "widgets/ui_theme.h"
@@ -214,7 +215,7 @@ static lv_obj_t *create_pull_tab(lv_obj_t *parent)
 
     lv_obj_t *gear = lv_label_create(button);
     lv_label_set_text(gear, LV_SYMBOL_SETTINGS);
-    lv_obj_set_style_text_font(gear, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_set_style_text_font(gear, UI_FONT_REGULAR(16), LV_PART_MAIN);
     lv_obj_set_style_text_color(gear, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(gear, LV_ALIGN_CENTER, 0, 0);
 
@@ -243,7 +244,7 @@ void status_bar_create(lv_obj_t *parent)
     ui_language_mark_dynamic_label(s_datetime_label);
     lv_label_set_text(s_datetime_label, "--:--  -- ---");
     lv_obj_set_width(s_datetime_label, 116);
-    lv_obj_set_style_text_font(s_datetime_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_datetime_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_datetime_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_datetime_label, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
     lv_obj_align(s_datetime_label, LV_ALIGN_LEFT_MID, 4, 0);
@@ -260,14 +261,14 @@ void status_bar_create(lv_obj_t *parent)
     ui_language_mark_dynamic_label(s_wifi_label);
     lv_label_set_text(s_wifi_label, "OFF");
     lv_obj_set_width(s_wifi_label, 34);
-    lv_obj_set_style_text_font(s_wifi_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_wifi_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_wifi_label, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_wifi_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
 
     s_wifi_icon_label = lv_label_create(wifi_group);
     lv_label_set_text(s_wifi_icon_label, LV_SYMBOL_WIFI);
     lv_obj_set_width(s_wifi_icon_label, 14);
-    lv_obj_set_style_text_font(s_wifi_icon_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_wifi_icon_label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_wifi_icon_label, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_wifi_icon_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
 
@@ -275,7 +276,7 @@ void status_bar_create(lv_obj_t *parent)
     ui_language_mark_dynamic_label(s_temperature_label);
     lv_label_set_text(s_temperature_label, "--.-°C");
     lv_obj_set_width(s_temperature_label, 45);
-    lv_obj_set_style_text_font(s_temperature_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_temperature_label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_temperature_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_temperature_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
     lv_obj_align(s_temperature_label, LV_ALIGN_RIGHT_MID, -4, 0);

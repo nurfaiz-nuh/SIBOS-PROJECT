@@ -1,4 +1,5 @@
 #include "screens/dashboard_screen.h"
+#include "widgets/ui_fonts.h"
 #include "widgets/ui_components.h"
 #include "widgets/ui_theme.h"
 #include "widgets/ui_language.h"
@@ -82,14 +83,14 @@ static lv_obj_t *create_info_card(lv_obj_t *parent, const char *heading,
 
     lv_obj_t *title = lv_label_create(card);
     lv_label_set_text(title, heading);
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(title, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(title, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t *value = lv_label_create(card);
     lv_label_set_text(value, ui_language_translate_text(initial_value));
     lv_obj_set_width(value, lv_pct(100));
-    lv_obj_set_style_text_font(value, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(value, UI_FONT_SEMIBOLD(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(value, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(value, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
@@ -118,7 +119,7 @@ static void create_temperature_card(lv_obj_t *parent)
 
     lv_obj_t *title = lv_label_create(card);
     lv_label_set_text(title, "TEMPERATURE");
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(title, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(title, ui_theme_get_color(UI_THEME_COLOR_MUTED),
                                  LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -145,7 +146,7 @@ static void create_temperature_card(lv_obj_t *parent)
         lv_obj_set_width(s_temperature_labels[index], lv_pct(32));
         lv_label_set_long_mode(s_temperature_labels[index], LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_font(s_temperature_labels[index],
-                                   &lv_font_montserrat_12, LV_PART_MAIN);
+                                   UI_FONT_REGULAR(12), LV_PART_MAIN);
         lv_obj_set_style_text_color(s_temperature_labels[index],
                                     ui_theme_get_color(UI_THEME_COLOR_TEXT),
                                     LV_PART_MAIN);
@@ -176,26 +177,26 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
 
     lv_obj_t *eyebrow = lv_label_create(welcome);
     lv_label_set_text(eyebrow, "WELCOME BACK");
-    lv_obj_set_style_text_font(eyebrow, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(eyebrow, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(eyebrow, lv_color_hex(0xB6EAD5), LV_PART_MAIN);
     lv_obj_align(eyebrow, LV_ALIGN_TOP_LEFT, 0, 0);
 
     s_username_label = lv_label_create(welcome);
     ui_language_mark_dynamic_label(s_username_label);
     lv_label_set_text(s_username_label, ui_language_translate_text("Guest"));
-    lv_obj_set_style_text_font(s_username_label, &lv_font_montserrat_22, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_username_label, UI_FONT_BOLD(20), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_username_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(s_username_label, LV_ALIGN_LEFT_MID, 0, 5);
 
     lv_obj_t *tagline = lv_label_create(welcome);
     lv_label_set_text(tagline, "ESP32 solar energy monitor");
-    lv_obj_set_style_text_font(tagline, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(tagline, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(tagline, lv_color_hex(0xB6D2CC), LV_PART_MAIN);
     lv_obj_align(tagline, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 
     lv_obj_t *energy_heading = lv_label_create(page);
     lv_label_set_text(energy_heading, "DEVICE STATUS");
-    lv_obj_set_style_text_font(energy_heading, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(energy_heading, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(energy_heading, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
 
     lv_obj_t *cards = lv_obj_create(page);
@@ -226,20 +227,20 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
 
     lv_obj_t *state_title = lv_label_create(state_card);
     lv_label_set_text(state_title, "ACTIVE WEB SESSIONS");
-    lv_obj_set_style_text_font(state_title, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(state_title, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(state_title, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(state_title, LV_ALIGN_LEFT_MID, 0, 0);
 
     s_active_sessions_label = lv_label_create(state_card);
     ui_language_mark_dynamic_label(s_active_sessions_label);
     lv_label_set_text(s_active_sessions_label, "Checking...");
-    lv_obj_set_style_text_font(s_active_sessions_label, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_active_sessions_label, UI_FONT_REGULAR(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_active_sessions_label, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_align(s_active_sessions_label, LV_ALIGN_RIGHT_MID, 0, 0);
 
     lv_obj_t *monitor_heading = lv_label_create(page);
     lv_label_set_text(monitor_heading, "SYSTEM MONITOR");
-    lv_obj_set_style_text_font(monitor_heading, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(monitor_heading, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(monitor_heading, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
 
     lv_obj_t *monitor_cards = lv_obj_create(page);

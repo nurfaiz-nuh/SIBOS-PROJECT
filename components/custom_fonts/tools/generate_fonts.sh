@@ -23,6 +23,15 @@ ranges='0x20-0x7E,0xA0-0xFF,0x2013-0x2014,0x2018-0x201D,0x2022,0x2026,0x20AC'
 
 for size in "${sizes[@]}"; do
     printf -v size_id '%02d' "${size}"
+
+    # Keep LVGL's private-use symbol glyphs available through Inter's fallback.
+    # The project enables Montserrat 8/10/12/16 in every supported preset.
+    case "${size}" in
+        8|10|12|16) fallback_size="${size}" ;;
+        14) fallback_size=12 ;;
+        20|24) fallback_size=16 ;;
+    esac
+
     for index in "${!weights[@]}"; do
         weight="${weights[$index]}"
         font="${fonts[$index]}"
@@ -40,6 +49,8 @@ for size in "${sizes[@]}"; do
             --lv-font-name "${name}" \
             --lv-include lvgl.h \
             --output "${output}"
+
+        sed -i "s/\.fallback = NULL,/\.fallback = \\&lv_font_montserrat_${fallback_size},/" "${output}"
     done
 done
 

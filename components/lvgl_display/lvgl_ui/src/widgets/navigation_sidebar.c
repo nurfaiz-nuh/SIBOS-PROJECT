@@ -1,4 +1,5 @@
 #include "widgets/navigation_sidebar.h"
+#include "widgets/ui_fonts.h"
 #include "widgets/ui_components.h"
 #include "widgets/ui_theme.h"
 
@@ -171,13 +172,13 @@ static void create_sidebar_item(navigation_sidebar_t *sidebar, lv_obj_t *parent,
     } else {
         item->icon_label = lv_label_create(item->button);
         lv_label_set_text(item->icon_label, s_page_symbols[page]);
-        lv_obj_set_style_text_font(item->icon_label, &lv_font_montserrat_16, LV_PART_MAIN);
+        lv_obj_set_style_text_font(item->icon_label, UI_FONT_REGULAR(16), LV_PART_MAIN);
         lv_obj_set_style_text_color(item->icon_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     }
 
     item->text_label = lv_label_create(item->button);
     lv_label_set_text(item->text_label, s_page_labels[page]);
-    lv_obj_set_style_text_font(item->text_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(item->text_label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(item->text_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_set_hidden(item->text_label, true);
 
@@ -235,7 +236,7 @@ void navigation_sidebar_create(navigation_sidebar_t *sidebar,
 
     sidebar->toggle_icon = lv_label_create(sidebar->toggle_button);
     lv_label_set_text(sidebar->toggle_icon, LV_SYMBOL_LIST);
-    lv_obj_set_style_text_font(sidebar->toggle_icon, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_set_style_text_font(sidebar->toggle_icon, UI_FONT_REGULAR(16), LV_PART_MAIN);
     lv_obj_set_style_text_color(sidebar->toggle_icon, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(sidebar->toggle_icon, LV_ALIGN_CENTER, SIDEBAR_TOGGLE_ICON_X, SIDEBAR_TOGGLE_ICON_Y);
 

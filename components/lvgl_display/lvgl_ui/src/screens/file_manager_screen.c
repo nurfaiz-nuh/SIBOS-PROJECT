@@ -1,4 +1,5 @@
 #include "screens/file_manager_screen.h"
+#include "widgets/ui_fonts.h"
 #include "widgets/ui_language.h"
 #include "widgets/ui_components.h"
 #include "widgets/ui_theme.h"
@@ -211,7 +212,7 @@ static lv_obj_t *file_manager_create_button(lv_obj_t *parent,
 
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(label, ui_theme_get_color(UI_THEME_COLOR_TEXT),
                                 LV_PART_MAIN);
     lv_obj_center(label);
@@ -254,7 +255,7 @@ static void file_manager_render_entries(void)
 
         lv_obj_t *parent_icon = lv_label_create(parent_row);
         lv_label_set_text(parent_icon, LV_SYMBOL_DIRECTORY);
-        lv_obj_set_style_text_font(parent_icon, &lv_font_montserrat_12,
+        lv_obj_set_style_text_font(parent_icon, UI_FONT_REGULAR(12),
                                    LV_PART_MAIN);
         lv_obj_set_style_text_color(parent_icon,
                                     ui_theme_get_color(UI_THEME_COLOR_ACCENT),
@@ -263,7 +264,7 @@ static void file_manager_render_entries(void)
 
         lv_obj_t *parent_name = lv_label_create(parent_row);
         lv_label_set_text(parent_name, "..");
-        lv_obj_set_style_text_font(parent_name, &lv_font_montserrat_10,
+        lv_obj_set_style_text_font(parent_name, UI_FONT_REGULAR(10),
                                    LV_PART_MAIN);
         lv_obj_set_style_text_color(parent_name,
                                     ui_theme_get_color(UI_THEME_COLOR_TEXT),
@@ -272,7 +273,7 @@ static void file_manager_render_entries(void)
 
         lv_obj_t *parent_meta = lv_label_create(parent_row);
         lv_label_set_text(parent_meta, "PARENT");
-        lv_obj_set_style_text_font(parent_meta, &lv_font_montserrat_8,
+        lv_obj_set_style_text_font(parent_meta, UI_FONT_REGULAR(8),
                                    LV_PART_MAIN);
         lv_obj_set_style_text_color(parent_meta,
                                     ui_theme_get_color(UI_THEME_COLOR_MUTED),
@@ -295,7 +296,7 @@ static void file_manager_render_entries(void)
     if (s_entry_count == 0U) {
         lv_obj_t *empty = lv_label_create(s_entries_container);
         lv_label_set_text(empty, "This location is empty.");
-        lv_obj_set_style_text_font(empty, &lv_font_montserrat_10, LV_PART_MAIN);
+        lv_obj_set_style_text_font(empty, UI_FONT_REGULAR(10), LV_PART_MAIN);
         lv_obj_set_style_text_color(empty,
                                     ui_theme_get_color(UI_THEME_COLOR_MUTED),
                                     LV_PART_MAIN);
@@ -341,7 +342,7 @@ static void file_manager_render_entries(void)
         lv_label_set_text(name, entry->name);
         lv_obj_set_width(name, lv_pct(65));
         lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_style_text_font(name, &lv_font_montserrat_10, LV_PART_MAIN);
+        lv_obj_set_style_text_font(name, UI_FONT_REGULAR(10), LV_PART_MAIN);
         lv_obj_set_style_text_color(name, ui_theme_get_color(UI_THEME_COLOR_TEXT),
                                     LV_PART_MAIN);
         lv_obj_align(name, LV_ALIGN_LEFT_MID, 20, 0);
@@ -376,7 +377,7 @@ static void file_manager_render_entries(void)
         lv_label_set_text(meta, detail);
         lv_obj_set_width(meta, lv_pct(29));
         lv_label_set_long_mode(meta, LV_LABEL_LONG_DOT);
-        lv_obj_set_style_text_font(meta, &lv_font_montserrat_8, LV_PART_MAIN);
+        lv_obj_set_style_text_font(meta, UI_FONT_REGULAR(8), LV_PART_MAIN);
         lv_obj_set_style_text_color(meta, ui_theme_get_color(UI_THEME_COLOR_MUTED),
                                     LV_PART_MAIN);
         lv_obj_set_style_text_align(meta, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
@@ -463,7 +464,7 @@ static void file_manager_show_preview(const char *title,
     lv_label_set_text(heading, title != NULL ? title : "Preview");
     lv_obj_set_width(heading, 264);
     lv_label_set_long_mode(heading, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(heading, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(heading, UI_FONT_SEMIBOLD(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(heading, ui_theme_get_color(UI_THEME_COLOR_TEXT),
                                 LV_PART_MAIN);
     lv_obj_align(heading, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -485,7 +486,7 @@ static void file_manager_show_preview(const char *title,
     lv_label_set_text(text, content != NULL ? content : "");
     lv_obj_set_width(text, 252);
     lv_label_set_long_mode(text, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_style_text_font(text, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(text, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(text, ui_theme_get_color(UI_THEME_COLOR_TEXT),
                                 LV_PART_MAIN);
 
@@ -1175,7 +1176,7 @@ static void file_manager_open_unlock_popup(void)
 
     lv_obj_t *prefix_label = lv_label_create(dialog);
     lv_label_set_text(prefix_label, "NVS PIN:");
-    lv_obj_set_style_text_font(prefix_label, &lv_font_montserrat_10,
+    lv_obj_set_style_text_font(prefix_label, UI_FONT_REGULAR(10),
                                LV_PART_MAIN);
     lv_obj_set_style_text_color(prefix_label,
                                 ui_theme_get_color(UI_THEME_COLOR_TEXT),
@@ -1198,7 +1199,7 @@ static void file_manager_open_unlock_popup(void)
                         LV_EVENT_CLICKED, NULL);
     lv_obj_t *eye_label = lv_label_create(s_unlock_eye_button);
     lv_label_set_text(eye_label, LV_SYMBOL_EYE_OPEN);
-    lv_obj_set_style_text_font(eye_label, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_set_style_text_font(eye_label, UI_FONT_REGULAR(16), LV_PART_MAIN);
     lv_obj_set_style_text_color(eye_label, ui_theme_get_color(UI_THEME_COLOR_MUTED),
                                 LV_PART_MAIN);
     lv_obj_center(eye_label);
@@ -1207,7 +1208,7 @@ static void file_manager_open_unlock_popup(void)
     lv_label_set_text(s_unlock_status_label, "Enter the six-digit NVS PIN.");
     lv_obj_set_width(s_unlock_status_label, 280);
     lv_label_set_long_mode(s_unlock_status_label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(s_unlock_status_label, &lv_font_montserrat_8,
+    lv_obj_set_style_text_font(s_unlock_status_label, UI_FONT_SEMIBOLD(8),
                                LV_PART_MAIN);
     lv_obj_set_style_text_color(s_unlock_status_label,
                                 ui_theme_get_color(UI_THEME_COLOR_MUTED),
@@ -1283,7 +1284,7 @@ static void file_manager_open_unlock_popup(void)
                               ui_theme_get_color(UI_THEME_COLOR_ACCENT),
                               LV_PART_ITEMS | LV_STATE_PRESSED);
     lv_obj_set_style_text_font(s_unlock_keypad,
-                               &lv_font_montserrat_10, LV_PART_ITEMS);
+                               UI_FONT_REGULAR(10), LV_PART_ITEMS);
     lv_obj_set_style_bg_color(s_unlock_keypad,
                               ui_theme_get_color(UI_THEME_COLOR_CARD),
                               LV_PART_ITEMS | LV_STATE_DISABLED);
@@ -1333,7 +1334,7 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
 
     lv_obj_t *header = ui_page_add_header(
         s_page, "File Manager",
-        "Browse available SD Card, Internal Flash, and protected NVS Flash storages",
+        "Browse available External SD Card, Internal Flash Drive, and NVS Flash storages",
         UI_DEVICE_SOURCE_SD_CARD);
     lv_obj_set_snappable(header, true);
 
@@ -1395,7 +1396,7 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
     ui_language_mark_dynamic_label(s_breadcrumb_label);
     lv_obj_set_width(s_breadcrumb_label, 176);
     lv_label_set_long_mode(s_breadcrumb_label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(s_breadcrumb_label, &lv_font_montserrat_10,
+    lv_obj_set_style_text_font(s_breadcrumb_label, UI_FONT_REGULAR(10),
                                LV_PART_MAIN);
     lv_obj_set_style_text_color(s_breadcrumb_label,
                                 ui_theme_get_color(UI_THEME_COLOR_TEXT),
@@ -1406,7 +1407,7 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
     ui_language_mark_dynamic_label(s_status_label);
     lv_obj_set_width(s_status_label, 60);
     lv_label_set_long_mode(s_status_label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(s_status_label, &lv_font_montserrat_8,
+    lv_obj_set_style_text_font(s_status_label, UI_FONT_SEMIBOLD(8),
                                LV_PART_MAIN);
     lv_obj_set_style_text_color(s_status_label,
                                 ui_theme_get_color(UI_THEME_COLOR_MUTED),

@@ -1,4 +1,5 @@
 #include "widgets/top_panel/rtc_editor.h"
+#include "widgets/ui_fonts.h"
 
 #include <stdio.h>
 #include <stdint.h>
@@ -460,7 +461,7 @@ static lv_obj_t *rtc_editor_create_roller(lv_obj_t *parent,
     lv_roller_set_visible_row_count(roller, 5);
     /* Keep the five-row wheel tall enough for comfortable touch scrolling. */
     lv_obj_set_height(roller, 112);
-    lv_obj_set_style_text_font(roller, &lv_font_montserrat_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(roller, UI_FONT_MEDIUM(14), LV_PART_MAIN);
     lv_obj_set_style_text_color(roller, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(roller, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_bg_color(roller, ui_theme_get_color(UI_THEME_COLOR_CARD), LV_PART_MAIN);
@@ -471,7 +472,7 @@ static lv_obj_t *rtc_editor_create_roller(lv_obj_t *parent,
     lv_obj_set_style_bg_color(roller, ui_theme_get_color(UI_THEME_COLOR_PANEL), LV_PART_SELECTED);
     lv_obj_set_style_bg_opa(roller, LV_OPA_COVER, LV_PART_SELECTED);
     lv_obj_set_style_text_color(roller, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_SELECTED);
-    lv_obj_set_style_text_font(roller, &lv_font_montserrat_16, LV_PART_SELECTED);
+    lv_obj_set_style_text_font(roller, UI_FONT_MEDIUM(16), LV_PART_SELECTED);
     lv_obj_set_style_border_width(roller, 0, LV_PART_SELECTED);
     lv_obj_set_scroll_dir(roller, LV_DIR_VER);
     rtc_editor_set_roller_options(roller, minimum, maximum, value);
@@ -582,7 +583,7 @@ static lv_obj_t *rtc_editor_create_header_label(lv_obj_t *parent, const char *te
 {
     lv_obj_t *title = lv_label_create(parent);
     lv_label_set_text(title, ui_language_translate_text(text));
-    lv_obj_set_style_text_font(title, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(title, UI_FONT_SEMIBOLD(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(title, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
     return title;
@@ -602,7 +603,7 @@ static lv_obj_t *rtc_editor_create_action_button(lv_obj_t *parent,
 
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_center(label);
     lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, NULL);
     return button;
@@ -907,7 +908,7 @@ static void rtc_editor_create_date_tabs(lv_obj_t *dialog)
         lv_obj_t *label = lv_label_create(s_date_tabs[i]);
         lv_label_set_text(label, initial_labels[i]);
         lv_obj_set_width(label, 86);
-        lv_obj_set_style_text_font(label, &lv_font_montserrat_8, LV_PART_MAIN);
+        lv_obj_set_style_text_font(label, UI_FONT_REGULAR(8), LV_PART_MAIN);
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_center(label);
 
@@ -928,7 +929,7 @@ static lv_obj_t *rtc_editor_create_year_nav_button(lv_obj_t *parent,
 
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_center(label);
     lv_obj_add_event_cb(button, rtc_editor_year_page_event_cb,
                         LV_EVENT_CLICKED, (void *)direction);
@@ -945,7 +946,7 @@ static void rtc_editor_create_year_view(lv_obj_t *dialog)
     s_year_range_label = lv_label_create(s_date_year_view);
     lv_obj_set_width(s_year_range_label, 148);
     lv_obj_set_style_text_align(s_year_range_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_year_range_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_year_range_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_year_range_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_align(s_year_range_label, LV_ALIGN_TOP_MID, 0, 9);
 
@@ -962,7 +963,7 @@ static void rtc_editor_create_year_view(lv_obj_t *dialog)
 
         lv_obj_t *label = lv_label_create(button);
         lv_label_set_text(label, "2000");
-        lv_obj_set_style_text_font(label, &lv_font_montserrat_10, LV_PART_MAIN);
+        lv_obj_set_style_text_font(label, UI_FONT_REGULAR(10), LV_PART_MAIN);
         lv_obj_center(label);
         lv_obj_add_event_cb(button, rtc_editor_year_page_event_cb,
                             LV_EVENT_CLICKED, NULL);
@@ -990,7 +991,7 @@ static void rtc_editor_create_month_view(lv_obj_t *dialog)
 
         lv_obj_t *label = lv_label_create(button);
         lv_label_set_text(label, s_month_names[index]);
-        lv_obj_set_style_text_font(label, &lv_font_montserrat_8, LV_PART_MAIN);
+        lv_obj_set_style_text_font(label, UI_FONT_REGULAR(8), LV_PART_MAIN);
         lv_obj_center(label);
         lv_obj_add_event_cb(button, rtc_editor_month_select_event_cb,
                             LV_EVENT_CLICKED, (void *)(intptr_t)month);
@@ -1035,7 +1036,7 @@ static void rtc_editor_open_date_popup_event_cb(lv_event_t *event)
     s_calendar = lv_calendar_create(dialog);
     lv_obj_set_size(s_calendar, RTC_DATE_CALENDAR_W, RTC_DATE_CALENDAR_H);
     lv_obj_set_pos(s_calendar, 9, 34);
-    lv_obj_set_style_text_font(s_calendar, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_calendar, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_calendar, ui_theme_get_color(UI_THEME_COLOR_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_calendar, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_color(s_calendar, ui_theme_get_color(UI_THEME_COLOR_BORDER), LV_PART_MAIN);
@@ -1053,7 +1054,7 @@ static void rtc_editor_open_date_popup_event_cb(lv_event_t *event)
     s_modal_status_label = lv_label_create(dialog);
     lv_obj_set_width(s_modal_status_label, 130);
     lv_label_set_long_mode(s_modal_status_label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(s_modal_status_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_modal_status_label, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_modal_status_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_pos(s_modal_status_label, 10, 194);
     rtc_editor_date_update_selected_label();
@@ -1090,7 +1091,7 @@ static void rtc_editor_open_time_popup_event_cb(lv_event_t *event)
     rtc_editor_style_button(s_time_format_button);
     lv_obj_t *format_label = lv_label_create(s_time_format_button);
     lv_label_set_text(format_label, ui_time_format_is_24_hour() ? "24-HOUR" : "12-HOUR");
-    lv_obj_set_style_text_font(format_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(format_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_center(format_label);
     lv_obj_add_event_cb(s_time_format_button, rtc_editor_time_format_event_cb,
                         LV_EVENT_CLICKED, NULL);
@@ -1105,7 +1106,7 @@ static void rtc_editor_open_time_popup_event_cb(lv_event_t *event)
     for (int i = 0; i < 3; ++i) {
         lv_obj_t *label = lv_label_create(dialog);
         lv_label_set_text(label, field_names[i]);
-        lv_obj_set_style_text_font(label, &lv_font_montserrat_8, LV_PART_MAIN);
+        lv_obj_set_style_text_font(label, UI_FONT_REGULAR(8), LV_PART_MAIN);
         lv_obj_set_style_text_color(label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
         lv_obj_set_width(label, 88);
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
@@ -1127,7 +1128,7 @@ static void rtc_editor_open_time_popup_event_cb(lv_event_t *event)
     rtc_editor_style_button(s_ampm_button);
     lv_obj_t *ampm_label = lv_label_create(s_ampm_button);
     lv_label_set_text(ampm_label, s_time_is_pm ? "PM" : "AM");
-    lv_obj_set_style_text_font(ampm_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(ampm_label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_center(ampm_label);
     lv_obj_add_event_cb(s_ampm_button, rtc_editor_ampm_event_cb,
                         LV_EVENT_CLICKED, NULL);
@@ -1138,7 +1139,7 @@ static void rtc_editor_open_time_popup_event_cb(lv_event_t *event)
     lv_label_set_long_mode(s_modal_status_label, LV_LABEL_LONG_MODE_DOTS);
     lv_label_set_text(s_modal_status_label,
                       ui_time_format_is_24_hour() ? "24-HOUR TIME" : "12-HOUR TIME");
-    lv_obj_set_style_text_font(s_modal_status_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_modal_status_label, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_modal_status_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(s_modal_status_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_pos(s_modal_status_label, 10, 168);
@@ -1164,7 +1165,7 @@ static lv_obj_t *rtc_editor_create_overview_card(lv_obj_t *parent,
     lv_obj_t *heading = lv_label_create(card);
     lv_label_set_text(heading, ui_language_translate_text(heading_text));
     lv_obj_set_width(heading, 128);
-    lv_obj_set_style_text_font(heading, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(heading, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(heading, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
     lv_obj_set_style_text_align(heading, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 8);
@@ -1172,7 +1173,7 @@ static lv_obj_t *rtc_editor_create_overview_card(lv_obj_t *parent,
     *value_label = lv_label_create(card);
     lv_obj_set_width(*value_label, 128);
     lv_label_set_long_mode(*value_label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(*value_label, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(*value_label, UI_FONT_SEMIBOLD(12), LV_PART_MAIN);
     lv_obj_set_style_text_color(*value_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_set_style_text_align(*value_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(*value_label, LV_ALIGN_CENTER, 0, 0);
@@ -1180,7 +1181,7 @@ static lv_obj_t *rtc_editor_create_overview_card(lv_obj_t *parent,
     lv_obj_t *hint = lv_label_create(card);
     lv_label_set_text(hint, ui_language_translate_text("TAP TO EDIT"));
     lv_obj_set_width(hint, 128);
-    lv_obj_set_style_text_font(hint, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(hint, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(hint, ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
     lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -8);
@@ -1231,7 +1232,7 @@ lv_obj_t *rtc_editor_create(lv_obj_t *parent,
     lv_obj_set_style_text_color(back_button, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_t *back_label = lv_label_create(back_button);
     lv_label_set_text(back_label, ui_language_translate_text(LV_SYMBOL_LEFT " BACK"));
-    lv_obj_set_style_text_font(back_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(back_label, UI_FONT_MEDIUM(10), LV_PART_MAIN);
     lv_obj_center(back_label);
     lv_obj_add_event_cb(back_button, rtc_editor_back_event_cb, LV_EVENT_CLICKED, NULL);
 
@@ -1248,7 +1249,7 @@ lv_obj_t *rtc_editor_create(lv_obj_t *parent,
     s_overview_status_label = lv_label_create(s_page);
     lv_obj_set_width(s_overview_status_label, 296);
     lv_label_set_long_mode(s_overview_status_label, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_font(s_overview_status_label, &lv_font_montserrat_8, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_overview_status_label, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_pos(s_overview_status_label, 12, 164);
 
     s_network_time_button = ui_button_create_cancelable(s_page);
@@ -1266,7 +1267,7 @@ lv_obj_t *rtc_editor_create(lv_obj_t *parent,
     s_network_time_button_label = lv_label_create(s_network_time_button);
     lv_label_set_text(s_network_time_button_label, "USE NETWORK TIME: FALSE");
     lv_obj_set_style_text_font(s_network_time_button_label,
-                               &lv_font_montserrat_10, LV_PART_MAIN);
+                               UI_FONT_MEDIUM(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_network_time_button_label,
                                 ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_center(s_network_time_button_label);

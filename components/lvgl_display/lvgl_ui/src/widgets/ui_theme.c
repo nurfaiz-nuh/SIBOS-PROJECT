@@ -1,4 +1,5 @@
 #include "widgets/ui_theme.h"
+#include "widgets/ui_fonts.h"
 #include "widgets/ui_theme_config.h"
 
 #include "widgets/ui_components.h"
@@ -116,7 +117,7 @@ static void apply_default_lvgl_theme(void)
         lv_palette_main(LV_PALETTE_BLUE),
         lv_palette_main(LV_PALETTE_RED),
         s_mode == UI_THEME_MODE_DARK,
-        LV_FONT_DEFAULT);
+        UI_FONT_REGULAR(14));
 
     if (theme != NULL && lv_display_get_theme(s_display) != theme) {
         lv_display_set_theme(s_display, theme);

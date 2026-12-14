@@ -40,7 +40,7 @@
 /* ============================================================ */
 
 /* --- Graphics test suite --- */
-#define SIBOS_MACRO_GRAPHICS_TESTS_AUTO_START 1
+#define SIBOS_MACRO_GRAPHICS_TESTS_AUTO_START 0
 
 /* --- Terminal device test suite --- */
 #define SIBOS_MACRO_TERMINAL_COMMAND_ENABLE 1
@@ -144,7 +144,7 @@
 /* 2. USER-EDITABLE MACRO SOURCE FOR VIRTUAL TEST               */
 /* ============================================================ */
 
-#define SIBOS_MACRO_QEMU_GRAPHICS_TESTS_AUTO_START 1
+#define SIBOS_MACRO_QEMU_GRAPHICS_TESTS_AUTO_START 0
 
 #define SIBOS_MACRO_QEMU_TERMINAL_COMMAND_ENABLE 0
 

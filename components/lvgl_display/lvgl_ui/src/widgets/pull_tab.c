@@ -1,4 +1,5 @@
 #include "widgets/pull_tab.h"
+#include "widgets/ui_fonts.h"
 
 #include <stdint.h>
 
@@ -140,7 +141,7 @@ lv_obj_t *ui_pull_tab_create(lv_obj_t *parent)
 
     lv_obj_t *gear = lv_label_create(button);
     lv_label_set_text(gear, LV_SYMBOL_SETTINGS);
-    lv_obj_set_style_text_font(gear, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_set_style_text_font(gear, UI_FONT_REGULAR(16), LV_PART_MAIN);
     lv_obj_set_style_text_color(gear, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_center(gear);
 

@@ -1,4 +1,5 @@
 #include "widgets/ui_components.h"
+#include "widgets/ui_fonts.h"
 #include "widgets/chart_gradient.h"
 #include "widgets/ui_language.h"
 #include "widgets/ui_theme.h"
@@ -111,10 +112,10 @@ lv_obj_t *ui_page_add_header(lv_obj_t *page, const char *title, const char *subt
     if (page == NULL) return NULL;
 
     lv_obj_t *header = lv_obj_create(page);
-    /* File Manager has a longer subtitle; give its title/subtitle pair more
-     * vertical separation without changing the other page headers. */
-    const lv_coord_t header_height =
-        source == UI_DEVICE_SOURCE_SD_CARD ? 42 : 34;
+    /* File Manager's Inter subtitle has taller glyph metrics; add a little
+     * vertical breathing room without changing the other page headers. */
+    const lv_coord_t header_height =    // lv_montserrat is 42 and 36
+        source == UI_DEVICE_SOURCE_SD_CARD ? 50 : 36;
     lv_obj_set_size(header, lv_pct(100), header_height);
     lv_obj_set_style_bg_opa(header, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(header, 0, LV_PART_MAIN);
@@ -125,7 +126,7 @@ lv_obj_t *ui_page_add_header(lv_obj_t *page, const char *title, const char *subt
     lv_label_set_text(title_label, title != NULL ? title : "Screen");
     lv_obj_set_width(title_label, lv_pct(88));
     lv_label_set_long_mode(title_label, LV_LABEL_LONG_DOT);
-    set_label_font(title_label, &lv_font_montserrat_16, UI_COLOR_TEXT);
+    set_label_font(title_label, UI_FONT_BOLD(16), UI_COLOR_TEXT);
     lv_obj_align(title_label, LV_ALIGN_TOP_LEFT, 0, 0);
 
     lv_obj_t *subtitle_label = lv_label_create(header);
@@ -135,7 +136,7 @@ lv_obj_t *ui_page_add_header(lv_obj_t *page, const char *title, const char *subt
     lv_obj_set_width(subtitle_label,
                      lv_pct(source == UI_DEVICE_SOURCE_SD_CARD ? 80 : 100));
     lv_label_set_long_mode(subtitle_label, LV_LABEL_LONG_DOT);
-    set_label_font(subtitle_label, &lv_font_montserrat_10, UI_COLOR_MUTED);
+    set_label_font(subtitle_label, UI_FONT_SEMIBOLD(10), UI_COLOR_MUTED);
     lv_obj_align(subtitle_label, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 
     /* Device-backed dots start RED until their first status update. Generic
@@ -245,19 +246,19 @@ void ui_metric_card_create(lv_obj_t *parent, const char *title,
 
     lv_obj_t *title_label = lv_label_create(card->root);
     lv_label_set_text(title_label, title != NULL ? title : "Metric");
-    set_label_font(title_label, &lv_font_montserrat_10, UI_COLOR_MUTED);
+    set_label_font(title_label, UI_FONT_SEMIBOLD(10), UI_COLOR_MUTED);
     lv_obj_align(title_label, LV_ALIGN_TOP_LEFT, 1, 0);
 
     card->value_label = lv_label_create(card->root);
     ui_language_mark_dynamic_label(card->value_label);
     lv_label_set_text(card->value_label, "--");
-    set_label_font(card->value_label, &lv_font_montserrat_16, UI_COLOR_TEXT);
+    set_label_font(card->value_label, UI_FONT_SEMIBOLD(16), UI_COLOR_TEXT);
     lv_obj_align(card->value_label, LV_ALIGN_BOTTOM_LEFT, 1, 0);
 
     card->unit_label = lv_label_create(card->root);
     ui_language_mark_dynamic_label(card->unit_label);
     lv_label_set_text(card->unit_label, unit != NULL ? unit : "");
-    lv_obj_set_style_text_font(card->unit_label, &lv_font_montserrat_10, LV_PART_MAIN);
+    lv_obj_set_style_text_font(card->unit_label, UI_FONT_REGULAR(10), LV_PART_MAIN);
     lv_obj_set_style_text_color(card->unit_label,
                                 ui_theme_get_color(UI_THEME_COLOR_ACCENT),
                                 LV_PART_MAIN);
@@ -317,12 +318,12 @@ void ui_trend_chart_create(lv_obj_t *parent, const char *title,
 
     lv_obj_t *title_label = lv_label_create(chart->root);
     lv_label_set_text(title_label, title != NULL ? title : "Trend");
-    set_label_font(title_label, &lv_font_montserrat_12, UI_COLOR_TEXT);
+    set_label_font(title_label, UI_FONT_SEMIBOLD(12), UI_COLOR_TEXT);
     lv_obj_align(title_label, LV_ALIGN_TOP_LEFT, 1, 0);
 
     lv_obj_t *subtitle_label = lv_label_create(chart->root);
     lv_label_set_text(subtitle_label, subtitle != NULL ? subtitle : "");
-    set_label_font(subtitle_label, &lv_font_montserrat_10, UI_COLOR_MUTED);
+    set_label_font(subtitle_label, UI_FONT_SEMIBOLD(10), UI_COLOR_MUTED);
     lv_obj_align(subtitle_label, LV_ALIGN_TOP_RIGHT, -1, 1);
 
     chart->chart = lv_chart_create(chart->root);
@@ -375,7 +376,7 @@ void ui_trend_chart_create(lv_obj_t *parent, const char *title,
 
     chart->empty_label = lv_label_create(chart->root);
     lv_label_set_text(chart->empty_label, "Waiting for telemetry");
-    set_label_font(chart->empty_label, &lv_font_montserrat_10, UI_COLOR_MUTED);
+    set_label_font(chart->empty_label, UI_FONT_REGULAR(10), UI_COLOR_MUTED);
     lv_obj_align(chart->empty_label, LV_ALIGN_CENTER, 0, 14);
     lv_obj_set_clickable(chart->empty_label, false);
 }
