@@ -16,9 +16,14 @@ lv_obj_t *graphics_test_create_screen(lv_display_t *display, const char *title)
     lv_obj_set_style_radius(screen, 0, 0);
     lv_obj_set_style_bg_color(screen, lv_color_hex(0x101820), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+    /* Make inherited labels readable on the fixed dark test canvas. */
+    lv_obj_set_style_text_color(
+        screen, lv_color_hex(GRAPHICS_TEST_COLOR_TEXT), LV_PART_MAIN);
 
     lv_obj_t *heading = lv_label_create(screen);
     lv_label_set_text(heading, title != NULL ? title : "Graphics test");
+    lv_obj_set_style_text_color(
+        heading, lv_color_hex(GRAPHICS_TEST_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 7);
 
     (void)height;
@@ -42,5 +47,7 @@ void graphics_test_add_back_button(lv_obj_t *screen)
 
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, "Back");
+    lv_obj_set_style_text_color(
+        label, lv_color_hex(GRAPHICS_TEST_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_center(label);
 }

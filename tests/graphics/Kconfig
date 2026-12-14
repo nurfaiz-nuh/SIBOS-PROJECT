@@ -5,7 +5,7 @@ menu "Graphics test suite"
         bool "Build LVGL graphics tests"
         default n
         help
-            Compile the standalone display and pointer test screens.
+            Compile the standalone display, pointer and font comparison screens.
 
     config GRAPHICS_TESTS_AUTO_START
         bool "Open the graphics test menu on Core 1 at startup"

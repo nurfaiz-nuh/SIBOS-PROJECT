@@ -40,7 +40,7 @@
 /* ============================================================ */
 
 /* --- Graphics test suite --- */
-#define SIBOS_MACRO_GRAPHICS_TESTS_AUTO_START 0
+#define SIBOS_MACRO_GRAPHICS_TESTS_AUTO_START 1
 
 /* --- Terminal device test suite --- */
 #define SIBOS_MACRO_TERMINAL_COMMAND_ENABLE 1

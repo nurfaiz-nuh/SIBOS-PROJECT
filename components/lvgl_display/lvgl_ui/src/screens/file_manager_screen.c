@@ -766,15 +766,12 @@ static void file_manager_update_tabs(void)
 {
     const bool sd_selected = s_source == FILE_MANAGER_SOURCE_SD;
     const bool flash_selected = s_source == FILE_MANAGER_SOURCE_FLASH;
-    const lv_color_t active_color = ui_theme_get_color(UI_THEME_COLOR_ACCENT);
-    const lv_color_t inactive_color = ui_theme_get_color(UI_THEME_COLOR_CARD);
-    lv_obj_set_style_bg_color(s_sd_tab,
-                              sd_selected ? active_color : inactive_color, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_flash_tab,
-                              flash_selected ? active_color : inactive_color, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_nvs_tab,
-                              s_source == FILE_MANAGER_SOURCE_NVS
-                                  ? active_color : inactive_color, LV_PART_MAIN);
+    const bool nvs_selected = s_source == FILE_MANAGER_SOURCE_NVS;
+    const lv_color_t active_bg = ui_theme_get_color(UI_THEME_COLOR_ACCENT);
+    const lv_color_t inactive_bg = ui_theme_get_color(UI_THEME_COLOR_CARD);
+    lv_obj_set_style_bg_color(s_sd_tab, sd_selected ? active_bg : inactive_bg, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_flash_tab, flash_selected ? active_bg : inactive_bg, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_nvs_tab, nvs_selected ? active_bg : inactive_bg, LV_PART_MAIN);
 }
 
 static void file_manager_up_event_cb(lv_event_t *event)

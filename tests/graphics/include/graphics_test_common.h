@@ -2,6 +2,10 @@
 
 #include "lvgl.h"
 
+/* Shared high-contrast text colors for the dark graphics-test screens. */
+#define GRAPHICS_TEST_COLOR_TEXT      0xF3F8FC
+#define GRAPHICS_TEST_COLOR_SECONDARY 0xC5D0DD
+
 #ifdef __cplusplus
 extern "C" {
 #endif

@@ -199,7 +199,8 @@ lv_obj_t *dashboard_screen_create(lv_obj_t *parent)
     lv_obj_set_style_text_color(energy_heading, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
 
     lv_obj_t *cards = lv_obj_create(page);
-    lv_obj_set_size(cards, lv_pct(100), 126);
+    /* The two status cards now share one row; avoid reserving the old two-row height. */
+    lv_obj_set_size(cards, lv_pct(100), 60);
     lv_obj_set_style_bg_opa(cards, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(cards, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(cards, 0, LV_PART_MAIN);

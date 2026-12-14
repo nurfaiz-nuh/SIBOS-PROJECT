@@ -9,17 +9,17 @@
 extern "C" {
 #endif
 
-#define UI_COLOR_BACKGROUND  0x0B1220
-#define UI_COLOR_PANEL       0x142033
-#define UI_COLOR_CARD        0x192A40
-#define UI_COLOR_BORDER      0x2B3E56
-#define UI_COLOR_TEXT        0xF3F8FC
-#define UI_COLOR_MUTED       0x91A5BC
-#define UI_COLOR_ACCENT      0x38BDF8
-#define UI_COLOR_GREEN       0x34D399
-#define UI_COLOR_ORANGE      0xFBBF24
-#define UI_COLOR_RED         0xFB7185
-#define UI_COLOR_GRID        0x31445C
+#define UI_COLOR_BACKGROUND  0x0B1220  // #0B1220
+#define UI_COLOR_PANEL       0x142033  // #142033
+#define UI_COLOR_CARD        0x192A40  // #192A40
+#define UI_COLOR_BORDER      0x2B3E56  // #2B3E56
+#define UI_COLOR_TEXT        0xF3F8FC  // #F3F8FC
+#define UI_COLOR_MUTED       0x91A5BC  // #91A5BC
+#define UI_COLOR_ACCENT      0x38BDF8  // #38BDF8
+#define UI_COLOR_GREEN       0x34D399  // #34D399
+#define UI_COLOR_ORANGE      0xFBBF24  // #FBBF24
+#define UI_COLOR_RED         0xFB7185  // #FB7185
+#define UI_COLOR_GRID        0x31445C  // #31445C
 
 typedef struct {
     lv_obj_t *root;

@@ -86,7 +86,7 @@ static const uint32_t s_light_palette[THEME_COLOR_COUNT] = {
     UI_ILI9341_LIGHT_MUTED,      /* muted text */
     UI_ILI9341_LIGHT_GRID,       /* chart grid */
     0x15803D, /* semantic success green */
-    0x166534, /* bright green status indicator */
+    0x008800, /* bright green status indicator */
     0x0369A1, /* darker primary accent for light surfaces */
     0xC4EB8E, /* welcome gradient: green start */
     0x5AC2CB, /* welcome gradient: cyan end */
