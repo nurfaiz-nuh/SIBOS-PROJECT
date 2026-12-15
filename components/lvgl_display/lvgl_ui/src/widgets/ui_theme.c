@@ -4,6 +4,7 @@
 
 #include "widgets/ui_components.h"
 #include "widgets/insert_wifi.h"
+#include "include/lvgl/themes/lv_theme_default.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -122,6 +123,11 @@ static void apply_default_lvgl_theme(void)
     if (theme != NULL && lv_display_get_theme(s_display) != theme) {
         lv_display_set_theme(s_display, theme);
     }
+
+#if LV_USE_TEXTAREA
+    lv_theme_default_set_textarea_cursor_color(
+        s_mode == UI_THEME_MODE_LIGHT ? lv_color_black() : lv_color_white());
+#endif
 #endif
 }
 
@@ -184,7 +190,8 @@ static void refresh_object_part(lv_obj_t *obj, lv_part_t part)
 
 static void refresh_object_tree(lv_obj_t *obj)
 {
-    if (obj == NULL) {
+    /* Hidden pages are refreshed when navigation makes them visible. */
+    if (obj == NULL || lv_obj_is_hidden(obj)) {
         return;
     }
 
@@ -195,6 +202,15 @@ static void refresh_object_tree(lv_obj_t *obj)
     refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_PRESSED);
     refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED);
     refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED | LV_STATE_PRESSED);
+    /* Dedicated LVGL parts used by switches, text areas and selections. */
+    refresh_object_part(obj, LV_PART_INDICATOR);
+    refresh_object_part(obj, LV_PART_INDICATOR | LV_STATE_PRESSED);
+    refresh_object_part(obj, LV_PART_INDICATOR | LV_STATE_CHECKED);
+    refresh_object_part(obj, LV_PART_KNOB);
+    refresh_object_part(obj, LV_PART_KNOB | LV_STATE_PRESSED);
+    refresh_object_part(obj, LV_PART_CURSOR);
+    refresh_object_part(obj, LV_PART_SELECTED);
+    refresh_object_part(obj, LV_PART_TEXTAREA_PLACEHOLDER);
 
     const uint32_t child_count = lv_obj_get_child_count(obj);
     for (uint32_t i = 0; i < child_count; ++i) {
@@ -215,8 +231,10 @@ void ui_theme_set_mode(ui_theme_mode_t mode)
         return;
     }
 
+    if (s_mode == mode) return;
     s_mode = mode;
-    apply_default_lvgl_theme();
+    /* Keep the default theme installed once; rebuilding it recursively
+     * refreshes every LVGL object and can stall Core 1 for seconds. */
     ui_theme_refresh();
 }
 
@@ -274,6 +292,13 @@ void ui_theme_refresh(void)
     if (s_display == NULL) {
         return;
     }
+
+#if LV_USE_THEME_DEFAULT && LV_USE_TEXTAREA
+    /* The default theme owns one shared focused-textarea cursor style.
+     * Update it once so every textarea receives the active project color. */
+    lv_theme_default_set_textarea_cursor_color(
+        s_mode == UI_THEME_MODE_LIGHT ? lv_color_black() : lv_color_white());
+#endif
 
     refresh_object_tree(lv_display_get_screen_active(s_display));
     refresh_object_tree(lv_display_get_layer_top(s_display));

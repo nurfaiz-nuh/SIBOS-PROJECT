@@ -47,6 +47,15 @@ lv_theme_t * lv_theme_default_init(lv_display_t * disp, lv_color_t color_primary
  */
 bool lv_theme_default_is_inited(void);
 
+#if LV_USE_TEXTAREA
+/**
+ * Set the border color used by the default theme's native textarea cursor.
+ * The setting applies to every textarea inheriting the default theme.
+ * @param color cursor border color
+ */
+void lv_theme_default_set_textarea_cursor_color(lv_color_t color);
+#endif
+
 /**
  * Get default theme
  * @return a pointer to default theme, or NULL if this is not initialized

@@ -116,14 +116,18 @@ static void style_wifi_textarea(lv_obj_t *textarea)
     lv_obj_set_style_border_color(textarea,
                                   ui_theme_get_color(UI_THEME_COLOR_BORDER),
                                   LV_PART_MAIN);
+    lv_obj_set_style_border_color(textarea,
+                                  ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+                                  LV_PART_MAIN | LV_STATE_FOCUSED);
     lv_obj_set_style_border_width(textarea, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(textarea, 6, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(textarea, 0, LV_PART_MAIN);
 }
 
 /* Show the on-screen keyboard for the text area that was selected. */
 static void textarea_event_cb(lv_event_t *event)
 {
     const lv_event_code_t code = lv_event_get_code(event);
-
     if (code == LV_EVENT_CLICKED || code == LV_EVENT_FOCUSED) {
         lv_obj_t *textarea = lv_event_get_target_obj(event);
         lv_keyboard_set_textarea(keyboard, textarea);
@@ -339,15 +343,22 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
 }
 
 /*
- * The light UI palette is too low-contrast for the physical display's
- * rendering. Keep the normal text keys on the original dark-key palette
- * in light mode; dark mode continues to use its regular semantic palette.
+ * The light UI palette is too low-contrast for the physical display rendering.
+ * Keep the normal text keys on the original dark-key palette in light mode;
+ * dark mode continues to use its regular semantic palette.
  */
 void simple_ui_refresh_keyboard_theme(void)
 {
+    style_wifi_textarea(ssid_textarea);
+    style_wifi_textarea(password_textarea);
+
     if (keyboard == NULL) {
         return;
     }
+
+    lv_obj_set_style_bg_color(keyboard,
+                              ui_theme_get_color(UI_THEME_COLOR_PANEL),
+                              LV_PART_MAIN);
 
     const bool use_dark_key_palette =
         (ui_theme_get_mode() == UI_THEME_MODE_LIGHT);

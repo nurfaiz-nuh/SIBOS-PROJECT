@@ -2,6 +2,7 @@
 #include "widgets/ui_components.h"
 #include "widgets/ui_fonts.h"
 #include "widgets/ui_theme.h"
+#include "widgets/ui_language.h"
 #include "widgets/weather_twemoji.h"
 #include <math.h>
 #include <stdio.h>
@@ -19,15 +20,18 @@
 typedef struct { lv_obj_t *root; lv_obj_t *value; } w_metric_t;
 typedef struct {
     lv_obj_t *root, *icon, *time, *temp;
-    lv_obj_t *details;
-    lv_obj_t *rain_track, *rain_bar, *weather_rule, *details_rule;
+    lv_obj_t *rain_chance, *rain_track, *rain_bar;
+    lv_obj_t *rain_label, *precipitation, *details_rule;
+    lv_obj_t *cloud_icon, *humidity_icon, *cloud_cover, *humidity;
 } w_hour_t;
 typedef struct {
     lv_obj_t *root, *date, *type;
     lv_obj_t *energy_stage, *energy_bar, *energy_label, *energy_value;
     lv_obj_t *energy_rule, *metrics;
-    lv_obj_t *metric_labels, *metric_values;
+    lv_obj_t *metric_rows[W_DAY_METRICS];
     lv_obj_t *metric_rules[W_DAY_METRICS];
+    lv_obj_t *metric_labels[W_DAY_METRICS];
+    lv_obj_t *metric_values[W_DAY_METRICS];
 } w_day_t;
 
 static lv_obj_t *s_dot, *s_status, *s_current_icon, *s_current_temp;
@@ -41,7 +45,7 @@ static bool s_created;
 static void w_text(lv_obj_t *o, const char *text)
 {
     if (o == NULL) return;
-    const char *v = text ? text : "";
+    const char *v = ui_language_translate_text(text ? text : "");
     const char *old = lv_label_get_text(o);
     if (old == NULL || strcmp(old, v) != 0) lv_label_set_text(o, v);
 }
@@ -49,7 +53,7 @@ static lv_obj_t *w_label(lv_obj_t *parent, const char *text,
                          const lv_font_t *font, uint32_t color)
 {
     lv_obj_t *o = lv_label_create(parent);
-    lv_label_set_text(o, text ? text : "");
+    lv_label_set_text(o, ui_language_translate_text(text ? text : ""));
     /* custom_font_get() returns NULL for sizes that are not generated.
      * Never allow a null font into LVGL's label layout/event path. */
     if (font == NULL) font = UI_FONT_REGULAR(8);
@@ -65,7 +69,7 @@ static lv_obj_t *w_card(lv_obj_t *parent, int32_t width, int32_t height)
     lv_obj_set_size(o, width, height);
     lv_obj_set_style_bg_color(o, lv_color_hex(UI_COLOR_CARD), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(o, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_border_color(o, ui_theme_get_color(UI_THEME_COLOR_BORDER), LV_PART_MAIN);
     lv_obj_set_style_border_width(o, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(o, 7, LV_PART_MAIN);
     lv_obj_set_style_pad_all(o, 5, LV_PART_MAIN);
@@ -76,7 +80,7 @@ static lv_obj_t *w_rule(lv_obj_t *parent, lv_coord_t width)
 {
     lv_obj_t *rule = lv_obj_create(parent);
     lv_obj_set_size(rule, width, 1);
-    lv_obj_set_style_bg_color(rule, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(rule, ui_theme_get_color(UI_THEME_COLOR_BORDER), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(rule, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(rule, 0, LV_PART_MAIN);
@@ -163,33 +167,40 @@ static void w_metric_create(lv_obj_t *parent, size_t n, const char *title)
 static void w_hour_create(lv_obj_t *parent, size_t n)
 {
     w_hour_t *c = &s_hours[n];
-    c->root = w_card(parent, 78, 118);
+    c->root = w_card(parent, 92, 132);
     lv_obj_set_style_pad_all(c->root, 4, LV_PART_MAIN);
 
     c->time = w_label(c->root, "--", UI_FONT_SEMIBOLD(10), UI_COLOR_TEXT);
-    lv_obj_set_height(c->time, 12);
+    lv_obj_set_size(c->time, lv_pct(100), 12);
     lv_label_set_long_mode(c->time, LV_LABEL_LONG_MODE_CLIP);
     lv_obj_set_style_text_align(c->time, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(c->time, LV_ALIGN_TOP_MID, 0, 0);
 
+    /* Keep the original full-size 32x32 weather-condition artwork. */
     c->icon = lv_image_create(c->root);
     lv_image_set_src(c->icon, &weather_twemoji_cloud);
-    lv_obj_set_size(c->icon, 24, 24);
-    lv_obj_align(c->icon, LV_ALIGN_TOP_MID, 0, 17);
+    lv_obj_set_size(c->icon, 32, 32);
+    lv_obj_align(c->icon, LV_ALIGN_TOP_MID, 0, 15);
 
-    c->temp = w_label(c->root, "--\u00b0C", UI_FONT_SEMIBOLD(10), UI_COLOR_TEXT);
-    lv_obj_set_height(c->temp, 12);
+    /* Rain probability and temperature share one compact row. */
+    c->rain_chance = w_label(
+        c->root, "--%", UI_FONT_SEMIBOLD(8), UI_COLOR_TEXT);
+    lv_obj_set_size(c->rain_chance, 40, 11);
+    lv_label_set_long_mode(c->rain_chance, LV_LABEL_LONG_MODE_CLIP);
+    lv_obj_align(c->rain_chance, LV_ALIGN_TOP_LEFT, 0, 47);
+
+    c->temp = w_label(c->root, "--°C", UI_FONT_SEMIBOLD(8), UI_COLOR_TEXT);
+    lv_obj_set_size(c->temp, 40, 11);
     lv_label_set_long_mode(c->temp, LV_LABEL_LONG_MODE_CLIP);
-    lv_obj_set_style_text_align(c->temp, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_align(c->temp, LV_ALIGN_TOP_MID, 0, 48);
+    lv_obj_set_style_text_align(c->temp, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_align(c->temp, LV_ALIGN_TOP_RIGHT, 0, 47);
 
-    c->weather_rule = w_rule(c->root, lv_pct(100));
-    lv_obj_align(c->weather_rule, LV_ALIGN_TOP_MID, 0, 64);
-
+    /* No rule between the chance/temperature row and the rain bar. */
     c->rain_track = lv_obj_create(c->root);
     lv_obj_set_size(c->rain_track, lv_pct(100), 4);
-    lv_obj_align(c->rain_track, LV_ALIGN_TOP_MID, 0, 68);
-    lv_obj_set_style_bg_color(c->rain_track, lv_color_hex(UI_COLOR_BORDER), LV_PART_MAIN);
+    lv_obj_align(c->rain_track, LV_ALIGN_TOP_MID, 0, 62);
+    lv_obj_set_style_bg_color(
+        c->rain_track, ui_theme_get_color(UI_THEME_COLOR_BORDER), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(c->rain_track, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(c->rain_track, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(c->rain_track, 2, LV_PART_MAIN);
@@ -199,22 +210,60 @@ static void w_hour_create(lv_obj_t *parent, size_t n)
     c->rain_bar = lv_obj_create(c->rain_track);
     lv_obj_set_size(c->rain_bar, lv_pct(0), 4);
     lv_obj_align(c->rain_bar, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_set_style_bg_color(c->rain_bar, lv_color_hex(UI_COLOR_GREEN), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(c->rain_bar, lv_color_hex(0x4EB8ED), LV_PART_MAIN);
+    lv_obj_set_style_bg_grad_color(c->rain_bar, lv_color_hex(0x76D8CB), LV_PART_MAIN);
+    lv_obj_set_style_bg_grad_dir(c->rain_bar, LV_GRAD_DIR_HOR, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(c->rain_bar, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_border_width(c->rain_bar, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(c->rain_bar, 2, LV_PART_MAIN);
     lv_obj_set_style_pad_all(c->rain_bar, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(c->rain_bar, false);
 
-    c->details_rule = w_rule(c->root, lv_pct(100));
-    lv_obj_align(c->details_rule, LV_ALIGN_TOP_MID, 0, 71);
+    /* Rain amount uses a muted descriptor and a theme-aware value. */
+    c->rain_label = w_label(
+        c->root, "Rain", UI_FONT_REGULAR(8), UI_COLOR_MUTED);
+    lv_obj_set_size(c->rain_label, 38, 10);
+    lv_label_set_long_mode(c->rain_label, LV_LABEL_LONG_MODE_CLIP);
+    lv_obj_align(c->rain_label, LV_ALIGN_TOP_LEFT, 0, 70);
 
-    c->details = w_label(c->root, "RAIN --%\n-- mm\nRH --%",
-                         UI_FONT_REGULAR(8), UI_COLOR_MUTED);
-    lv_obj_set_height(c->details, 33);
-    lv_label_set_long_mode(c->details, LV_LABEL_LONG_MODE_CLIP);
-    lv_obj_set_style_text_align(c->details, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_align(c->details, LV_ALIGN_TOP_MID, 0, 74);
+    c->precipitation = w_label(
+        c->root, "-- mm", UI_FONT_SEMIBOLD(8), UI_COLOR_TEXT);
+    lv_obj_set_size(c->precipitation, 42, 10);
+    lv_label_set_long_mode(c->precipitation, LV_LABEL_LONG_MODE_CLIP);
+    lv_obj_set_style_text_align(c->precipitation, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_align(c->precipitation, LV_ALIGN_TOP_RIGHT, 0, 70);
+
+    c->details_rule = w_rule(c->root, lv_pct(100));
+    lv_obj_align(c->details_rule, LV_ALIGN_TOP_MID, 0, 84);
+
+    /* Cloud and humidity symbols share a left/right-aligned icon row. */
+    c->cloud_icon = w_label(
+        c->root, "\xEF\x85\x9C", custom_font_get_material_weather(), UI_COLOR_TEXT);
+    lv_obj_set_size(c->cloud_icon, 24, 20);
+    lv_label_set_long_mode(c->cloud_icon, LV_LABEL_LONG_MODE_CLIP);
+    lv_obj_align(c->cloud_icon, LV_ALIGN_TOP_LEFT, 0, 86);
+
+    c->humidity_icon = w_label(
+        c->root, "\xEF\x85\xA3", custom_font_get_material_humidity(),
+        UI_COLOR_TEXT);
+    lv_obj_set_size(c->humidity_icon, 24, 20);
+    lv_label_set_long_mode(c->humidity_icon, LV_LABEL_LONG_MODE_CLIP);
+    lv_obj_set_style_text_align(c->humidity_icon, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_align(c->humidity_icon, LV_ALIGN_TOP_RIGHT, 0, 86);
+
+    /* The percentages sit directly beneath their corresponding symbols. */
+    c->cloud_cover = w_label(
+        c->root, "--%", UI_FONT_REGULAR(8), UI_COLOR_MUTED);
+    lv_obj_set_size(c->cloud_cover, 40, 10);
+    lv_label_set_long_mode(c->cloud_cover, LV_LABEL_LONG_MODE_CLIP);
+    lv_obj_align(c->cloud_cover, LV_ALIGN_TOP_LEFT, 0, 108);
+
+    c->humidity = w_label(
+        c->root, "--% RH", UI_FONT_REGULAR(8), UI_COLOR_MUTED);
+    lv_obj_set_size(c->humidity, 40, 10);
+    lv_label_set_long_mode(c->humidity, LV_LABEL_LONG_MODE_CLIP);
+    lv_obj_set_style_text_align(c->humidity, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_align(c->humidity, LV_ALIGN_TOP_RIGHT, 0, 108);
 }
 static void w_day_create(lv_obj_t *parent, size_t n)
 {
@@ -274,37 +323,53 @@ static void w_day_create(lv_obj_t *parent, size_t n)
     lv_obj_align(c->energy_rule, LV_ALIGN_TOP_MID, 0, 60);
 
     c->metrics = lv_obj_create(c->root);
-    lv_obj_set_size(c->metrics, lv_pct(100), 92);
+    /* Seven 15 px rows: 10 px data, 2 px breathing room, 1 px rule,
+     * then 2 px breathing room before the next row. */
+    lv_obj_set_size(c->metrics, lv_pct(100), 105);
     lv_obj_align(c->metrics, LV_ALIGN_TOP_LEFT, 0, 63);
     lv_obj_set_style_bg_opa(c->metrics, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(c->metrics, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(c->metrics, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(c->metrics, false);
 
-    c->metric_labels = w_label(
-        c->metrics,
-        "PANEL GTI\nHORIZONTAL GHI\nGROSS ENERGY\nHIGH / LOW\n"
-        "RAIN CHANCE\nRAIN TOTAL\nWIND",
-        UI_FONT_SEMIBOLD(8), UI_COLOR_MUTED);
-    lv_obj_set_size(c->metric_labels, 64, 92);
-    lv_label_set_long_mode(c->metric_labels, LV_LABEL_LONG_MODE_CLIP);
-    lv_obj_set_style_text_line_space(c->metric_labels, 3, LV_PART_MAIN);
-    lv_obj_align(c->metric_labels, LV_ALIGN_TOP_LEFT, 0, 0);
-
-    c->metric_values = w_label(
-        c->metrics, "--\n--\n--\n--\n--\n--\n--",
-        UI_FONT_REGULAR(8), UI_COLOR_TEXT);
-    lv_obj_set_size(c->metric_values, 72, 92);
-    lv_label_set_long_mode(c->metric_values, LV_LABEL_LONG_MODE_CLIP);
-    lv_obj_set_style_text_line_space(c->metric_values, 3, LV_PART_MAIN);
-    lv_obj_set_style_text_align(
-        c->metric_values, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
-    lv_obj_align(c->metric_values, LV_ALIGN_TOP_RIGHT, 0, 0);
+    static const char *metric_names[W_DAY_METRICS] = {
+        "PANEL GTI", "HORIZONTAL GHI", "GROSS ENERGY",
+        "HIGH / LOW", "RAIN CHANCE", "RAIN TOTAL", "WIND"
+    };
 
     for (size_t i = 0U; i < W_DAY_METRICS; ++i) {
-        c->metric_rules[i] = w_rule(c->metrics, lv_pct(100));
-        lv_obj_align(c->metric_rules[i], LV_ALIGN_TOP_MID, 0,
-                     (lv_coord_t)(i * 13U + 12U));
+        lv_obj_t *row = lv_obj_create(c->metrics);
+        c->metric_rows[i] = row;
+        lv_obj_set_size(row, lv_pct(100), 15);
+        lv_obj_set_pos(row, 0, (lv_coord_t)(i * 15U));
+        lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+        lv_obj_set_scrollable(row, false);
+
+        /* Keep the divider the same full width as the energy keyline. */
+        c->metric_rules[i] = w_rule(row, lv_pct(100));
+        lv_obj_align(c->metric_rules[i], LV_ALIGN_TOP_MID, 0, 12);
+
+        c->metric_labels[i] = w_label(
+            row, metric_names[i], UI_FONT_SEMIBOLD(8), UI_COLOR_MUTED);
+        lv_obj_set_size(c->metric_labels[i], 82, 10);
+        lv_label_set_long_mode(c->metric_labels[i], LV_LABEL_LONG_MODE_CLIP);
+        lv_obj_align(c->metric_labels[i], LV_ALIGN_TOP_LEFT, 0, 0);
+        lv_obj_set_style_text_color(
+            c->metric_labels[i], ui_theme_get_color(UI_THEME_COLOR_MUTED),
+            LV_PART_MAIN);
+
+        c->metric_values[i] = w_label(
+            row, "--", UI_FONT_REGULAR(8), UI_COLOR_TEXT);
+        lv_obj_set_size(c->metric_values[i], 54, 10);
+        lv_label_set_long_mode(c->metric_values[i], LV_LABEL_LONG_MODE_CLIP);
+        lv_obj_set_style_text_align(
+            c->metric_values[i], LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+        lv_obj_align(c->metric_values[i], LV_ALIGN_TOP_RIGHT, 0, 0);
+        lv_obj_set_style_text_color(
+            c->metric_values[i], ui_theme_get_color(UI_THEME_COLOR_TEXT),
+            LV_PART_MAIN);
     }
 }
 static void w_refresh_event(lv_event_t *event)
@@ -389,8 +454,10 @@ lv_obj_t *weather_screen_create(lv_obj_t *parent)
     if (parent == NULL) return NULL;
     lv_obj_t *page = ui_page_create(parent);
     if (page == NULL) return NULL;
-    s_dot = ui_page_add_header(page, "Weather", "Open-Meteo | local forecast and solar outlook",
-                               UI_DEVICE_SOURCE_NONE);
+    s_dot = ui_page_add_header(
+        page, ui_language_translate_text("Weather"),
+        ui_language_translate_text("Open-Meteo | local forecast and solar outlook"),
+        UI_DEVICE_SOURCE_NONE);
     s_status = w_label(page, "Waiting for weather service", UI_FONT_REGULAR(8), UI_COLOR_MUTED);
     w_current_create(page);
     w_section(page, "TODAY AT YOUR SITE", "Swipe for more");
@@ -401,7 +468,7 @@ lv_obj_t *weather_screen_create(lv_obj_t *parent)
         if ((i & 3U) == 3U) vTaskDelay(1);
     }
     w_section(page, "NEXT 24 HOURS", "Swipe horizontally");
-    lv_obj_t *hours = w_strip(page, 124);
+    lv_obj_t *hours = w_strip(page, 138);
     for (size_t i=0; i<W_HOUR_CARDS; ++i) {
         w_hour_create(hours, i);
         if ((i & 3U) == 3U) vTaskDelay(1);
@@ -475,11 +542,17 @@ void weather_screen_set_data(const telemetry_weather_snapshot_t *d)
         lv_obj_set_hidden(c->root, false);
         if (!show) {
             w_text(c->time, "--");
-            w_text(c->temp, "--\u00b0C");
-            w_text(c->details, "RAIN --%\n-- mm\nRH --%");
+            w_text(c->rain_chance, "--%");
+            w_text(c->temp, "--°C");
+            w_text(c->precipitation, "-- mm");
+            w_text(c->cloud_cover, "--%");
+            w_text(c->humidity, "--% RH");
             lv_obj_set_width(c->rain_bar, lv_pct(0));
-            lv_obj_set_style_bg_color(
-                c->rain_bar, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
+            lv_obj_set_style_text_color(
+                c->rain_chance, ui_theme_get_color(UI_THEME_COLOR_TEXT),
+                LV_PART_MAIN);
+            lv_obj_set_style_text_color(
+                c->temp, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
             lv_image_set_src(c->icon, &weather_twemoji_cloud);
             continue;
         }
@@ -489,45 +562,67 @@ void weather_screen_set_data(const telemetry_weather_snapshot_t *d)
         w_text(c->time, value);
 
         if (isfinite(h->temperature_c))
-            snprintf(value, sizeof(value), "%.0f\u00b0C", h->temperature_c);
+            snprintf(value, sizeof(value), "%.0f°C", h->temperature_c);
         else
-            strlcpy(value, "--", sizeof(value));
+            strlcpy(value, "--°C", sizeof(value));
         w_text(c->temp, value);
+        if (isfinite(h->temperature_c)) {
+            /* Fade from the active theme text color at <=24 C to orange at >=30 C. */
+            const float heat = fminf(1.0f, fmaxf(0.0f,
+                (h->temperature_c - 24.0f) / 6.0f));
+            const uint8_t mix = (uint8_t)lroundf(heat * 255.0f);
+            const lv_color_t temperature_color = lv_color_mix(
+                lv_color_hex(UI_COLOR_ORANGE),
+                ui_theme_get_color(UI_THEME_COLOR_TEXT), mix);
+            lv_obj_set_style_text_color(
+                c->temp, temperature_color, LV_PART_MAIN);
+        } else {
+            lv_obj_set_style_text_color(
+                c->temp, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
+        }
 
-        char chance_text[24], rain_text[16], humidity_text[16];
         if (isfinite(h->precipitation_probability)) {
             const float chance = fminf(100.0f,
                 fmaxf(0.0f, h->precipitation_probability));
             const int32_t chance_percent = (int32_t)lroundf(chance);
-            snprintf(chance_text, sizeof(chance_text), "RAIN %ld%%",
-                     (long)chance_percent);
+            snprintf(value, sizeof(value), "%ld%%", (long)chance_percent);
+            w_text(c->rain_chance, value);
+            const uint8_t mix =
+                (uint8_t)lroundf(chance * 255.0f / 100.0f);
+            /* lv_color_mix() weights its first argument by 'mix'. */
+            const lv_color_t chance_color = lv_color_mix(
+                ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+                ui_theme_get_color(UI_THEME_COLOR_TEXT), mix);
+            lv_obj_set_style_text_color(
+                c->rain_chance, chance_color, LV_PART_MAIN);
             lv_obj_set_width(c->rain_bar, lv_pct(chance_percent));
-            const uint32_t chance_color = chance < 30.0f ? UI_COLOR_GREEN :
-                (chance < 60.0f ? UI_COLOR_ORANGE : UI_COLOR_RED);
-            lv_obj_set_style_bg_color(
-                c->rain_bar, lv_color_hex(chance_color), LV_PART_MAIN);
         } else {
-            strlcpy(chance_text, "RAIN --%", sizeof(chance_text));
+            w_text(c->rain_chance, "--%");
+            lv_obj_set_style_text_color(
+                c->rain_chance, ui_theme_get_color(UI_THEME_COLOR_TEXT),
+                LV_PART_MAIN);
             lv_obj_set_width(c->rain_bar, lv_pct(0));
-            lv_obj_set_style_bg_color(
-                c->rain_bar, lv_color_hex(UI_COLOR_MUTED), LV_PART_MAIN);
         }
 
         if (isfinite(h->rain_mm))
-            snprintf(rain_text, sizeof(rain_text), "%.1f mm", h->rain_mm);
+            snprintf(value, sizeof(value), "%.1f mm", h->rain_mm);
         else
-            strlcpy(rain_text, "-- mm", sizeof(rain_text));
+            strlcpy(value, "-- mm", sizeof(value));
+        w_text(c->precipitation, value);
+
+        if (isfinite(h->cloud_cover_percent))
+            snprintf(value, sizeof(value), "%.0f%%", h->cloud_cover_percent);
+        else
+            strlcpy(value, "--%", sizeof(value));
+        w_text(c->cloud_cover, value);
 
         if (isfinite(h->relative_humidity_percent))
-            snprintf(humidity_text, sizeof(humidity_text), "RH %.0f%%",
+            snprintf(value, sizeof(value), "%.0f%% RH",
                      h->relative_humidity_percent);
         else
-            strlcpy(humidity_text, "RH --%", sizeof(humidity_text));
+            strlcpy(value, "--% RH", sizeof(value));
+        w_text(c->humidity, value);
 
-        char details_text[64];
-        snprintf(details_text, sizeof(details_text), "%s\n%s\n%s",
-                 chance_text, rain_text, humidity_text);
-        w_text(c->details, details_text);
         lv_image_set_src(c->icon, w_icon(h->weather_code, h->is_day, h->time));
     }
     int32_t max=100; bool solar=false;
@@ -570,7 +665,8 @@ void weather_screen_set_data(const telemetry_weather_snapshot_t *d)
                 lv_color_hex(is_history ? UI_COLOR_MUTED : UI_COLOR_ACCENT),
             LV_PART_MAIN);
         lv_obj_set_style_border_color(c->root,
-            is_today ? today_green : lv_color_hex(UI_COLOR_BORDER),
+            is_today ? today_green :
+                ui_theme_get_color(UI_THEME_COLOR_BORDER),
             LV_PART_MAIN);
 
         const bool energy_valid = isfinite(day->pv_estimate_kwh) &&
@@ -613,11 +709,21 @@ void weather_screen_set_data(const telemetry_weather_snapshot_t *d)
         if (isfinite(day->wind_speed_max_kmh))
             snprintf(wind_text, sizeof(wind_text), "%.0f km/h", day->wind_speed_max_kmh);
         else strlcpy(wind_text, "--", sizeof(wind_text));
-        char metric_values_text[160];
-        snprintf(metric_values_text, sizeof(metric_values_text),
-                 "%s\n%s\n%s\n%s\n%s\n%s\n%s",
-                 gti_text, ghi_text, gross_text, temp_text,
-                 rain_chance_text, rain_total_text, wind_text);
-        w_text(c->metric_values, metric_values_text);
+        const char *metric_values[W_DAY_METRICS] = {
+            gti_text, ghi_text, gross_text, temp_text,
+            rain_chance_text, rain_total_text, wind_text
+        };
+        for (size_t metric = 0U; metric < W_DAY_METRICS; ++metric) {
+            w_text(c->metric_values[metric], metric_values[metric]);
+            lv_obj_set_style_text_color(
+                c->metric_labels[metric],
+                ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
+            lv_obj_set_style_text_color(
+                c->metric_values[metric],
+                ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
+            lv_obj_set_style_bg_color(
+                c->metric_rules[metric],
+                ui_theme_get_color(UI_THEME_COLOR_BORDER), LV_PART_MAIN);
+        }
     }
 }

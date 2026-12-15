@@ -18,7 +18,7 @@ LGFX::LGFX()
         cfg.spi_3wire = false;
         cfg.dma_channel = SPI_DMA_CH_AUTO;
         cfg.freq_write = 80000000;
-        cfg.freq_read = 8000000;
+        // cfg.freq_read = 8000000;
         cfg.pin_sclk = LGFX_Config::TFT_SCLK;
         cfg.pin_mosi = LGFX_Config::TFT_MOSI;
         cfg.pin_miso = LGFX_Config::TFT_MISO;  // Required for XPT2046 touch reads

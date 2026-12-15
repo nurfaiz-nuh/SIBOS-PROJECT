@@ -1155,6 +1155,20 @@ static void file_manager_open_unlock_popup(void)
     s_unlock_textarea = lv_textarea_create(dialog);
     lv_obj_set_size(s_unlock_textarea, 280, 32);
     lv_obj_set_pos(s_unlock_textarea, 2, 4);
+    lv_obj_set_style_bg_color(s_unlock_textarea,
+                                ui_theme_get_color(UI_THEME_COLOR_CARD),
+                                LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_unlock_textarea, LV_OPA_COVER,
+                            LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_unlock_textarea,
+                                    ui_theme_get_color(UI_THEME_COLOR_BORDER),
+                                    LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_unlock_textarea,
+                                    ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+                                    LV_PART_MAIN | LV_STATE_FOCUSED);
+    lv_obj_set_style_border_width(s_unlock_textarea, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_unlock_textarea, 6, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(s_unlock_textarea, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_left(s_unlock_textarea, 3, LV_PART_MAIN);
     lv_obj_set_style_pad_right(s_unlock_textarea, 3, LV_PART_MAIN);
     lv_obj_set_style_text_align(s_unlock_textarea, LV_TEXT_ALIGN_CENTER,
@@ -1260,8 +1274,8 @@ static void file_manager_open_unlock_popup(void)
         "DEL", "0", "CLR", NULL
     };
     s_unlock_keypad = lv_buttonmatrix_create(dialog);
-    lv_obj_set_size(s_unlock_keypad, 280, 124);
-    lv_obj_set_pos(s_unlock_keypad, 2, 44);
+    lv_obj_set_size(s_unlock_keypad, 275, 124);
+    lv_obj_set_pos(s_unlock_keypad, 4, 45);
     lv_buttonmatrix_set_map(s_unlock_keypad, pin_keypad_map);
     lv_obj_set_click_focusable(s_unlock_keypad, false);
     lv_obj_add_event_cb(s_unlock_keypad, file_manager_keypad_event_cb,
@@ -1271,6 +1285,8 @@ static void file_manager_open_unlock_popup(void)
                               LV_PART_MAIN);
     lv_obj_set_style_border_width(s_unlock_keypad, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_unlock_keypad, 1, LV_PART_MAIN);
+    /* Keep the last row shadows inside the button-matrix clip area. */
+    lv_obj_set_style_pad_bottom(s_unlock_keypad, 8, LV_PART_MAIN);
     lv_obj_set_style_bg_color(s_unlock_keypad,
                               ui_theme_get_color(UI_THEME_COLOR_CARD),
                               LV_PART_ITEMS);

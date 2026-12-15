@@ -151,8 +151,8 @@ static const ui_language_entry_t s_translations[] = {
     { "WAITING FOR SNTP SYNC", "MENUNGGU SINKRONISASI SNTP" },
     { "CONNECT TO WI-FI FIRST", "HUBUNGKAN WI-FI TERLEBIH DAHULU" },
     { "TURN OFF NETWORK TIME?", "NONAKTIFKAN WAKTU JARINGAN?" },
-    { "USE NETWORK TIME: FALSE", "GUNAKAN WAKTU JARINGAN: TIDAK" },
-    { "USE NETWORK TIME: N/A", "GUNAKAN WAKTU JARINGAN: TIDAK TERSEDIA" },
+    { "USE NETWORK TIME: FALSE", "PAKAI WAKTU JARINGAN: TIDAK" },
+    { "USE NETWORK TIME: N/A", "PAKAI WAKTU JARINGAN: TIDAK TERSEDIA" },
     { "RECOVERY AP: CHECKING...", "AP PEMULIHAN: MEMERIKSA..." },
     { "Connecting...", "Menghubungkan..." },
     { "Recovery AP", "AP Pemulihan" },
@@ -206,7 +206,7 @@ static const ui_language_entry_t s_translations[] = {
     { "BROWSER: ", "PERAMBAN: " },
     { "WAITING FOR IP ADDRESS...", "MENUNGGU ALAMAT IP..." },
     { "CONNECT WI-FI TO OBTAIN AN IP", "HUBUNGKAN WI-FI UNTUK MEMPEROLEH IP" },
-    { "WIFI DISABLED", "WI-FI DINONAKTIFKAN" },
+    { "WI-FI DISABLED", "WI-FI DINONAKTIFKAN" },
     { "CONNECTING TO WI-FI...", "MENGHUBUNGKAN KE WI-FI..." },
     { "DISPLAY COLOR CHECK", "UJI WARNA LAYAR" },
     { "DISCONNECT", "PUTUSKAN" },
@@ -237,8 +237,8 @@ static const ui_language_entry_t s_translations[] = {
     { "STA NOT CONNECTED", "STA TIDAK TERHUBUNG" },
     { "CONNECT TO WI-FI FIRST", "HUBUNGKAN WI-FI DAHULU" },
     { "TURN OFF NETWORK TIME?", "MATIKAN WAKTU JARINGAN?" },
-    { "USE NETWORK TIME: TRUE", "GUNAKAN WAKTU JARINGAN: YA" },
-    { "USE NETWORK TIME: FALSE", "GUNAKAN WAKTU JARINGAN: TIDAK" },
+    { "USE NETWORK TIME: TRUE", "PAKAI WAKTU JARINGAN: YA" },
+    { "USE NETWORK TIME: FALSE", "PAKAI WAKTU JARINGAN: TIDAK" },
     { "RECOVERY AP: CHECKING...", "AP PEMULIHAN: MEMERIKSA..." },
     { "RECOVERY AP: OFF", "AP PEMULIHAN: MATI" },
     { "RECOVERY AP: UNAVAILABLE", "AP PEMULIHAN: TIDAK TERSEDIA" },
@@ -261,7 +261,7 @@ static const ui_language_entry_t s_translations[] = {
     { "DATE", "TANGGAL" },
     { "DATE & TIME", "TANGGAL & WAKTU" },
     { "TIME", "WAKTU" },
-    { "WI-FI STA CONFIG", "ATUR WIFI STA" },
+    { "WI-FI STA CONFIG", "ATUR WI-FI STA" },
     { "Enter Wi-Fi SSID", "Masukkan SSID Wi-Fi" },
     { "Enter Password", "Masukkan kata sandi" },
     { "ENTER Password", "MASUKKAN KATA SANDI" },
@@ -302,11 +302,80 @@ static const ui_language_entry_t s_translations[] = {
     { "OCT", "OKT" },
     { "NOV", "NOV" },
     { "DEC", "DES" },
+    { "Weather", "Cuaca" },
+    { "Open-Meteo | local forecast and solar outlook", "Open-Meteo | prakiraan lokal dan prospek surya" },
+    { "Waiting for weather service", "Menunggu layanan cuaca" },
+    { "Waiting for weather data", "Menunggu data cuaca" },
+    { "Weather is disabled in this build", "Cuaca dinonaktifkan pada versi ini" },
+    { "Refresh requested", "Permintaan penyegaran dikirim" },
+    { "Set location in Web Dashboard first", "Atur lokasi di Dasbor Web terlebih dahulu" },
+    { "Set coordinates and timezone in Web Dashboard", "Atur koordinat dan zona waktu di Dasbor Web" },
+    { "Fetching weather forecast", "Mengambil prakiraan cuaca" },
+    { "Weather data unavailable", "Data cuaca tidak tersedia" },
+    { "Updating conditions", "Memperbarui kondisi cuaca" },
+    { "No current conditions", "Kondisi saat ini tidak tersedia" },
+    { "Weather not configured", "Cuaca belum dikonfigurasi" },
+    { "Location not configured", "Lokasi belum dikonfigurasi" },
+    { "Clear sky", "Langit cerah" },
+    { "Mainly clear", "Umumnya cerah" },
+    { "Partly cloudy", "Berawan sebagian" },
+    { "Overcast", "Mendung" },
+    { "Fog", "Kabut" },
+    { "Drizzle", "Gerimis" },
+    { "Freezing drizzle", "Gerimis beku" },
+    { "Rain", "Hujan" },
+    { "Heavy / freezing rain", "Hujan lebat / hujan beku" },
+    { "Snowfall", "Salju" },
+    { "Rain showers", "Hujan lokal" },
+    { "Snow showers", "Hujan salju lokal" },
+    { "Thunderstorm", "Badai petir" },
+    { "Thunderstorm with hail", "Badai petir disertai hujan es" },
+    { "TODAY", "HARI INI" },
+    { "PREVIOUS", "SEBELUMNYA" },
+    { "FORECAST", "PRAKIRAAN" },
+    { "SOLAR RADIATION", "RADIASI SURYA" },
+    { "Solar forecast will appear here", "Prakiraan surya akan muncul di sini" },
+    { "TODAY AT YOUR SITE", "HARI INI DI LOKASI ANDA" },
+    { "Swipe for more", "Geser untuk lainnya" },
+    { "NEXT 24 HOURS", "24 JAM BERIKUTNYA" },
+    { "Swipe horizontally", "Geser secara horizontal" },
+    { "15-DAY OUTLOOK", "PRAKIRAAN 15 HARI" },
+    { "7 past | today | 7 ahead", "7 sebelumnya | hari ini | 7 berikutnya" },
+    { "Past days are archived forecasts, not observed measurements. PV is an estimate, not measured battery energy.", "Hari sebelumnya adalah prakiraan arsip, bukan hasil pengamatan. PV merupakan estimasi, bukan energi baterai terukur." },
+    { "HIGH", "TERTINGGI" },
+    { "LOW", "TERENDAH" },
+    { "RAIN CHANCE", "PELUANG HUJAN" },
+    { "WIND MAX", "ANGIN MAKSIMUM" },
+    { "HUMIDITY", "KELEMBAPAN" },
+    { "SUNRISE", "MATAHARI TERBIT" },
+    { "SUNSET", "MATAHARI TERBENAM" },
+    { "PV ESTIMATE", "ESTIMASI PV" },
+    { "GROSS ENERGY", "ENERGI KOTOR" },
+    { "PANEL GTI", "GTI PANEL" },
+    { "HORIZONTAL GHI", "GHI HORIZONTAL" },
+    { "HIGH / LOW", "TERTINGGI / TERENDAH" },
+    { "RAIN TOTAL", "TOTAL HUJAN" },
+    { "WIND", "ANGIN" },
 };
 
 static ui_language_t s_language = UI_LANGUAGE_ENGLISH;
 static lv_timer_t *s_refresh_timer;
+
 #define UI_LANGUAGE_DYNAMIC_LABEL_LIMIT 256U
+#define UI_LANGUAGE_WALK_STACK_DEPTH 64U
+#define UI_LANGUAGE_REFRESH_BATCH_OBJECTS 12U
+#define UI_LANGUAGE_REFRESH_BATCH_MS 2U
+#define UI_LANGUAGE_REFRESH_ACTIVE_MS 1U
+
+typedef struct {
+    lv_obj_t *object;
+    uint32_t next_child;
+    bool self_processed;
+} ui_language_walk_frame_t;
+
+static ui_language_walk_frame_t s_refresh_stack[UI_LANGUAGE_WALK_STACK_DEPTH];
+static uint32_t s_refresh_stack_depth;
+static bool s_refresh_pending;
 static EXT_RAM_BSS_ATTR lv_obj_t *s_dynamic_labels[UI_LANGUAGE_DYNAMIC_LABEL_LIMIT];
 
 static void dynamic_label_delete_event_cb(lv_event_t *event)
@@ -325,18 +394,60 @@ bool ui_language_is_dynamic_label(const lv_obj_t *label)
     return false;
 }
 
-static void translate_tree_recursive(lv_obj_t *object, bool include_hidden)
+static void language_walk_object_delete_cb(lv_event_t *event)
 {
-    if (object == NULL ||
-        (!include_hidden && lv_obj_is_hidden(object))) {
+    if (lv_event_get_code(event) != LV_EVENT_DELETE) return;
+
+    ui_language_walk_frame_t *frame =
+        (ui_language_walk_frame_t *)lv_event_get_user_data(event);
+    if (frame != NULL) frame->object = NULL;
+}
+
+static void language_walk_pop(void)
+{
+    if (s_refresh_stack_depth == 0U) return;
+
+    ui_language_walk_frame_t *frame =
+        &s_refresh_stack[s_refresh_stack_depth - 1U];
+    if (frame->object != NULL) {
+        (void)lv_obj_remove_event_cb_with_user_data(
+            frame->object, language_walk_object_delete_cb, frame);
+    }
+    --s_refresh_stack_depth;
+}
+
+static void language_walk_cancel(void)
+{
+    while (s_refresh_stack_depth > 0U) language_walk_pop();
+    s_refresh_pending = false;
+}
+
+static void language_walk_push(lv_obj_t *object)
+{
+    if (object == NULL || lv_obj_is_hidden(object)) return;
+    if (s_refresh_stack_depth >= UI_LANGUAGE_WALK_STACK_DEPTH) {
+        ESP_LOGW(TAG, "Language refresh nesting exceeded %u levels; deeper objects skipped",
+                 (unsigned)UI_LANGUAGE_WALK_STACK_DEPTH);
         return;
     }
 
+    ui_language_walk_frame_t *frame =
+        &s_refresh_stack[s_refresh_stack_depth++];
+    frame->object = object;
+    frame->next_child = 0U;
+    frame->self_processed = false;
+    lv_obj_add_event_cb(object, language_walk_object_delete_cb,
+                        LV_EVENT_DELETE, frame);
+}
+
+static void translate_object_text(lv_obj_t *object)
+{
     if (lv_obj_check_type(object, &lv_label_class)) {
         if (!ui_language_is_dynamic_label(object)) {
             const char *current = lv_label_get_text(object);
-            const char *translated = ui_language_translate_label_text(object, current);
-            if (translated != current && current != NULL &&
+            const char *translated =
+                ui_language_translate_label_text(object, current);
+            if (current != NULL && translated != NULL &&
                 strcmp(current, translated) != 0) {
                 lv_label_set_text(object, translated);
             }
@@ -349,29 +460,73 @@ static void translate_tree_recursive(lv_obj_t *object, bool include_hidden)
             lv_textarea_set_placeholder_text(object, translated);
         }
     }
+}
 
-    const uint32_t child_count = lv_obj_get_child_count(object);
-    for (uint32_t index = 0U; index < child_count; ++index) {
-        translate_tree_recursive(lv_obj_get_child(object, (int32_t)index),
-                                 include_hidden);
+static void language_walk_schedule(bool make_ready)
+{
+    language_walk_cancel();
+
+    lv_display_t *display = lv_display_get_default();
+    /* Push in reverse order so the active screen is translated first. */
+    if (display != NULL) {
+        language_walk_push(lv_display_get_layer_sys(display));
+        language_walk_push(lv_display_get_layer_top(display));
+    }
+    language_walk_push(lv_screen_active());
+    s_refresh_pending = s_refresh_stack_depth > 0U;
+
+    if (s_refresh_pending && s_refresh_timer != NULL) {
+        lv_timer_set_period(s_refresh_timer, UI_LANGUAGE_REFRESH_ACTIVE_MS);
+        if (make_ready) lv_timer_ready(s_refresh_timer);
     }
 }
 
-/* Explicit refreshes also prepare hidden pages and dialogs for their next use. */
-static void translate_tree(lv_obj_t *object)
+static void language_walk_process_batch(void)
 {
-    translate_tree_recursive(object, true);
-}
+    const uint32_t started_at = lv_tick_get();
+    uint32_t processed = 0U;
 
-/* The periodic pass only needs to visit content that can currently be seen. */
-static void translate_visible_tree(lv_obj_t *object)
-{
-    translate_tree_recursive(object, false);
+    while (s_refresh_stack_depth > 0U) {
+        ui_language_walk_frame_t *frame =
+            &s_refresh_stack[s_refresh_stack_depth - 1U];
+        lv_obj_t *object = frame->object;
+
+        if (object == NULL || lv_obj_is_hidden(object)) {
+            language_walk_pop();
+            continue;
+        }
+
+        if (!frame->self_processed) {
+            frame->self_processed = true;
+            translate_object_text(object);
+            ++processed;
+        } else {
+            const uint32_t child_count = lv_obj_get_child_count(object);
+            if (frame->next_child < child_count) {
+                lv_obj_t *child = lv_obj_get_child(
+                    object, (int32_t)frame->next_child++);
+                language_walk_push(child);
+            } else {
+                language_walk_pop();
+            }
+        }
+
+        if (processed >= UI_LANGUAGE_REFRESH_BATCH_OBJECTS ||
+            (uint32_t)(lv_tick_get() - started_at) >=
+                UI_LANGUAGE_REFRESH_BATCH_MS) {
+            break;
+        }
+    }
+
+    s_refresh_pending = s_refresh_stack_depth > 0U;
 }
 
 static const char *ui_language_to_english(const char *text)
 {
     if (text == NULL || text[0] == '\0') return text;
+    /* Recover the mixed-language header left by older partial label
+     * refreshes, then translate the complete phrase consistently. */
+    if (strcmp(text, "TANGGAL & TIME") == 0) return "DATE & TIME";
 
     /* Prefer exact English entries first. Some technical words are shared
      * between both languages and should remain canonical English. */
@@ -536,6 +691,7 @@ bool ui_language_set(ui_language_t language)
         return false;
     }
 
+    if (s_language == language) return true;
     s_language = language;
 
     nvs_handle_t handle = 0U;
@@ -572,40 +728,23 @@ void ui_language_mark_dynamic_label(lv_obj_t *label)
 
 void ui_language_refresh(void)
 {
-    lv_display_t *display = lv_display_get_default();
-    lv_obj_t *active_screen = lv_screen_active();
-    translate_tree(active_screen);
-
-    if (display != NULL) {
-        lv_obj_t *top_layer = lv_display_get_layer_top(display);
-        lv_obj_t *system_layer = lv_display_get_layer_sys(display);
-        translate_tree(top_layer);
-        translate_tree(system_layer);
-    }
+    language_walk_schedule(true);
 }
 
 static void language_refresh_timer_cb(lv_timer_t *timer)
 {
-    (void)timer;
-
-    /*
-     * Refresh the complete active screen and overlay layers, but do not walk
-     * hidden page/dialog subtrees. They are translated by the explicit
-     * full-tree refresh on startup/language changes and when a page is shown.
-     */
-    translate_visible_tree(lv_screen_active());
-
-    lv_display_t *display = lv_display_get_default();
-    if (display != NULL) {
-        translate_visible_tree(lv_display_get_layer_top(display));
-        translate_visible_tree(lv_display_get_layer_sys(display));
-    }
+    if (!s_refresh_pending) language_walk_schedule(false);
+    language_walk_process_batch();
+    lv_timer_set_period(timer, s_refresh_pending
+        ? UI_LANGUAGE_REFRESH_ACTIVE_MS : UI_LANGUAGE_REFRESH_MS);
 }
 
 void ui_language_start_refresh(void)
 {
     if (s_refresh_timer == NULL) {
         s_refresh_timer = lv_timer_create(language_refresh_timer_cb,
-                                          UI_LANGUAGE_REFRESH_MS, NULL);
+            s_refresh_pending ? UI_LANGUAGE_REFRESH_ACTIVE_MS
+                              : UI_LANGUAGE_REFRESH_MS, NULL);
+        if (s_refresh_pending) lv_timer_ready(s_refresh_timer);
     }
 }

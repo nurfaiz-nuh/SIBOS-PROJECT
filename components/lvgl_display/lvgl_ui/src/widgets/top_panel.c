@@ -125,8 +125,8 @@ static void show_top_panel(void)
     if (s_pull_tab != NULL) {
         lv_obj_set_hidden(s_pull_tab, false);
     }
+    /* config_show_page() refreshes the newly revealed panel subtree. */
     top_panel_config_show_main();
-    ui_theme_refresh();
     animate_top_panel_to_y(s_panel_open_y, false);
 }
 

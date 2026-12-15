@@ -32,6 +32,7 @@
 #include "esp_attr.h"
 #include "esp_timer.h"
 #include "lvgl_master.h"
+#include "widgets/top_panel/top_panel_config.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -70,6 +71,8 @@ typedef enum {
     COMMAND_OPERATION_CHECK = 0,
     COMMAND_OPERATION_DATA,
     COMMAND_OPERATION_NAVIGATE,
+    COMMAND_OPERATION_SET_THEME,
+    COMMAND_OPERATION_SET_LANGUAGE,
 } command_operation_t;
 
 typedef struct {
@@ -88,6 +91,9 @@ typedef struct {
     uint16_t display_height;
     bool navigation_succeeded;
     uint8_t active_page;
+    bool ui_setting_succeeded;
+    bool ui_setting_persisted;
+    uint8_t active_setting;
 } core1_command_response_t;
 
 typedef struct {
@@ -190,6 +196,8 @@ static void print_help(void)
     console_printf("  card diag                 Read-only FAT directory/file diagnostics\n");
     console_printf("  disp check                Display/LVGL status (Core 1)\n");
     console_printf("  ui page <name>            Switch page on Core 1 (home, weather, charging, main-battery, discharging, mcu-battery, file-lists, logged-users)\n");
+    console_printf("  ui theme LIGHT|DARK      Change the UI theme on Core 1\n");
+    console_printf("  ui language ENGLISH|INDONESIAN  Change UI language on Core 1\n");
     console_printf("\n");
     console_printf("  ina data [core0|core1]    INA226 measurements\n");
     console_printf("  rtc data [core0|core1]    RTC date/time and temperature\n");
@@ -886,6 +894,38 @@ static void execute_ui_page(const char *name)
     }
 }
 
+static void execute_ui_theme(const char *name)
+{
+    ui_theme_mode_t mode;
+    if (name && strcasecmp(name, "dark") == 0) mode = UI_THEME_MODE_DARK;
+    else if (name && strcasecmp(name, "light") == 0) mode = UI_THEME_MODE_LIGHT;
+    else { console_printf("Use ui theme light or dark.\n"); return; }
+    core1_command_response_t r = {0};
+    esp_err_t e = request_core1(COMMAND_DEVICE_DISPLAY, COMMAND_OPERATION_SET_THEME, (uint8_t)mode, &r);
+    if (e != ESP_OK) console_printf("UI theme request failed: %s\n", esp_err_to_name(e));
+    else console_printf("UI theme %s: %s\n", name, r.ui_setting_succeeded ? "applied" : "not applied");
+}
+
+static void execute_ui_language(const char *name)
+{
+    ui_language_t language;
+    if (name && (strcasecmp(name, "english") == 0 || strcasecmp(name, "en") == 0)) language = UI_LANGUAGE_ENGLISH;
+    else if (name && (strcasecmp(name, "indonesian") == 0 || strcasecmp(name, "bahasa") == 0 || strcasecmp(name, "id") == 0)) language = UI_LANGUAGE_INDONESIAN;
+    else { console_printf("Use ui language english or indonesian.\n"); return; }
+    core1_command_response_t r = {0};
+    esp_err_t e = request_core1(COMMAND_DEVICE_DISPLAY, COMMAND_OPERATION_SET_LANGUAGE, (uint8_t)language, &r);
+    if (e != ESP_OK) {
+        console_printf("UI language request failed: %s\n", esp_err_to_name(e));
+    } else {
+        const char *persist_status = r.ui_setting_persisted
+            ? " (saved to NVS)" : " (NVS save failed)";
+        console_printf("UI language %s: %s%s\n",
+            language == UI_LANGUAGE_INDONESIAN ? "Indonesian" : "English",
+            r.ui_setting_succeeded ? "applied" : "not applied",
+            persist_status);
+    }
+}
+
 static void print_memory_size(const char *label, uint64_t bytes)
 {
     if (bytes >= (1024ULL * 1024ULL)) {
@@ -1183,8 +1223,14 @@ static void process_command(char *line)
     if (strcasecmp(tokens[0], "ui") == 0) {
         if (token_count == 3 && strcasecmp(tokens[1], "page") == 0) {
             execute_ui_page(tokens[2]);
+        } else if (token_count == 3 && strcasecmp(tokens[1], "theme") == 0) {
+            execute_ui_theme(tokens[2]);
+        } else if (token_count == 3 &&
+                   (strcasecmp(tokens[1], "language") == 0 ||
+                    strcasecmp(tokens[1], "lang") == 0)) {
+            execute_ui_language(tokens[2]);
         } else {
-            console_printf("Usage: ui page <home|weather|charging|main-battery|discharging|mcu-battery|file-lists|logged-users>\n");
+            console_printf("Usage: ui page NAME, ui theme LIGHT or DARK, ui language ENGLISH or INDONESIAN\n");
         }
         return;
     }
@@ -1635,6 +1681,19 @@ void terminal_command_core1_poll(bool display_ready,
             response.active_page = (uint8_t)lvgl_master_get_active_page();
             response.navigation_succeeded =
                 response.active_page == request.argument;
+        }
+    }
+
+    if (display_ready && request.device == COMMAND_DEVICE_DISPLAY) {
+        if (request.operation == COMMAND_OPERATION_SET_THEME && request.argument <= (uint8_t)UI_THEME_MODE_DARK) {
+            top_panel_config_set_theme_mode((ui_theme_mode_t)request.argument);
+            response.active_setting = (uint8_t)ui_theme_get_mode();
+            response.ui_setting_succeeded = response.active_setting == request.argument;
+            response.ui_setting_persisted = true;
+        } else if (request.operation == COMMAND_OPERATION_SET_LANGUAGE && request.argument <= (uint8_t)UI_LANGUAGE_INDONESIAN) {
+            response.ui_setting_persisted = top_panel_config_set_language((ui_language_t)request.argument);
+            response.active_setting = (uint8_t)ui_language_get();
+            response.ui_setting_succeeded = response.active_setting == request.argument;
         }
     }
 

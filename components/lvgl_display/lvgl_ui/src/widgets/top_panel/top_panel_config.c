@@ -131,6 +131,43 @@ static void config_update_network_time_popup(void);
 static void config_refresh_saved_network_count(void);
 static void config_apply_footer_switch_colors(void);
 
+void top_panel_config_set_theme_mode(ui_theme_mode_t mode)
+{
+    if (mode != UI_THEME_MODE_LIGHT && mode != UI_THEME_MODE_DARK) return;
+    const bool dark = mode == UI_THEME_MODE_DARK;
+    ui_theme_set_mode(mode);
+    if (s_theme_switch != NULL) {
+        if (dark) lv_obj_add_state(s_theme_switch, LV_STATE_CHECKED);
+        else lv_obj_clear_state(s_theme_switch, LV_STATE_CHECKED);
+    }
+    config_apply_footer_switch_colors();
+    status_bar_set_theme(dark);
+    if (s_theme_value_label != NULL)
+        lv_label_set_text(s_theme_value_label,
+            ui_language_translate_text(dark ? "Dark" : "Light"));
+}
+
+bool top_panel_config_set_language(ui_language_t language)
+{
+    if (language != UI_LANGUAGE_ENGLISH && language != UI_LANGUAGE_INDONESIAN)
+        return false;
+    const bool persisted = ui_language_set(language);
+    if (s_language_switch != NULL) {
+        if (language == UI_LANGUAGE_INDONESIAN)
+            lv_obj_add_state(s_language_switch, LV_STATE_CHECKED);
+        else
+            lv_obj_clear_state(s_language_switch, LV_STATE_CHECKED);
+    }
+    if (s_language_title_label != NULL)
+        lv_label_set_text(s_language_title_label,
+            language == UI_LANGUAGE_INDONESIAN ? "Bahasa" : "Language");
+    if (s_language_value_label != NULL)
+        lv_label_set_text(s_language_value_label,
+            language == UI_LANGUAGE_INDONESIAN ? "Bahasa Indonesia" : "English");
+    config_apply_footer_switch_colors();
+    return persisted;
+}
+
 static void config_label_set_text_if_changed(lv_obj_t *label, const char *text)
 {
     if (label == NULL) {
@@ -240,8 +277,9 @@ static void config_show_page(config_page_t page)
     lv_obj_set_hidden(s_rtc_page, page != CONFIG_PAGE_RTC);
     lv_obj_set_hidden(s_temperature_page, page != CONFIG_PAGE_TEMPERATURE);
 
-    /* Refresh only the newly visible page, while the shared status bar is
-     * refreshed on every call regardless of the drawer's visibility. */
+    /* Hidden sub-pages are skipped by the global walker. Refresh after
+     * revealing this page so its controls inherit the current palette. */
+    ui_theme_refresh();
     top_panel_config_refresh();
 }
 
@@ -288,16 +326,7 @@ static void config_language_event_cb(lv_event_t *event)
     const ui_language_t language =
         lv_obj_has_state(s_language_switch, LV_STATE_CHECKED)
             ? UI_LANGUAGE_INDONESIAN : UI_LANGUAGE_ENGLISH;
-    (void)ui_language_set(language);
-    if (s_language_title_label != NULL) {
-        lv_label_set_text(s_language_title_label,
-                          language == UI_LANGUAGE_INDONESIAN ? "Bahasa" : "Language");
-    }
-    if (s_language_value_label != NULL) {
-        lv_label_set_text(s_language_value_label,
-                          language == UI_LANGUAGE_INDONESIAN
-                              ? "Bahasa Indonesia" : "English");
-    }
+    (void)top_panel_config_set_language(language);
 }
 
 static void config_theme_event_cb(lv_event_t *event)
@@ -307,12 +336,8 @@ static void config_theme_event_cb(lv_event_t *event)
     }
 
     const bool dark = lv_obj_has_state(s_theme_switch, LV_STATE_CHECKED);
-    ui_theme_set_mode(dark ? UI_THEME_MODE_DARK : UI_THEME_MODE_LIGHT);
-    config_apply_footer_switch_colors();
-    status_bar_set_theme(dark);
-    if (s_theme_value_label != NULL) {
-        lv_label_set_text(s_theme_value_label, dark ? "Dark" : "Light");
-    }
+    top_panel_config_set_theme_mode(
+        dark ? UI_THEME_MODE_DARK : UI_THEME_MODE_LIGHT);
 }
 
 static lv_obj_t *config_create_menu_row(lv_obj_t *parent,
@@ -382,9 +407,8 @@ static void config_apply_footer_switch_colors(void)
     const lv_color_t off_color = light
         ? ui_theme_get_color(UI_THEME_COLOR_MUTED)
         : lv_color_hex(0x64748B);
-    const lv_color_t knob_color = light
-        ? lv_color_hex(UI_ILI9341_LIGHT_SWITCH_KNOB)
-        : lv_color_hex(0xEEEEEE);
+    /* Keep the thumb consistently white in both display themes. */
+    const lv_color_t knob_color = lv_color_hex(0xFFFFFF);
 
     if (s_language_switch != NULL) {
         lv_obj_set_style_bg_color(s_language_switch, off_color, LV_PART_INDICATOR);

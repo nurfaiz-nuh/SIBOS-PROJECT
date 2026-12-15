@@ -469,7 +469,10 @@ static lv_obj_t *rtc_editor_create_roller(lv_obj_t *parent,
     lv_obj_set_style_border_color(roller, ui_theme_get_color(UI_THEME_COLOR_BORDER), LV_PART_MAIN);
     lv_obj_set_style_border_width(roller, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(roller, 6, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(roller, ui_theme_get_color(UI_THEME_COLOR_PANEL), LV_PART_SELECTED);
+    const ui_theme_color_t selected_color =
+        ui_theme_get_mode() == UI_THEME_MODE_LIGHT
+            ? UI_THEME_COLOR_BORDER : UI_THEME_COLOR_PANEL;
+    lv_obj_set_style_bg_color(roller, ui_theme_get_color(selected_color), LV_PART_SELECTED);
     lv_obj_set_style_bg_opa(roller, LV_OPA_COVER, LV_PART_SELECTED);
     lv_obj_set_style_text_color(roller, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_SELECTED);
     lv_obj_set_style_text_font(roller, UI_FONT_MEDIUM(16), LV_PART_SELECTED);
@@ -1042,6 +1045,56 @@ static void rtc_editor_open_date_popup_event_cb(lv_event_t *event)
     lv_obj_set_style_border_color(s_calendar, ui_theme_get_color(UI_THEME_COLOR_BORDER), LV_PART_MAIN);
     lv_obj_set_style_border_width(s_calendar, 1, LV_PART_MAIN);
     lv_obj_set_style_radius(s_calendar, 6, LV_PART_MAIN);
+    /*
+     * LVGL implements the calendar dates as an internal button matrix.
+     * Style that child, not the calendar wrapper, otherwise the day-number
+     * buttons keep the default theme's black text and pale borders in dark mode.
+     */
+    lv_obj_t *calendar_buttons = lv_obj_get_child(s_calendar, 0);
+    if (calendar_buttons != NULL) {
+        lv_obj_set_style_bg_color(calendar_buttons,
+                                  ui_theme_get_color(UI_THEME_COLOR_CARD),
+                                  LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(calendar_buttons, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_text_color(calendar_buttons,
+                                    ui_theme_get_color(UI_THEME_COLOR_TEXT),
+                                    LV_PART_MAIN);
+        lv_obj_set_style_border_width(calendar_buttons, 0, LV_PART_MAIN);
+
+        lv_obj_set_style_bg_color(calendar_buttons,
+                                  ui_theme_get_color(UI_THEME_COLOR_CARD),
+                                  LV_PART_ITEMS);
+        lv_obj_set_style_bg_opa(calendar_buttons, LV_OPA_COVER,
+                                LV_PART_ITEMS);
+        lv_obj_set_style_text_color(calendar_buttons,
+                                    ui_theme_get_color(UI_THEME_COLOR_TEXT),
+                                    LV_PART_ITEMS);
+        lv_obj_set_style_border_color(calendar_buttons,
+                                      ui_theme_get_color(UI_THEME_COLOR_BORDER),
+                                      LV_PART_ITEMS);
+        lv_obj_set_style_border_width(calendar_buttons, 1, LV_PART_ITEMS);
+        lv_obj_set_style_shadow_width(calendar_buttons, 0, LV_PART_ITEMS);
+        lv_obj_set_style_radius(calendar_buttons, 5, LV_PART_ITEMS);
+
+        lv_obj_set_style_bg_opa(calendar_buttons, LV_OPA_TRANSP,
+                                LV_PART_ITEMS | LV_STATE_DISABLED);
+        lv_obj_set_style_text_color(calendar_buttons,
+                                    ui_theme_get_color(UI_THEME_COLOR_MUTED),
+                                    LV_PART_ITEMS | LV_STATE_DISABLED);
+        lv_obj_set_style_border_opa(calendar_buttons, LV_OPA_TRANSP,
+                                    LV_PART_ITEMS | LV_STATE_DISABLED);
+
+        lv_obj_set_style_bg_color(calendar_buttons,
+                                  ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+                                  LV_PART_ITEMS | LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(calendar_buttons, LV_OPA_COVER,
+                                LV_PART_ITEMS | LV_STATE_PRESSED);
+        lv_obj_set_style_text_color(calendar_buttons, lv_color_white(),
+                                    LV_PART_ITEMS | LV_STATE_PRESSED);
+        lv_obj_set_style_border_color(calendar_buttons,
+                                      ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+                                      LV_PART_ITEMS | LV_STATE_PRESSED);
+    }
     lv_obj_add_event_cb(s_calendar, rtc_editor_calendar_event_cb,
                         LV_EVENT_VALUE_CHANGED, NULL);
     rtc_editor_update_calendar_selection();

@@ -21,6 +21,9 @@ static lv_obj_t *s_datetime_label;
 static lv_obj_t *s_wifi_label;
 static lv_obj_t *s_wifi_icon_label;
 static lv_obj_t *s_temperature_label;
+static lv_obj_t *s_pull_tab_canvas;
+static lv_obj_t *s_pull_tab_outline;
+static lv_obj_t *s_pull_tab_gear;
 
 static bool s_wifi_connected;
 static bool s_wifi_connecting;
@@ -54,6 +57,8 @@ static void status_bar_set_text_color_if_changed(lv_obj_t *label,
         lv_obj_set_style_text_color(label, color, LV_PART_MAIN);
     }
 }
+
+static void status_bar_apply_wifi_mode(bool connected, bool connecting, bool ap_mode);
 
 static void status_bar_refresh_temperature_color(void)
 {
@@ -265,44 +270,46 @@ static lv_obj_t *create_pull_tab(lv_obj_t *parent)
     lv_obj_set_style_pad_all(button, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(button, false);
 
-    lv_obj_t *canvas = lv_canvas_create(button);
-    lv_canvas_set_buffer(canvas, s_pull_tab_mask,
+    s_pull_tab_canvas = lv_canvas_create(button);
+    lv_canvas_set_buffer(s_pull_tab_canvas, s_pull_tab_mask,
                          PULL_TAB_WIDTH, PULL_TAB_HEIGHT,
                          LV_COLOR_FORMAT_A8);
-    lv_obj_set_size(canvas, PULL_TAB_WIDTH, PULL_TAB_HEIGHT);
-    lv_obj_set_pos(canvas, 0, 0);
-    lv_obj_set_style_bg_opa(canvas, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(canvas, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(canvas, 0, LV_PART_MAIN);
-    lv_obj_set_style_image_recolor(canvas, lv_color_hex(UI_COLOR_CARD), LV_PART_MAIN);
-    lv_obj_set_style_image_recolor_opa(canvas, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_clickable(canvas, false);
-    lv_obj_set_scrollable(canvas, false);
-    draw_pull_tab_mask(canvas);
+    lv_obj_set_size(s_pull_tab_canvas, PULL_TAB_WIDTH, PULL_TAB_HEIGHT);
+    lv_obj_set_pos(s_pull_tab_canvas, 0, 0);
+    lv_obj_set_style_bg_opa(s_pull_tab_canvas, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_pull_tab_canvas, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_pull_tab_canvas, 0, LV_PART_MAIN);
+    lv_obj_set_style_image_recolor(s_pull_tab_canvas,
+                                   ui_theme_get_color(UI_THEME_COLOR_CARD), LV_PART_MAIN);
+    lv_obj_set_style_image_recolor_opa(s_pull_tab_canvas, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_clickable(s_pull_tab_canvas, false);
+    lv_obj_set_scrollable(s_pull_tab_canvas, false);
+    draw_pull_tab_mask(s_pull_tab_canvas);
 
     /* Draw a theme-aware outline over the actual curved pull-tab silhouette. */
-    lv_obj_t *outline = lv_canvas_create(button);
-    lv_canvas_set_buffer(outline, s_pull_tab_border_mask,
+    s_pull_tab_outline = lv_canvas_create(button);
+    lv_canvas_set_buffer(s_pull_tab_outline, s_pull_tab_border_mask,
                          PULL_TAB_WIDTH, PULL_TAB_HEIGHT,
                          LV_COLOR_FORMAT_A8);
-    lv_obj_set_size(outline, PULL_TAB_WIDTH, PULL_TAB_HEIGHT);
-    lv_obj_set_pos(outline, 0, 0);
-    lv_obj_set_style_bg_opa(outline, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_border_width(outline, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(outline, 0, LV_PART_MAIN);
-    lv_obj_set_style_image_recolor(outline,
+    lv_obj_set_size(s_pull_tab_outline, PULL_TAB_WIDTH, PULL_TAB_HEIGHT);
+    lv_obj_set_pos(s_pull_tab_outline, 0, 0);
+    lv_obj_set_style_bg_opa(s_pull_tab_outline, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_pull_tab_outline, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_pull_tab_outline, 0, LV_PART_MAIN);
+    lv_obj_set_style_image_recolor(s_pull_tab_outline,
                                    ui_theme_get_color(UI_THEME_COLOR_BORDER),
                                    LV_PART_MAIN);
-    lv_obj_set_style_image_recolor_opa(outline, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_clickable(outline, false);
-    lv_obj_set_scrollable(outline, false);
-    draw_pull_tab_border_mask(outline);
+    lv_obj_set_style_image_recolor_opa(s_pull_tab_outline, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_clickable(s_pull_tab_outline, false);
+    lv_obj_set_scrollable(s_pull_tab_outline, false);
+    draw_pull_tab_border_mask(s_pull_tab_outline);
 
-    lv_obj_t *gear = lv_label_create(button);
-    lv_label_set_text(gear, LV_SYMBOL_SETTINGS);
-    lv_obj_set_style_text_font(gear, UI_FONT_REGULAR(16), LV_PART_MAIN);
-    lv_obj_set_style_text_color(gear, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
-    lv_obj_align(gear, LV_ALIGN_CENTER, 0, -2);
+    s_pull_tab_gear = lv_label_create(button);
+    lv_label_set_text(s_pull_tab_gear, LV_SYMBOL_SETTINGS);
+    lv_obj_set_style_text_font(s_pull_tab_gear, UI_FONT_REGULAR(16), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_pull_tab_gear,
+        ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
+    lv_obj_align(s_pull_tab_gear, LV_ALIGN_CENTER, 0, -2);
 
     return button;
 }
@@ -380,6 +387,34 @@ lv_obj_t *status_bar_get_pull_tab(void)
 void status_bar_set_theme(bool dark)
 {
     (void)dark;
+
+    /* This bar is hidden while the settings drawer is open, so the
+     * visible-tree theme refresh deliberately skips it. Update it
+     * explicitly without rebuilding or traversing the LVGL theme. */
+    if (s_bar != NULL) {
+        lv_obj_set_style_bg_color(s_bar,
+            ui_theme_get_color(UI_THEME_COLOR_PANEL), LV_PART_MAIN);
+    }
+    if (s_datetime_label != NULL) {
+        status_bar_set_text_color_if_changed(s_datetime_label,
+            ui_theme_get_color(UI_THEME_COLOR_TEXT));
+    }
+    if (s_pull_tab_canvas != NULL) {
+        lv_obj_set_style_image_recolor(s_pull_tab_canvas,
+            ui_theme_get_color(UI_THEME_COLOR_CARD), LV_PART_MAIN);
+    }
+    if (s_pull_tab_outline != NULL) {
+        lv_obj_set_style_image_recolor(s_pull_tab_outline,
+            ui_theme_get_color(UI_THEME_COLOR_BORDER), LV_PART_MAIN);
+    }
+    if (s_pull_tab_gear != NULL) {
+        status_bar_set_text_color_if_changed(s_pull_tab_gear,
+            ui_theme_get_color(UI_THEME_COLOR_TEXT));
+    }
+
+    /* Preserve the current STA/AP/connecting state and semantic colors. */
+    status_bar_apply_wifi_mode(s_wifi_connected, s_wifi_connecting,
+                               s_wifi_ap_mode);
     status_bar_refresh_temperature_color();
 }
 

@@ -1,5 +1,6 @@
 file(GLOB font_sources "src/inter_*.c")
-list(APPEND font_sources "src/material_symbols_weather_20.c")
+list(APPEND font_sources "src/material_symbols_weather_20.c"
+                         "src/material_symbols_humidity_20.c")
 
 idf_component_register(
     SRCS "src/custom_fonts.c" ${font_sources}

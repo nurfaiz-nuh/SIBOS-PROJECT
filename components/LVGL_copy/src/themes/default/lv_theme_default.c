@@ -715,6 +715,19 @@ lv_theme_t * lv_theme_default_get(void)
     return (lv_theme_t *)theme_def;
 }
 
+#if LV_USE_TEXTAREA
+void lv_theme_default_set_textarea_cursor_color(lv_color_t color)
+{
+    my_theme_t * theme = theme_def;
+    if(theme == NULL || !theme->inited) {
+        return;
+    }
+
+    /* This shared style is attached to every focused textarea by theme_apply(). */
+    lv_style_set_border_color(&theme->styles.ta_cursor, color);
+}
+#endif
+
 void lv_theme_default_deinit(void)
 {
     my_theme_t * theme = theme_def;

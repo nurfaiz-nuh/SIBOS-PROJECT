@@ -258,7 +258,8 @@ void ui_metric_card_create(lv_obj_t *parent, const char *title,
     lv_obj_set_scrollable(card->root, false);
 
     lv_obj_t *title_label = lv_label_create(card->root);
-    lv_label_set_text(title_label, title != NULL ? title : "Metric");
+    lv_label_set_text(title_label,
+                      ui_language_translate_text(title != NULL ? title : "Metric"));
     set_label_font(title_label, UI_FONT_SEMIBOLD(10), UI_COLOR_MUTED);
     lv_obj_align(title_label, LV_ALIGN_TOP_LEFT, 1, 0);
 

@@ -442,6 +442,7 @@ void lvgl_master_show_page(lvgl_master_page_t page)
         file_manager_screen_refresh();
     }
     ui_theme_refresh();
+    ui_language_refresh();
 }
 
 lvgl_master_page_t lvgl_master_get_active_page(void)

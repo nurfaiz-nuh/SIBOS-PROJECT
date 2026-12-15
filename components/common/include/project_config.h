@@ -68,7 +68,7 @@
 /* --- Display power saving --- */
 /* Milliseconds without touch/pointer activity before the display sleeps.
  * Set to 0 to leave the display continuously on. */
-#define SIBOS_MACRO_DISPLAY_INACTIVITY_TIMEOUT_MS 0
+#define SIBOS_MACRO_DISPLAY_INACTIVITY_TIMEOUT_MS 60000
 
 /* --- Physical ILI9341 light-theme palette (used by *_test macro presets) --- */
 /* RGB888 values: edit these to tune the physical display light neutrals. */
