@@ -844,7 +844,7 @@ static void weather_init_day(telemetry_weather_day_t *day)
     day->temperature_max_c = day->temperature_min_c = NAN;
     day->precipitation_sum_mm = day->precipitation_probability_max = NAN;
     day->wind_speed_max_kmh = day->relative_humidity_mean_percent = NAN;
-    day->gti_exposure_kwh_m2 = day->pv_estimate_kwh = NAN;
+    day->gti_exposure_kwh_m2 = day->ghi_exposure_kwh_m2 = day->pv_estimate_kwh = NAN;
     day->weather_code = -1;
 }
 
@@ -905,7 +905,7 @@ esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot
         weather_json_find_array(hs, he, "global_tilted_irradiance", &hgti);
 
     weather_json_array_t dt, dtmax, dtmin, dprecip, dprob, dcode;
-    weather_json_array_t dsunrise, dsunset, dwind, dhumidity;
+    weather_json_array_t dsunrise, dsunset, dwind, dhumidity, dshortwave;
     bool daily_ok =
         weather_json_find_array(ds, de, "time", &dt) &&
         weather_json_find_array(ds, de, "temperature_2m_max", &dtmax) &&
@@ -916,7 +916,8 @@ esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot
         weather_json_find_array(ds, de, "sunrise", &dsunrise) &&
         weather_json_find_array(ds, de, "sunset", &dsunset) &&
         weather_json_find_array(ds, de, "wind_speed_10m_max", &dwind) &&
-        weather_json_find_array(ds, de, "relative_humidity_2m_mean", &dhumidity);
+        weather_json_find_array(ds, de, "relative_humidity_2m_mean", &dhumidity) &&
+        weather_json_find_array(ds, de, "shortwave_radiation_sum", &dshortwave);
     if (!hourly_ok || !daily_ok) {
         xSemaphoreGive(s_lock);
         return ESP_ERR_INVALID_RESPONSE;
@@ -942,6 +943,13 @@ esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot
     }
     bool clock_valid = now_hour[0] != '\0' && today[0] != '\0';
 
+    struct weather_day_solar_t {
+        char date[11];
+        double gti_wh;
+        unsigned valid_hours;
+    } daily_solar[TELEMETRY_WEATHER_DAILY_COUNT] = {0};
+    size_t daily_solar_count = 0U;
+
     for (;;) {
         char timestamp[17] = {0};
         weather_read_string(&ht, timestamp, sizeof(timestamp));
@@ -953,6 +961,27 @@ esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot
         weather_read_number(&hhumidity, &humidity); weather_read_number(&hcloud, &cloud);
         weather_read_number(&hwind, &wind); weather_read_number(&hghi, &ghi);
         weather_read_number(&hgti, &gti);
+
+        /* Sum hourly panel-plane irradiance by date, matching the web dashboard. */
+        if (timestamp[10] == 'T' && isfinite(gti)) {
+            char solar_date[11] = {0};
+            memcpy(solar_date, timestamp, 10U);
+            size_t solar_index = 0U;
+            while (solar_index < daily_solar_count &&
+                   strcmp(daily_solar[solar_index].date, solar_date) != 0) {
+                ++solar_index;
+            }
+            if (solar_index == daily_solar_count &&
+                daily_solar_count < TELEMETRY_WEATHER_DAILY_COUNT) {
+                strlcpy(daily_solar[solar_index].date, solar_date,
+                        sizeof(daily_solar[solar_index].date));
+                ++daily_solar_count;
+            }
+            if (solar_index < daily_solar_count) {
+                daily_solar[solar_index].gti_wh += gti;
+                ++daily_solar[solar_index].valid_hours;
+            }
+        }
 
         if (clock_valid && strncmp(timestamp, today, 10) == 0 &&
             timestamp[11] >= '0' && timestamp[11] <= '2' &&
@@ -989,26 +1018,17 @@ esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot
         }
     }
 
-    double gti_wh = 0;
-    unsigned gti_hours = 0;
-    for (size_t i = 0; i < 24; ++i) {
-        if (isfinite(snapshot->today_gti_w_m2[i])) {
-            gti_wh += snapshot->today_gti_w_m2[i];
-            ++gti_hours;
-        }
-    }
-    float gti_kwh_m2 = gti_hours >= 20 ? (float)(gti_wh / 1000.0) : NAN;
-
     for (size_t i = 0; i < TELEMETRY_WEATHER_DAILY_COUNT; ++i) {
         telemetry_weather_day_t *day = &snapshot->daily[i];
         char date[11] = {0}, sunrise[17] = {0}, sunset[17] = {0};
         weather_read_string(&dt, date, sizeof(date));
         if (date[0] == '\0') break;
         strlcpy(day->date, date, sizeof(day->date));
-        double tmax, tmin, precip, prob, code, wind, humidity;
+        double tmax, tmin, precip, prob, code, wind, humidity, shortwave;
         weather_read_number(&dtmax, &tmax); weather_read_number(&dtmin, &tmin);
         weather_read_number(&dprecip, &precip); weather_read_number(&dprob, &prob);
         weather_read_number(&dcode, &code);
+        weather_read_number(&dshortwave, &shortwave);
         weather_read_string(&dsunrise, sunrise, sizeof(sunrise));
         weather_read_string(&dsunset, sunset, sizeof(sunset));
         weather_read_number(&dwind, &wind); weather_read_number(&dhumidity, &humidity);
@@ -1021,12 +1041,21 @@ esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot
         day->weather_code = isfinite(code) ? (int16_t)code : -1;
         day->wind_speed_max_kmh = weather_to_float(wind);
         day->relative_humidity_mean_percent = weather_to_float(humidity);
+        day->ghi_exposure_kwh_m2 = isfinite(shortwave)
+            ? (float)(shortwave / 3.6) : NAN;
         day->valid = isfinite(tmax) || isfinite(tmin) || isfinite(code);
-        if (clock_valid && strcmp(date, today) == 0 && isfinite(gti_kwh_m2)) {
-            day->gti_exposure_kwh_m2 = gti_kwh_m2;
-            day->pv_estimate_kwh = gti_kwh_m2 *
-                ((float)CONFIG_OPEN_METEO_PANEL_RATED_POWER_W / 1000.0f) *
-                ((float)CONFIG_OPEN_METEO_PANEL_PERFORMANCE_RATIO_PERCENT / 100.0f);
+
+        for (size_t solar_index = 0; solar_index < daily_solar_count; ++solar_index) {
+            if (strcmp(daily_solar[solar_index].date, date) == 0) {
+                if (daily_solar[solar_index].valid_hours >= 20U) {
+                    day->gti_exposure_kwh_m2 =
+                        (float)(daily_solar[solar_index].gti_wh / 1000.0);
+                    day->pv_estimate_kwh = day->gti_exposure_kwh_m2 *
+                        ((float)CONFIG_OPEN_METEO_PANEL_RATED_POWER_W / 1000.0f) *
+                        ((float)CONFIG_OPEN_METEO_PANEL_PERFORMANCE_RATIO_PERCENT / 100.0f);
+                }
+                break;
+            }
         }
         ++snapshot->daily_count;
     }

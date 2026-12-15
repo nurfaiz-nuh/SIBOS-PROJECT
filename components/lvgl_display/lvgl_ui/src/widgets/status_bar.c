@@ -13,6 +13,7 @@
 #define STATUS_BAR_WIFI_AP_BLUE  0x60A5FA
 #define PULL_TAB_WIDTH          72
 #define PULL_TAB_HEIGHT         STATUS_BAR_HEIGHT
+#define PULL_TAB_BOTTOM_CLEARANCE 3
 
 static lv_obj_t *s_bar;
 static lv_obj_t *s_pull_tab;
@@ -38,6 +39,8 @@ static bool s_temperature_display_valid;
 
 static EXT_RAM_BSS_ATTR uint8_t s_pull_tab_mask[LV_CANVAS_BUF_SIZE(PULL_TAB_WIDTH,
                                                    PULL_TAB_HEIGHT, 8, 1)];
+static EXT_RAM_BSS_ATTR uint8_t s_pull_tab_border_mask[LV_CANVAS_BUF_SIZE(PULL_TAB_WIDTH,
+                                                          PULL_TAB_HEIGHT, 8, 1)];
 
 static void status_bar_set_text_color_if_changed(lv_obj_t *label,
                                                   lv_color_t color)
@@ -121,7 +124,7 @@ static float pull_bezier_y_at_x(float x,
 }
 
 /* Original 220 x 34 cubic profile, scaled into the 72 x 25 status-bar slot. */
-static float pull_tab_lower_edge(float x)
+static float pull_tab_lower_edge_raw(float x)
 {
     if (x < 55.0f || x > 165.0f) {
         return 4.0f;
@@ -145,6 +148,68 @@ static float pull_tab_lower_edge(float x)
                               165.0f, 4.0f, 165.0f, 4.0f);
 }
 
+/* Keep a small gap below the curve while retaining the top edge at y=0. */
+static float pull_tab_lower_edge(float x)
+{
+    const float profile_height =
+        (float)(PULL_TAB_HEIGHT - UI_BORDER_WIDTH - PULL_TAB_BOTTOM_CLEARANCE) *
+        (34.0f / (float)PULL_TAB_HEIGHT);
+    return (pull_tab_lower_edge_raw(x) - 4.0f) * (profile_height / 26.0f);
+}
+
+static bool pull_tab_source_inside(float x, float y)
+{
+    const float lower_edge = pull_tab_lower_edge(x);
+    const float top_stroke_height = (34.0f / (float)PULL_TAB_HEIGHT) * (float)UI_BORDER_WIDTH;
+    const bool top_stroke = y >= 0.0f && y <= top_stroke_height;
+    const bool bump_fill = x >= 54.0f && x <= 166.0f &&
+                           y >= 0.0f && y <= lower_edge + 1.0f;
+    return top_stroke || bump_fill;
+}
+
+static void draw_pull_tab_border_mask(lv_obj_t *canvas)
+{
+    if (canvas == NULL) {
+        return;
+    }
+
+    /* Mark the inner edge pixels of the existing silhouette. Sampling one
+     * display pixel in each direction keeps the outline close to 1px while
+     * following the custom Bezier profile rather than a circular/rectangular
+     * approximation. */
+    const float border_offset_x =
+        (float)UI_BORDER_WIDTH * (220.0f / (float)PULL_TAB_WIDTH);
+    const float border_offset_y =
+        (float)UI_BORDER_WIDTH * (34.0f / (float)PULL_TAB_HEIGHT);
+
+    for (int32_t y = 0; y < PULL_TAB_HEIGHT; ++y) {
+        for (int32_t x = 0; x < PULL_TAB_WIDTH; ++x) {
+            unsigned covered = 0;
+            for (int sy = 0; sy < 4; ++sy) {
+                const float sample_y = (float)y + ((float)sy + 0.5f) * 0.25f;
+                const float source_y = sample_y * (34.0f / (float)PULL_TAB_HEIGHT);
+                for (int sx = 0; sx < 4; ++sx) {
+                    const float sample_x = (float)x + ((float)sx + 0.5f) * 0.25f;
+                    const float source_x = sample_x * (220.0f / (float)PULL_TAB_WIDTH);
+                    const bool inside = pull_tab_source_inside(source_x, source_y);
+                    const bool edge = inside &&
+                        (!pull_tab_source_inside(source_x - border_offset_x, source_y) ||
+                         !pull_tab_source_inside(source_x + border_offset_x, source_y) ||
+                         !pull_tab_source_inside(source_x, source_y - border_offset_y) ||
+                         !pull_tab_source_inside(source_x, source_y + border_offset_y));
+                    if (edge) {
+                        ++covered;
+                    }
+                }
+            }
+            if (covered != 0) {
+                const lv_opa_t opacity = (lv_opa_t)((covered * 255U + 8U) / 16U);
+                lv_canvas_set_px(canvas, x, y, lv_color_white(), opacity);
+            }
+        }
+    }
+}
+
 static void draw_pull_tab_mask(lv_obj_t *canvas)
 {
     if (canvas == NULL) {
@@ -164,9 +229,11 @@ static void draw_pull_tab_mask(lv_obj_t *canvas)
                     const float source_x = sample_x * (220.0f / (float)PULL_TAB_WIDTH);
                     const float lower_edge = pull_tab_lower_edge(source_x);
 
-                    const bool top_stroke = source_y >= 3.0f && source_y <= 5.0f;
+                    const float top_stroke_height = (34.0f / (float)PULL_TAB_HEIGHT) * (float)UI_BORDER_WIDTH;
+                    const bool top_stroke = source_y >= 0.0f &&
+                                             source_y <= top_stroke_height;
                     const bool bump_fill = source_x >= 54.0f && source_x <= 166.0f &&
-                                           source_y >= 4.0f && source_y <= lower_edge + 1.0f;
+                                           source_y >= 0.0f && source_y <= lower_edge + 1.0f;
                     if (top_stroke || bump_fill) {
                         ++covered;
                     }
@@ -213,11 +280,29 @@ static lv_obj_t *create_pull_tab(lv_obj_t *parent)
     lv_obj_set_scrollable(canvas, false);
     draw_pull_tab_mask(canvas);
 
+    /* Draw a theme-aware outline over the actual curved pull-tab silhouette. */
+    lv_obj_t *outline = lv_canvas_create(button);
+    lv_canvas_set_buffer(outline, s_pull_tab_border_mask,
+                         PULL_TAB_WIDTH, PULL_TAB_HEIGHT,
+                         LV_COLOR_FORMAT_A8);
+    lv_obj_set_size(outline, PULL_TAB_WIDTH, PULL_TAB_HEIGHT);
+    lv_obj_set_pos(outline, 0, 0);
+    lv_obj_set_style_bg_opa(outline, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(outline, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(outline, 0, LV_PART_MAIN);
+    lv_obj_set_style_image_recolor(outline,
+                                   ui_theme_get_color(UI_THEME_COLOR_BORDER),
+                                   LV_PART_MAIN);
+    lv_obj_set_style_image_recolor_opa(outline, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_clickable(outline, false);
+    lv_obj_set_scrollable(outline, false);
+    draw_pull_tab_border_mask(outline);
+
     lv_obj_t *gear = lv_label_create(button);
     lv_label_set_text(gear, LV_SYMBOL_SETTINGS);
     lv_obj_set_style_text_font(gear, UI_FONT_REGULAR(16), LV_PART_MAIN);
     lv_obj_set_style_text_color(gear, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
-    lv_obj_align(gear, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_align(gear, LV_ALIGN_CENTER, 0, -2);
 
     return button;
 }

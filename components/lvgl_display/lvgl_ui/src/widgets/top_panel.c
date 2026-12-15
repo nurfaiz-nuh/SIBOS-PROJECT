@@ -16,7 +16,8 @@
 #define PANEL_ANIMATION_MS          280
 #define PULL_TAB_WIDTH              72
 #define PULL_TAB_HEIGHT             25
-#define PULL_TAB_BOTTOM_OVERHANG    4
+/* Place the pull-tab's top stroke directly over the panel's bottom keyline. */
+#define PULL_TAB_BOTTOM_OVERHANG    UI_BORDER_WIDTH
 #define MASTER_PREVIEW_HEIGHT       32
 
 static lv_obj_t *s_top_panel;
@@ -139,33 +140,19 @@ static void hide_top_panel(void)
     }
 }
 
-static void panel_handle_event_cb(lv_event_t *event)
+static void panel_handle_pressed_event_cb(lv_event_t *event)
 {
-    const lv_event_code_t code = lv_event_get_code(event);
-
-    if (code == LV_EVENT_CLICKED) {
-        if (s_panel_open ||
-            lv_obj_get_y(s_top_panel) > (s_panel_closed_y + s_panel_open_y) / 2) {
-            hide_top_panel();
-        } else {
-            show_top_panel();
-        }
+    if (lv_event_get_code(event) != LV_EVENT_PRESSED) {
         return;
     }
 
-    if (code != LV_EVENT_GESTURE) {
-        return;
-    }
-
-    lv_indev_t *indev = lv_indev_active();
-    if (indev == NULL) {
-        return;
-    }
-
-    const lv_dir_t direction = lv_indev_get_gesture_dir(indev);
-    if (direction == LV_DIR_BOTTOM) {
+    /* The pull handles are small touch targets. Act on touch-down instead of
+     * waiting for LV_EVENT_CLICKED, which LVGL suppresses after even a small
+     * pointer movement. Use a fixed action per handle so its release cannot
+     * immediately toggle the panel back. */
+    if (lv_event_get_target(event) == s_status_pull_tab) {
         show_top_panel();
-    } else if (direction == LV_DIR_TOP) {
+    } else if (lv_event_get_target(event) == s_pull_tab) {
         hide_top_panel();
     }
 }
@@ -273,7 +260,14 @@ void top_panel_init(lv_obj_t *screen_root)
     lv_obj_set_pos(s_top_panel, 0, s_panel_closed_y);
     lv_obj_set_style_bg_color(s_top_panel, lv_color_hex(UI_COLOR_PANEL), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s_top_panel, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_width(s_top_panel, 0, LV_PART_MAIN);
+    /* A subtle lower edge separates the drawer from the content beneath it.
+     * LVGL supports selecting individual border sides, so the other three
+     * edges remain completely clean. */
+    lv_obj_set_style_border_width(s_top_panel, UI_BORDER_WIDTH, LV_PART_MAIN);
+    lv_obj_set_style_border_side(s_top_panel, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_top_panel,
+                                  ui_theme_get_color(UI_THEME_COLOR_BORDER),
+                                  LV_PART_MAIN);
     lv_obj_set_style_radius(s_top_panel, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_top_panel, 0, LV_PART_MAIN);
     lv_obj_set_clickable(s_top_panel, true);
@@ -295,20 +289,16 @@ void top_panel_init(lv_obj_t *screen_root)
                    (display_width - PULL_TAB_WIDTH) / 2,
                    s_panel_closed_y + s_panel_height - PULL_TAB_BOTTOM_OVERHANG);
     lv_obj_set_hidden(s_pull_tab, true);
-    lv_obj_add_event_cb(s_pull_tab, panel_handle_event_cb,
-                        LV_EVENT_CLICKED, NULL);
-    lv_obj_add_event_cb(s_pull_tab, panel_handle_event_cb,
-                        LV_EVENT_GESTURE, NULL);
+    lv_obj_add_event_cb(s_pull_tab, panel_handle_pressed_event_cb,
+                        LV_EVENT_PRESSED, NULL);
 
     /* Use the status-bar's center tab while the drawer is closed; its own
      * bottom-edge tab takes over only while the drawer is expanded. */
     s_status_bar = status_bar_get_root();
     s_status_pull_tab = status_bar_get_pull_tab();
     if (s_status_pull_tab != NULL) {
-        lv_obj_add_event_cb(s_status_pull_tab, panel_handle_event_cb,
-                            LV_EVENT_CLICKED, NULL);
-        lv_obj_add_event_cb(s_status_pull_tab, panel_handle_event_cb,
-                            LV_EVENT_GESTURE, NULL);
+        lv_obj_add_event_cb(s_status_pull_tab, panel_handle_pressed_event_cb,
+                            LV_EVENT_PRESSED, NULL);
         lv_obj_set_hidden(s_status_pull_tab, false);
     } else {
         lv_obj_set_hidden(s_pull_tab, false);

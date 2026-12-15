@@ -31,6 +31,7 @@
 #include "lwip/sockets.h"
 #include "esp_attr.h"
 #include "esp_timer.h"
+#include "lvgl_master.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -68,12 +69,14 @@ typedef enum {
 typedef enum {
     COMMAND_OPERATION_CHECK = 0,
     COMMAND_OPERATION_DATA,
+    COMMAND_OPERATION_NAVIGATE,
 } command_operation_t;
 
 typedef struct {
     uint32_t request_id;
     command_device_t device;
     command_operation_t operation;
+    uint8_t argument;
 } core1_command_request_t;
 
 typedef struct {
@@ -83,6 +86,8 @@ typedef struct {
     bool display_ready;
     uint16_t display_width;
     uint16_t display_height;
+    bool navigation_succeeded;
+    uint8_t active_page;
 } core1_command_response_t;
 
 typedef struct {
@@ -184,6 +189,7 @@ static void print_help(void)
     console_printf("  card check                SD-card mount status\n");
     console_printf("  card diag                 Read-only FAT directory/file diagnostics\n");
     console_printf("  disp check                Display/LVGL status (Core 1)\n");
+    console_printf("  ui page <name>            Switch page on Core 1 (home, weather, charging, main-battery, discharging, mcu-battery, file-lists, logged-users)\n");
     console_printf("\n");
     console_printf("  ina data [core0|core1]    INA226 measurements\n");
     console_printf("  rtc data [core0|core1]    RTC date/time and temperature\n");
@@ -727,6 +733,7 @@ static void print_measurements(command_device_t device,
 
 static esp_err_t request_core1(command_device_t device,
                                command_operation_t operation,
+                               uint8_t argument,
                                core1_command_response_t *response)
 {
     if (s_core1_request_queue == NULL || s_core1_response_queue == NULL) {
@@ -737,6 +744,7 @@ static esp_err_t request_core1(command_device_t device,
         .request_id = ++s_next_request_id,
         .device = device,
         .operation = operation,
+        .argument = argument,
     };
 
     if (xQueueSend(s_core1_request_queue, &request, pdMS_TO_TICKS(100)) != pdPASS) {
@@ -780,7 +788,7 @@ static void execute_data(command_device_t device, uint8_t target_core)
         }
     } else {
         core1_command_response_t response = {0};
-        esp_err_t err = request_core1(device, COMMAND_OPERATION_DATA, &response);
+        esp_err_t err = request_core1(device, COMMAND_OPERATION_DATA, 0U, &response);
         if (err != ESP_OK) {
             console_printf("Core 1 did not return the data request: %s\n",
                            esp_err_to_name(err));
@@ -803,7 +811,7 @@ static void execute_display_check(void)
 {
     core1_command_response_t response = {0};
     esp_err_t err = request_core1(COMMAND_DEVICE_DISPLAY,
-                                  COMMAND_OPERATION_CHECK, &response);
+                                  COMMAND_OPERATION_CHECK, 0U, &response);
     if (err != ESP_OK) {
         console_printf("Core 1 did not return the display check: %s\n",
                        esp_err_to_name(err));
@@ -818,6 +826,64 @@ static void execute_display_check(void)
                        (unsigned)response.display_height);
     }
     console_printf("  Owner: Core 1 (LVGL)\n");
+}
+
+static bool parse_ui_page(const char *name, lvgl_master_page_t *page)
+{
+    if (name == NULL || page == NULL) return false;
+
+    if (strcasecmp(name, "home") == 0) {
+        *page = LVGL_MASTER_PAGE_HOME;
+    } else if (strcasecmp(name, "weather") == 0) {
+        *page = LVGL_MASTER_PAGE_WEATHER;
+    } else if (strcasecmp(name, "charging") == 0) {
+        *page = LVGL_MASTER_PAGE_CHARGING;
+    } else if (strcasecmp(name, "main-battery") == 0 ||
+               strcasecmp(name, "main_battery") == 0) {
+        *page = LVGL_MASTER_PAGE_MAIN_BATTERY;
+    } else if (strcasecmp(name, "discharging") == 0) {
+        *page = LVGL_MASTER_PAGE_DISCHARGING;
+    } else if (strcasecmp(name, "mcu-battery") == 0 ||
+               strcasecmp(name, "mcu_battery") == 0) {
+        *page = LVGL_MASTER_PAGE_MCU_BATTERY;
+    } else if (strcasecmp(name, "file-lists") == 0 ||
+               strcasecmp(name, "files") == 0) {
+        *page = LVGL_MASTER_PAGE_FILE_LISTS;
+    } else if (strcasecmp(name, "logged-users") == 0 ||
+               strcasecmp(name, "users") == 0) {
+        *page = LVGL_MASTER_PAGE_LOGGED_USERS;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static void execute_ui_page(const char *name)
+{
+    lvgl_master_page_t requested_page;
+    if (!parse_ui_page(name, &requested_page)) {
+        console_printf("Unknown page '%s'. Use: home, weather, charging, main-battery, discharging, mcu-battery, file-lists, logged-users.\n",
+                       name ? name : "");
+        return;
+    }
+
+    core1_command_response_t response = {0};
+    const esp_err_t error = request_core1(
+        COMMAND_DEVICE_DISPLAY, COMMAND_OPERATION_NAVIGATE,
+        (uint8_t)requested_page, &response);
+    if (error != ESP_OK) {
+        console_printf("UI navigation request failed: %s\n",
+                       esp_err_to_name(error));
+        return;
+    }
+
+    if (response.navigation_succeeded) {
+        console_printf("UI page switched to %s on Core 1.\n", name);
+    } else {
+        console_printf("UI page switch was not completed (display_ready=%s, active_page=%u).\n",
+                       response.display_ready ? "yes" : "no",
+                       (unsigned)response.active_page);
+    }
 }
 
 static void print_memory_size(const char *label, uint64_t bytes)
@@ -1114,6 +1180,15 @@ static void process_command(char *line)
         print_help();
         return;
     }
+    if (strcasecmp(tokens[0], "ui") == 0) {
+        if (token_count == 3 && strcasecmp(tokens[1], "page") == 0) {
+            execute_ui_page(tokens[2]);
+        } else {
+            console_printf("Usage: ui page <home|weather|charging|main-battery|discharging|mcu-battery|file-lists|logged-users>\n");
+        }
+        return;
+    }
+
     if (strcasecmp(tokens[0], "mem") == 0) {
         if (token_count != 1) {
             console_printf("Usage: mem\n");
@@ -1553,6 +1628,14 @@ void terminal_command_core1_poll(bool display_ready,
 
     if (request.operation == COMMAND_OPERATION_DATA) {
         response.snapshot_error = device_data_get_snapshot(&response.snapshot, 0);
+    } else if (request.operation == COMMAND_OPERATION_NAVIGATE &&
+               request.device == COMMAND_DEVICE_DISPLAY) {
+        if (display_ready && request.argument < LVGL_MASTER_PAGE_COUNT) {
+            lvgl_master_show_page((lvgl_master_page_t)request.argument);
+            response.active_page = (uint8_t)lvgl_master_get_active_page();
+            response.navigation_succeeded =
+                response.active_page == request.argument;
+        }
     }
 
     const BaseType_t response_queued =

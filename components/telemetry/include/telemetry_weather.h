@@ -38,7 +38,7 @@ typedef struct {
  char date[11], sunrise[17], sunset[17]; bool valid; int16_t weather_code;
  float temperature_max_c, temperature_min_c, precipitation_sum_mm;
  float precipitation_probability_max, wind_speed_max_kmh, relative_humidity_mean_percent;
- float gti_exposure_kwh_m2, pv_estimate_kwh;
+ float gti_exposure_kwh_m2, ghi_exposure_kwh_m2, pv_estimate_kwh;
 } telemetry_weather_day_t;
 typedef struct {
  bool started, configured, available, fetching, cache_restored;

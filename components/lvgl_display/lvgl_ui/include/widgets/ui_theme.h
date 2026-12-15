@@ -7,6 +7,10 @@
 extern "C" {
 #endif
 
+/* Shared one-pixel keyline width used by the drawer and custom pull-tab outlines.
+ * Change this value to tune both borders together. */
+#define UI_BORDER_WIDTH 1U
+
 typedef enum {
     UI_THEME_MODE_LIGHT = 0,
     UI_THEME_MODE_DARK

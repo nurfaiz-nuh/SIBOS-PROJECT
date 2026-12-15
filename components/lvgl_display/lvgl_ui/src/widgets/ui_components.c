@@ -343,6 +343,11 @@ void ui_trend_chart_create(lv_obj_t *parent, const char *title,
     lv_obj_set_size(chart->chart, lv_pct(100), 88);
     lv_obj_align(chart->chart, LV_ALIGN_BOTTOM_MID, 0, -1);
     lv_chart_set_type(chart->chart, LV_CHART_TYPE_LINE);
+    /* Hide per-sample bullets while retaining the connecting series lines. */
+    lv_obj_set_style_width(chart->chart, 0, LV_PART_INDICATOR);
+    lv_obj_set_style_height(chart->chart, 0, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(chart->chart, LV_OPA_TRANSP, LV_PART_INDICATOR);
+    lv_obj_set_style_border_width(chart->chart, 0, LV_PART_INDICATOR);
     ui_chart_gradient_enable(chart->chart);
     lv_chart_set_point_count(chart->chart, UI_CHART_POINT_COUNT);
     lv_chart_set_axis_range(chart->chart, LV_CHART_AXIS_PRIMARY_Y, 0, with_forecast ? 100 : 1000);
