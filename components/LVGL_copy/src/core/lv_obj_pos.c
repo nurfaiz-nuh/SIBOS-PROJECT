@@ -1557,6 +1557,8 @@ static int32_t calc_content_height(lv_obj_t * obj)
 
 static void layout_update_core(lv_obj_t * obj)
 {
+    /* Hidden page subtrees can defer layout until they become visible. */
+    if(obj->hidden) return;
     uint32_t i;
     uint32_t child_cnt = lv_obj_get_child_count(obj);
     for(i = 0; i < child_cnt; i++) {

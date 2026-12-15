@@ -129,15 +129,28 @@ lv_obj_t *ui_page_add_header(lv_obj_t *page, const char *title, const char *subt
     set_label_font(title_label, UI_FONT_BOLD(16), UI_COLOR_TEXT);
     lv_obj_align(title_label, LV_ALIGN_TOP_LEFT, 0, 0);
 
-    lv_obj_t *subtitle_label = lv_label_create(header);
-    lv_label_set_text(subtitle_label, subtitle != NULL ? subtitle : "");
-    /* The File Manager has three status dots; reserve their space without
-     * narrowing the subtitle on every other page. */
-    lv_obj_set_width(subtitle_label,
-                     lv_pct(source == UI_DEVICE_SOURCE_SD_CARD ? 80 : 100));
-    lv_label_set_long_mode(subtitle_label, LV_LABEL_LONG_DOT);
-    set_label_font(subtitle_label, UI_FONT_SEMIBOLD(10), UI_COLOR_MUTED);
-    lv_obj_align(subtitle_label, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    if (source == UI_DEVICE_SOURCE_SD_CARD) {
+        lv_obj_t *subtitle_first_line = lv_label_create(header);
+        lv_label_set_text(subtitle_first_line, "Browse available External SD Card, ");
+        lv_obj_set_width(subtitle_first_line, lv_pct(80));
+        lv_label_set_long_mode(subtitle_first_line, LV_LABEL_LONG_DOT);
+        set_label_font(subtitle_first_line, UI_FONT_SEMIBOLD(10), UI_COLOR_MUTED);
+        lv_obj_align(subtitle_first_line, LV_ALIGN_TOP_LEFT, 0, 23);
+
+        lv_obj_t *subtitle_second_line = lv_label_create(header);
+        lv_label_set_text(subtitle_second_line, "Internal Flash Drive, and NVS Flash storages");
+        lv_obj_set_width(subtitle_second_line, lv_pct(100));
+        lv_label_set_long_mode(subtitle_second_line, LV_LABEL_LONG_DOT);
+        set_label_font(subtitle_second_line, UI_FONT_SEMIBOLD(10), UI_COLOR_MUTED);
+        lv_obj_align(subtitle_second_line, LV_ALIGN_TOP_LEFT, 0, 35);
+    } else {
+        lv_obj_t *subtitle_label = lv_label_create(header);
+        lv_label_set_text(subtitle_label, subtitle != NULL ? subtitle : "");
+        lv_obj_set_width(subtitle_label, lv_pct(100));
+        lv_label_set_long_mode(subtitle_label, LV_LABEL_LONG_DOT);
+        set_label_font(subtitle_label, UI_FONT_SEMIBOLD(10), UI_COLOR_MUTED);
+        lv_obj_align(subtitle_label, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    }
 
     /* Device-backed dots start RED until their first status update. Generic
      * headers start MUTED until their owning screen assigns a meaning. */

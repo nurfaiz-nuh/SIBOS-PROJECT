@@ -26,6 +26,7 @@ struct navigation_sidebar {
     lv_obj_t *root;
     lv_obj_t *toggle_button;
     lv_obj_t *toggle_icon;
+    lv_obj_t *items_container;
     navigation_sidebar_item_t items[LVGL_MASTER_PAGE_COUNT];
     navigation_sidebar_select_cb_t select_cb;
     void *user_data;
@@ -48,6 +49,7 @@ void navigation_sidebar_set_battery(navigation_sidebar_t *sidebar,
 void navigation_sidebar_set_mcu_battery(navigation_sidebar_t *sidebar,
                                          bool valid,
                                          float state_of_charge_percent);
+void navigation_sidebar_set_weather(navigation_sidebar_t *sidebar, bool available, bool fetching, int weather_code, bool is_day);
 
 #ifdef __cplusplus
 }

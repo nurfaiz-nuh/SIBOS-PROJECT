@@ -2,6 +2,7 @@
 #include "widgets/ui_fonts.h"
 #include "widgets/ui_components.h"
 #include "widgets/ui_theme.h"
+#include "custom_fonts.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +36,7 @@
 
 static const char *s_page_labels[LVGL_MASTER_PAGE_COUNT] = {
     "Home",
+    "Weather",
     "Charging",
     "Main Battery",
     "Discharging",
@@ -45,6 +47,7 @@ static const char *s_page_labels[LVGL_MASTER_PAGE_COUNT] = {
 
 static const char *s_page_symbols[LVGL_MASTER_PAGE_COUNT] = {
     LV_SYMBOL_HOME,
+    NULL,
     LV_SYMBOL_DOWNLOAD,
     NULL,
     LV_SYMBOL_UPLOAD,
@@ -171,8 +174,14 @@ static void create_sidebar_item(navigation_sidebar_t *sidebar, lv_obj_t *parent,
         item->custom_icon = ui_custom_battery_icon_create(item->button);
     } else {
         item->icon_label = lv_label_create(item->button);
-        lv_label_set_text(item->icon_label, s_page_symbols[page]);
-        lv_obj_set_style_text_font(item->icon_label, UI_FONT_REGULAR(16), LV_PART_MAIN);
+        if (page == LVGL_MASTER_PAGE_WEATHER) {
+            static const char cloud_off[] = {(char)0xEE, (char)0x8B, (char)0x81, 0};
+            lv_label_set_text(item->icon_label, cloud_off);
+            lv_obj_set_style_text_font(item->icon_label, custom_font_get_material_weather(), LV_PART_MAIN);
+        } else {
+            lv_label_set_text(item->icon_label, s_page_symbols[page]);
+            lv_obj_set_style_text_font(item->icon_label, UI_FONT_REGULAR(16), LV_PART_MAIN);
+        }
         lv_obj_set_style_text_color(item->icon_label, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     }
 
@@ -240,10 +249,22 @@ void navigation_sidebar_create(navigation_sidebar_t *sidebar,
     lv_obj_set_style_text_color(sidebar->toggle_icon, lv_color_hex(UI_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(sidebar->toggle_icon, LV_ALIGN_CENTER, SIDEBAR_TOGGLE_ICON_X, SIDEBAR_TOGGLE_ICON_Y);
 
+    sidebar->items_container = lv_obj_create(sidebar->root);
+    lv_obj_set_size(sidebar->items_container, lv_pct(100), height - 32);
+    lv_obj_set_style_bg_opa(sidebar->items_container, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(sidebar->items_container, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(sidebar->items_container, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(sidebar->items_container, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_row(sidebar->items_container, 0, LV_PART_MAIN);
+    lv_obj_set_flex_flow(sidebar->items_container, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(sidebar->items_container, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
+    lv_obj_set_scrollable(sidebar->items_container, true);
+    lv_obj_set_scroll_dir(sidebar->items_container, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(sidebar->items_container, LV_SCROLLBAR_MODE_OFF);
     for (int page = 0; page < LVGL_MASTER_PAGE_COUNT; ++page) {
-        create_sidebar_item(sidebar, sidebar->root, (lvgl_master_page_t)page);
+        create_sidebar_item(sidebar, sidebar->items_container, (lvgl_master_page_t)page);
     }
-
     navigation_sidebar_set_active(sidebar, LVGL_MASTER_PAGE_HOME);
 }
 
@@ -310,4 +331,41 @@ void navigation_sidebar_set_mcu_battery(navigation_sidebar_t *sidebar,
 {
     navigation_sidebar_set_battery(sidebar, LVGL_BATTERY_MCU, valid,
                                    state_of_charge_percent);
+}
+
+static void sidebar_set_material_weather_glyph(lv_obj_t *label, uint16_t codepoint)
+{
+    if (label == NULL) return;
+    char utf8[4] = {
+        (char)(0xE0U | (codepoint >> 12)),
+        (char)(0x80U | ((codepoint >> 6) & 0x3FU)),
+        (char)(0x80U | (codepoint & 0x3FU)),
+        0
+    };
+    const char *current = lv_label_get_text(label);
+    if (current == NULL || memcmp(current, utf8, sizeof(utf8)) != 0)
+        lv_label_set_text(label, utf8);
+}
+
+void navigation_sidebar_set_weather(navigation_sidebar_t *sidebar,
+                                    bool available, bool fetching,
+                                    int weather_code, bool is_day)
+{
+    if (sidebar == NULL) return;
+    lv_obj_t *icon = sidebar->items[LVGL_MASTER_PAGE_WEATHER].icon_label;
+    if (icon == NULL) return;
+    uint16_t glyph = 0xE2C1;
+    if (fetching && !available) glyph = 0xEB5A;
+    else if (available) {
+        if (weather_code == 0) glyph = is_day ? 0xF157 : 0xF159;
+        else if (weather_code == 1 || weather_code == 2) glyph = is_day ? 0xF172 : 0xF174;
+        else if (weather_code == 45 || weather_code == 48) glyph = 0xE818;
+        else if ((weather_code >= 51 && weather_code <= 67) ||
+                 (weather_code >= 80 && weather_code <= 82)) glyph = 0xF176;
+        else if ((weather_code >= 71 && weather_code <= 77) ||
+                 weather_code == 85 || weather_code == 86) glyph = 0xE2CD;
+        else if (weather_code >= 95) glyph = 0xEBDB;
+        else glyph = 0xF15C;
+    }
+    sidebar_set_material_weather_glyph(icon, glyph);
 }

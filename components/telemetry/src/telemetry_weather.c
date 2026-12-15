@@ -702,3 +702,334 @@ esp_err_t telemetry_weather_format_json(char *buffer, size_t capacity,
     *length = (size_t)written;
     return ESP_OK;
 }
+
+
+typedef struct { const char *cursor; const char *end; } weather_json_array_t;
+
+static const char *weather_json_skip_space(const char *p, const char *end)
+{
+    while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) ++p;
+    return p;
+}
+
+static bool weather_json_find_object(const char *json, const char *name,
+                                     const char **start, const char **finish)
+{
+    char key[24];
+    if (json == NULL || name == NULL || start == NULL || finish == NULL) return false;
+    int n = snprintf(key, sizeof(key), "\"%s\"", name);
+    if (n < 0 || (size_t)n >= sizeof(key)) return false;
+    const char *at = strstr(json, key);
+    if (at == NULL) return false;
+    const char *p = strchr(at + n, ':');
+    if (p == NULL) return false;
+    p = weather_json_skip_space(p + 1, p + strlen(p));
+    if (*p != '{') return false;
+    *start = p + 1;
+    bool quoted = false, escaped = false;
+    unsigned depth = 1;
+    for (++p; *p != '\0'; ++p) {
+        if (quoted) {
+            if (escaped) escaped = false;
+            else if (*p == '\\') escaped = true;
+            else if (*p == '"') quoted = false;
+        } else if (*p == '"') quoted = true;
+        else if (*p == '{') ++depth;
+        else if (*p == '}' && --depth == 0) {
+            *finish = p;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool weather_json_find_array(const char *start, const char *finish,
+                                    const char *name, weather_json_array_t *array)
+{
+    char key[40];
+    if (start == NULL || finish == NULL || array == NULL) return false;
+    int n = snprintf(key, sizeof(key), "\"%s\"", name);
+    if (n < 0 || (size_t)n >= sizeof(key)) return false;
+    const char *at = start;
+    while (at < finish) {
+        at = strstr(at, key);
+        if (at == NULL || at >= finish) return false;
+        const char *colon = memchr(at + n, ':', (size_t)(finish - (at + n)));
+        if (colon == NULL) return false;
+        const char *p = weather_json_skip_space(colon + 1, finish);
+        if (p < finish && *p == '[') {
+            array->cursor = p + 1;
+            array->end = finish;
+            return true;
+        }
+        at += n;
+    }
+    return false;
+}
+
+static bool weather_json_next_string(weather_json_array_t *array,
+                                     char *out, size_t capacity)
+{
+    if (array == NULL || out == NULL || capacity == 0) return false;
+    const char *p = weather_json_skip_space(array->cursor, array->end);
+    if (p >= array->end || *p != '"') return false;
+    ++p;
+    size_t used = 0;
+    while (p < array->end && *p != '"') {
+        char ch = *p++;
+        if (ch == '\\' && p < array->end) ch = *p++;
+        if (used + 1 < capacity) out[used++] = ch;
+    }
+    if (p >= array->end || *p != '"') return false;
+    out[used] = '\0';
+    p = weather_json_skip_space(p + 1, array->end);
+    if (p < array->end && *p == ',') ++p;
+    array->cursor = p;
+    return used != 0;
+}
+
+static bool weather_json_next_number(weather_json_array_t *array, double *value)
+{
+    if (array == NULL || value == NULL) return false;
+    const char *p = weather_json_skip_space(array->cursor, array->end);
+    if (p >= array->end || *p == ']') return false;
+    bool valid = true;
+    if ((size_t)(array->end - p) >= 4 && strncmp(p, "null", 4) == 0) {
+        *value = NAN; p += 4; valid = false;
+    } else if ((size_t)(array->end - p) >= 4 && strncmp(p, "true", 4) == 0) {
+        *value = 1.0; p += 4;
+    } else if ((size_t)(array->end - p) >= 5 && strncmp(p, "false", 5) == 0) {
+        *value = 0.0; p += 5;
+    } else {
+        char *end = NULL;
+        *value = strtod(p, &end);
+        if (end == p || end > array->end) return false;
+        p = end;
+        if (!isfinite(*value)) valid = false;
+    }
+    p = weather_json_skip_space(p, array->end);
+    if (p < array->end && *p == ',') ++p;
+    array->cursor = p;
+    return valid;
+}
+
+static void weather_read_number(weather_json_array_t *array, double *value)
+{
+    if (!weather_json_next_number(array, value)) *value = NAN;
+}
+
+static void weather_read_string(weather_json_array_t *array, char *value, size_t size)
+{
+    if (!weather_json_next_string(array, value, size)) value[0] = '\0';
+}
+
+static float weather_to_float(double value)
+{
+    return isfinite(value) ? (float)value : NAN;
+}
+
+static void weather_init_hour(telemetry_weather_hour_t *hour)
+{
+    memset(hour, 0, sizeof(*hour));
+    hour->temperature_c = hour->precipitation_probability = NAN;
+    hour->precipitation_mm = hour->rain_mm = NAN;
+    hour->relative_humidity_percent = hour->cloud_cover_percent = NAN;
+    hour->wind_speed_kmh = NAN;
+    hour->weather_code = -1;
+}
+
+static void weather_init_day(telemetry_weather_day_t *day)
+{
+    memset(day, 0, sizeof(*day));
+    day->temperature_max_c = day->temperature_min_c = NAN;
+    day->precipitation_sum_mm = day->precipitation_probability_max = NAN;
+    day->wind_speed_max_kmh = day->relative_humidity_mean_percent = NAN;
+    day->gti_exposure_kwh_m2 = day->pv_estimate_kwh = NAN;
+    day->weather_code = -1;
+}
+
+esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot)
+{
+    if (snapshot == NULL) return ESP_ERR_INVALID_ARG;
+    memset(snapshot, 0, sizeof(*snapshot));
+    weather_init_hour(&snapshot->current);
+    for (size_t i = 0; i < TELEMETRY_WEATHER_HOURLY_COUNT; ++i)
+        weather_init_hour(&snapshot->hourly[i]);
+    for (size_t i = 0; i < TELEMETRY_WEATHER_DAILY_COUNT; ++i)
+        weather_init_day(&snapshot->daily[i]);
+    for (size_t i = 0; i < 24; ++i) {
+        snapshot->today_ghi_w_m2[i] = NAN;
+        snapshot->today_gti_w_m2[i] = NAN;
+    }
+
+    if (!s_started || s_lock == NULL) return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(s_lock, portMAX_DELAY) != pdTRUE) return ESP_FAIL;
+    snapshot->started = s_started;
+    snapshot->configured = s_configured;
+    snapshot->available = s_available;
+    snapshot->fetching = s_fetching;
+    snapshot->cache_restored = s_cache_restored;
+    snapshot->latitude = s_latitude;
+    snapshot->longitude = s_longitude;
+    strlcpy(snapshot->timezone, s_timezone, sizeof(snapshot->timezone));
+    strlcpy(snapshot->last_error, s_last_error, sizeof(snapshot->last_error));
+    int64_t now_epoch = (int64_t)time(NULL);
+    if (s_last_success_epoch > 0 && now_epoch >= s_last_success_epoch)
+        snapshot->updated_age_seconds = (uint64_t)(now_epoch - s_last_success_epoch);
+    if (!s_available || s_payload == NULL || s_payload_length == 0) {
+        xSemaphoreGive(s_lock);
+        return ESP_OK;
+    }
+
+    const char *hs, *he, *ds, *de;
+    if (!weather_json_find_object(s_payload, "hourly", &hs, &he) ||
+        !weather_json_find_object(s_payload, "daily", &ds, &de)) {
+        xSemaphoreGive(s_lock);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
+    weather_json_array_t ht, htemp, hcode, hday, hprob, hprecip, hrain;
+    weather_json_array_t hhumidity, hcloud, hwind, hghi, hgti;
+    bool hourly_ok =
+        weather_json_find_array(hs, he, "time", &ht) &&
+        weather_json_find_array(hs, he, "temperature_2m", &htemp) &&
+        weather_json_find_array(hs, he, "weather_code", &hcode) &&
+        weather_json_find_array(hs, he, "is_day", &hday) &&
+        weather_json_find_array(hs, he, "precipitation_probability", &hprob) &&
+        weather_json_find_array(hs, he, "precipitation", &hprecip) &&
+        weather_json_find_array(hs, he, "rain", &hrain) &&
+        weather_json_find_array(hs, he, "relative_humidity_2m", &hhumidity) &&
+        weather_json_find_array(hs, he, "cloud_cover", &hcloud) &&
+        weather_json_find_array(hs, he, "wind_speed_10m", &hwind) &&
+        weather_json_find_array(hs, he, "shortwave_radiation", &hghi) &&
+        weather_json_find_array(hs, he, "global_tilted_irradiance", &hgti);
+
+    weather_json_array_t dt, dtmax, dtmin, dprecip, dprob, dcode;
+    weather_json_array_t dsunrise, dsunset, dwind, dhumidity;
+    bool daily_ok =
+        weather_json_find_array(ds, de, "time", &dt) &&
+        weather_json_find_array(ds, de, "temperature_2m_max", &dtmax) &&
+        weather_json_find_array(ds, de, "temperature_2m_min", &dtmin) &&
+        weather_json_find_array(ds, de, "precipitation_sum", &dprecip) &&
+        weather_json_find_array(ds, de, "precipitation_probability_max", &dprob) &&
+        weather_json_find_array(ds, de, "weather_code", &dcode) &&
+        weather_json_find_array(ds, de, "sunrise", &dsunrise) &&
+        weather_json_find_array(ds, de, "sunset", &dsunset) &&
+        weather_json_find_array(ds, de, "wind_speed_10m_max", &dwind) &&
+        weather_json_find_array(ds, de, "relative_humidity_2m_mean", &dhumidity);
+    if (!hourly_ok || !daily_ok) {
+        xSemaphoreGive(s_lock);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+
+    char now_hour[17] = {0}, today[11] = {0};
+    int32_t utc_offset_seconds = 0;
+    const char *offset_key = strstr(s_payload, "\"utc_offset_seconds\"");
+    if (offset_key != NULL) {
+        const char *colon = strchr(offset_key, ':');
+        if (colon != NULL) {
+            char *end = NULL;
+            long parsed = strtol(colon + 1, &end, 10);
+            if (end != colon + 1 && parsed > -86400L && parsed < 86400L)
+                utc_offset_seconds = (int32_t)parsed;
+        }
+    }
+    time_t weather_local_epoch = (time_t)(now_epoch + utc_offset_seconds);
+    struct tm local_now;
+    if (gmtime_r(&weather_local_epoch, &local_now) != NULL) {
+        strftime(now_hour, sizeof(now_hour), "%Y-%m-%dT%H", &local_now);
+        strftime(today, sizeof(today), "%Y-%m-%d", &local_now);
+    }
+    bool clock_valid = now_hour[0] != '\0' && today[0] != '\0';
+
+    for (;;) {
+        char timestamp[17] = {0};
+        weather_read_string(&ht, timestamp, sizeof(timestamp));
+        if (timestamp[0] == '\0') break;
+        double temp, code, is_day, prob, precip, rain, humidity, cloud, wind, ghi, gti;
+        weather_read_number(&htemp, &temp); weather_read_number(&hcode, &code);
+        weather_read_number(&hday, &is_day); weather_read_number(&hprob, &prob);
+        weather_read_number(&hprecip, &precip); weather_read_number(&hrain, &rain);
+        weather_read_number(&hhumidity, &humidity); weather_read_number(&hcloud, &cloud);
+        weather_read_number(&hwind, &wind); weather_read_number(&hghi, &ghi);
+        weather_read_number(&hgti, &gti);
+
+        if (clock_valid && strncmp(timestamp, today, 10) == 0 &&
+            timestamp[11] >= '0' && timestamp[11] <= '2' &&
+            timestamp[12] >= '0' && timestamp[12] <= '9') {
+            unsigned index = (unsigned)(timestamp[11] - '0') * 10U +
+                             (unsigned)(timestamp[12] - '0');
+            if (index < 24) {
+                snapshot->today_ghi_w_m2[index] = weather_to_float(ghi);
+                snapshot->today_gti_w_m2[index] = weather_to_float(gti);
+                snapshot->today_solar_valid[index] = isfinite(ghi) || isfinite(gti);
+            }
+        }
+
+        int cmp = clock_valid ? strncmp(timestamp, now_hour, 13) : 1;
+        telemetry_weather_hour_t *hour = NULL;
+        if (cmp <= 0) {
+            hour = &snapshot->current;
+            snapshot->current_valid = true;
+        } else if (snapshot->hourly_count < TELEMETRY_WEATHER_HOURLY_COUNT) {
+            hour = &snapshot->hourly[snapshot->hourly_count++];
+        }
+        if (hour != NULL) {
+            strlcpy(hour->time, timestamp, sizeof(hour->time));
+            hour->temperature_c = weather_to_float(temp);
+            hour->weather_code = isfinite(code) ? (int16_t)code : -1;
+            hour->is_day = isfinite(is_day) && is_day >= 0.5;
+            hour->precipitation_probability = weather_to_float(prob);
+            hour->precipitation_mm = weather_to_float(precip);
+            hour->rain_mm = weather_to_float(rain);
+            hour->relative_humidity_percent = weather_to_float(humidity);
+            hour->cloud_cover_percent = weather_to_float(cloud);
+            hour->wind_speed_kmh = weather_to_float(wind);
+            hour->valid = isfinite(temp) || isfinite(code);
+        }
+    }
+
+    double gti_wh = 0;
+    unsigned gti_hours = 0;
+    for (size_t i = 0; i < 24; ++i) {
+        if (isfinite(snapshot->today_gti_w_m2[i])) {
+            gti_wh += snapshot->today_gti_w_m2[i];
+            ++gti_hours;
+        }
+    }
+    float gti_kwh_m2 = gti_hours >= 20 ? (float)(gti_wh / 1000.0) : NAN;
+
+    for (size_t i = 0; i < TELEMETRY_WEATHER_DAILY_COUNT; ++i) {
+        telemetry_weather_day_t *day = &snapshot->daily[i];
+        char date[11] = {0}, sunrise[17] = {0}, sunset[17] = {0};
+        weather_read_string(&dt, date, sizeof(date));
+        if (date[0] == '\0') break;
+        strlcpy(day->date, date, sizeof(day->date));
+        double tmax, tmin, precip, prob, code, wind, humidity;
+        weather_read_number(&dtmax, &tmax); weather_read_number(&dtmin, &tmin);
+        weather_read_number(&dprecip, &precip); weather_read_number(&dprob, &prob);
+        weather_read_number(&dcode, &code);
+        weather_read_string(&dsunrise, sunrise, sizeof(sunrise));
+        weather_read_string(&dsunset, sunset, sizeof(sunset));
+        weather_read_number(&dwind, &wind); weather_read_number(&dhumidity, &humidity);
+        strlcpy(day->sunrise, sunrise, sizeof(day->sunrise));
+        strlcpy(day->sunset, sunset, sizeof(day->sunset));
+        day->temperature_max_c = weather_to_float(tmax);
+        day->temperature_min_c = weather_to_float(tmin);
+        day->precipitation_sum_mm = weather_to_float(precip);
+        day->precipitation_probability_max = weather_to_float(prob);
+        day->weather_code = isfinite(code) ? (int16_t)code : -1;
+        day->wind_speed_max_kmh = weather_to_float(wind);
+        day->relative_humidity_mean_percent = weather_to_float(humidity);
+        day->valid = isfinite(tmax) || isfinite(tmin) || isfinite(code);
+        if (clock_valid && strcmp(date, today) == 0 && isfinite(gti_kwh_m2)) {
+            day->gti_exposure_kwh_m2 = gti_kwh_m2;
+            day->pv_estimate_kwh = gti_kwh_m2 *
+                ((float)CONFIG_OPEN_METEO_PANEL_RATED_POWER_W / 1000.0f) *
+                ((float)CONFIG_OPEN_METEO_PANEL_PERFORMANCE_RATIO_PERCENT / 100.0f);
+        }
+        ++snapshot->daily_count;
+    }
+    xSemaphoreGive(s_lock);
+    return ESP_OK;
+}

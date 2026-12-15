@@ -6,6 +6,7 @@ set(master
 set(screens
     ui_hello.cpp
     dashboard_screen.c
+    weather_screen.c
     battery_screen.c
     charging_screen.c
     discharging_screen.c
@@ -27,6 +28,7 @@ set(widgets
     status_bar.c
     pull_tab.c
     navigation_sidebar.c
+    weather_twemoji.c
 )
 
 list(TRANSFORM master PREPEND "src/")

@@ -1158,6 +1158,14 @@ static void update_layout_completed_cb(lv_event_t * e)
     lv_obj_t * obj = lv_event_get_user_data(e);
     lv_label_t * label = (lv_label_t *)obj;
 
+    /* Hidden pages do not need label text geometry until they are shown.
+     * Keep this callback registered so the label is refreshed after the
+     * page becomes visible and the next layout-completed event is sent. */
+    for(lv_obj_t * parent = lv_obj_get_parent(obj); parent != NULL;
+        parent = lv_obj_get_parent(parent)) {
+        if(lv_obj_is_hidden(parent)) return;
+    }
+
     lv_display_t * disp = lv_obj_get_display(obj);
     lv_display_remove_event_cb_with_user_data(disp, update_layout_completed_cb, obj);
     if(!label->need_refr_text) return;

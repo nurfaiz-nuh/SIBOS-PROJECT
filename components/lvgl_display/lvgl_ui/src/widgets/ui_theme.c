@@ -69,8 +69,8 @@ static const uint32_t s_dark_palette[THEME_COLOR_COUNT] = {
     UI_COLOR_GREEN,      /* semantic success green */
     0x00FF00,            /* bright green status indicator */
     UI_COLOR_ACCENT,      /* primary accent */
-    0x1A4B43, /* welcome gradient: green start */
-    0x1C5A66, /* welcome gradient: cyan end */
+    0x17413A, /* welcome gradient: green start #17413a */
+    0x1C5A66, /* welcome gradient: cyan end #226d7c */
     0x3E7F75, /* welcome border */
     0xB6EAD5, /* welcome eyebrow text */
     0xB6D2CC, /* welcome secondary text */

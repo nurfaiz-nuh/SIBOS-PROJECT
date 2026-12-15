@@ -5,6 +5,7 @@
 #include "esp_log.h"
 
 #include "screens/dashboard_screen.h"
+#include "screens/weather_screen.h"
 #include "screens/battery_screen.h"
 #include "screens/charging_screen.h"
 #include "screens/discharging_screen.h"
@@ -22,11 +23,17 @@
 #include "widgets/ui_language.h"
 
 #include "esp_attr.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+
+#ifndef CONFIG_OPEN_METEO_WEATHER_ENABLE
+#define CONFIG_OPEN_METEO_WEATHER_ENABLE 0
+#endif
 
 static const char *TAG = "lvgl_master";
 
@@ -49,6 +56,23 @@ static lv_timer_t *s_login_notification_timer;
 
 static bool s_display_asleep;
 static lv_timer_t *s_display_power_timer;
+
+
+#if CONFIG_OPEN_METEO_WEATHER_ENABLE
+static telemetry_weather_snapshot_t s_weather_snapshot;
+static lv_timer_t *s_weather_timer;
+
+static void master_weather_update_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    if (telemetry_weather_copy_snapshot(&s_weather_snapshot) != ESP_OK) return;
+    weather_screen_set_data(&s_weather_snapshot);
+    navigation_sidebar_set_weather(&s_sidebar, s_weather_snapshot.available,
+                                   s_weather_snapshot.fetching,
+                                   s_weather_snapshot.current.weather_code,
+                                   s_weather_snapshot.current.is_day);
+}
+#endif
 static float s_main_voltage_history[UI_CHART_POINT_COUNT];
 static float s_mcu_power_history[UI_CHART_POINT_COUNT];
 static float s_discharging_power_history[UI_CHART_POINT_COUNT];
@@ -303,15 +327,55 @@ void lvgl_master_create(void)
     lv_obj_set_style_pad_all(s_page_area, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(s_page_area, false);
 
+    /*
+     * Construct the settings overlay before the large page tree. The first
+     * textarea creation forces an LVGL layout pass; doing that while the root
+     * is still small avoids a long recursive layout over every page at once.
+     * Yield between page constructors so the pinned Core 1 idle task can run.
+     */
+    status_bar_create(s_root);
+    vTaskDelay(1);
+    top_panel_init(s_root);
+    vTaskDelay(1);
     s_pages[LVGL_MASTER_PAGE_HOME] = dashboard_screen_create(s_page_area);
+    vTaskDelay(1);
+    s_pages[LVGL_MASTER_PAGE_WEATHER] = weather_screen_create(s_page_area);
+    if (s_pages[LVGL_MASTER_PAGE_WEATHER] != NULL) {
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_WEATHER], true);
+    }
+    vTaskDelay(1);
     s_pages[LVGL_MASTER_PAGE_CHARGING] = charging_screen_create(s_page_area);
+    if (s_pages[LVGL_MASTER_PAGE_CHARGING] != NULL) {
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_CHARGING], true);
+    }
+    vTaskDelay(1);
     s_pages[LVGL_MASTER_PAGE_MAIN_BATTERY] =
         battery_screen_create(s_page_area, LVGL_BATTERY_MAIN);
+    if (s_pages[LVGL_MASTER_PAGE_MAIN_BATTERY] != NULL) {
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_MAIN_BATTERY], true);
+    }
+    vTaskDelay(1);
     s_pages[LVGL_MASTER_PAGE_DISCHARGING] = discharging_screen_create(s_page_area);
+    if (s_pages[LVGL_MASTER_PAGE_DISCHARGING] != NULL) {
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_DISCHARGING], true);
+    }
+    vTaskDelay(1);
     s_pages[LVGL_MASTER_PAGE_MCU_BATTERY] =
         battery_screen_create(s_page_area, LVGL_BATTERY_MCU);
+    if (s_pages[LVGL_MASTER_PAGE_MCU_BATTERY] != NULL) {
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_MCU_BATTERY], true);
+    }
+    vTaskDelay(1);
     s_pages[LVGL_MASTER_PAGE_FILE_LISTS] = file_manager_screen_create(s_page_area);
+    if (s_pages[LVGL_MASTER_PAGE_FILE_LISTS] != NULL) {
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_FILE_LISTS], true);
+    }
+    vTaskDelay(1);
     s_pages[LVGL_MASTER_PAGE_LOGGED_USERS] = logged_users_screen_create(s_page_area);
+    if (s_pages[LVGL_MASTER_PAGE_LOGGED_USERS] != NULL) {
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_LOGGED_USERS], true);
+    }
+    vTaskDelay(1);
 
     for (int page = 0; page < LVGL_MASTER_PAGE_COUNT; ++page) {
         if (s_pages[page] != NULL) {
@@ -323,19 +387,23 @@ void lvgl_master_create(void)
                                MASTER_STATUS_BAR_HEIGHT,
                                display_height - MASTER_STATUS_BAR_HEIGHT,
                                master_navigation_cb, NULL);
+    vTaskDelay(1);
+#if CONFIG_OPEN_METEO_WEATHER_ENABLE
+    s_weather_timer = lv_timer_create(master_weather_update_cb, 30000U, NULL);
+    master_weather_update_cb(NULL);
+#endif
 
-    /* The status bar belongs to the master screen only. The configuration
-     * drawer is a separate overlay and does not create its own status bar. */
-    status_bar_create(s_root);
-    top_panel_init(s_root);
+    /* The status bar and configuration overlay were created before the
+     * page tree so their initial layout pass stays bounded. */
     master_login_notification_create();
 
     ESP_LOGI(TAG,
-             "UI object map: root=%p page_area=%p home=%p charging=%p "
+             "UI object map: root=%p page_area=%p home=%p weather=%p charging=%p "
              "main_battery=%p discharging=%p mcu_battery=%p files=%p users=%p "
              "sidebar=%p login_notification=%p",
              (void *)s_root, (void *)s_page_area,
              (void *)s_pages[LVGL_MASTER_PAGE_HOME],
+             (void *)s_pages[LVGL_MASTER_PAGE_WEATHER],
              (void *)s_pages[LVGL_MASTER_PAGE_CHARGING],
              (void *)s_pages[LVGL_MASTER_PAGE_MAIN_BATTERY],
              (void *)s_pages[LVGL_MASTER_PAGE_DISCHARGING],

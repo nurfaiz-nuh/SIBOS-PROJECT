@@ -1,6 +1,8 @@
 #include <stddef.h>
 #include "custom_fonts.h"
 
+LV_FONT_DECLARE(material_symbols_weather_20);
+
 LV_FONT_DECLARE(inter_08_400);
 LV_FONT_DECLARE(inter_08_500);
 LV_FONT_DECLARE(inter_08_600);
@@ -63,4 +65,9 @@ const lv_font_t *custom_font_get(uint8_t size_px, custom_font_weight_t weight)
     }
 
     return NULL;
+}
+
+const lv_font_t *custom_font_get_material_weather(void)
+{
+    return &material_symbols_weather_20;
 }

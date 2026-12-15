@@ -16,6 +16,7 @@ typedef enum {
 
 /** Return an exact Inter size/weight variant, or NULL when unavailable. */
 const lv_font_t *custom_font_get(uint8_t size_px, custom_font_weight_t weight);
+const lv_font_t *custom_font_get_material_weather(void);
 
 #ifdef __cplusplus
 }
