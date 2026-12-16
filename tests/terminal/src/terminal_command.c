@@ -195,7 +195,8 @@ static void print_help(void)
     console_printf("  card check                SD-card mount status\n");
     console_printf("  card diag                 Read-only FAT directory/file diagnostics\n");
     console_printf("  disp check                Display/LVGL status (Core 1)\n");
-    console_printf("  ui page <name>            Switch page on Core 1 (home, weather, charging, main-battery, discharging, mcu-battery, file-lists, logged-users)\n");
+    console_printf("  ui page <name>            Switch page on Core 1 (home, weather, charging, main-battery, discharging, mcu-battery, file-lists, logged-users, terminal)\n");
+    console_printf("  ui log test               Generate INFO/WARN/ERROR records for the LVGL Terminal page\n");
     console_printf("  ui theme LIGHT|DARK      Change the UI theme on Core 1\n");
     console_printf("  ui language ENGLISH|INDONESIAN  Change UI language on Core 1\n");
     console_printf("\n");
@@ -860,6 +861,9 @@ static bool parse_ui_page(const char *name, lvgl_master_page_t *page)
     } else if (strcasecmp(name, "logged-users") == 0 ||
                strcasecmp(name, "users") == 0) {
         *page = LVGL_MASTER_PAGE_LOGGED_USERS;
+    } else if (strcasecmp(name, "terminal") == 0 ||
+               strcasecmp(name, "logs") == 0) {
+        *page = LVGL_MASTER_PAGE_TERMINAL;
     } else {
         return false;
     }
@@ -870,7 +874,7 @@ static void execute_ui_page(const char *name)
 {
     lvgl_master_page_t requested_page;
     if (!parse_ui_page(name, &requested_page)) {
-        console_printf("Unknown page '%s'. Use: home, weather, charging, main-battery, discharging, mcu-battery, file-lists, logged-users.\n",
+        console_printf("Unknown page '%s'. Use: home, weather, charging, main-battery, discharging, mcu-battery, file-lists, logged-users, terminal.\n",
                        name ? name : "");
         return;
     }
@@ -892,6 +896,14 @@ static void execute_ui_page(const char *name)
                        response.display_ready ? "yes" : "no",
                        (unsigned)response.active_page);
     }
+}
+
+static void execute_ui_log_test(void)
+{
+    ESP_LOGI("ui_terminal_test", "INFO sample: LVGL terminal log capture is working");
+    ESP_LOGW("ui_terminal_test", "WARN sample: this is a deliberate diagnostic warning");
+    ESP_LOGE("ui_terminal_test", "ERROR sample: this is a deliberate diagnostic error");
+    console_printf("Generated INFO, WARN and ERROR test records for the LVGL Terminal page.\n");
 }
 
 static void execute_ui_theme(const char *name)
@@ -1229,8 +1241,12 @@ static void process_command(char *line)
                    (strcasecmp(tokens[1], "language") == 0 ||
                     strcasecmp(tokens[1], "lang") == 0)) {
             execute_ui_language(tokens[2]);
+        } else if (token_count == 3 &&
+                   strcasecmp(tokens[1], "log") == 0 &&
+                   strcasecmp(tokens[2], "test") == 0) {
+            execute_ui_log_test();
         } else {
-            console_printf("Usage: ui page NAME, ui theme LIGHT or DARK, ui language ENGLISH or INDONESIAN\n");
+            console_printf("Usage: ui page NAME, ui log test, ui theme LIGHT or DARK, ui language ENGLISH or INDONESIAN\n");
         }
         return;
     }

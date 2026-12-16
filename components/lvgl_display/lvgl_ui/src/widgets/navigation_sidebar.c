@@ -42,7 +42,8 @@ static const char *s_page_labels[LVGL_MASTER_PAGE_COUNT] = {
     "Discharging",
     "MCU Battery",
     "File Lists",
-    "Web Users"
+    "Web Users",
+    "Terminal"
 };
 
 static const char *s_page_symbols[LVGL_MASTER_PAGE_COUNT] = {
@@ -53,7 +54,8 @@ static const char *s_page_symbols[LVGL_MASTER_PAGE_COUNT] = {
     LV_SYMBOL_UPLOAD,
     LV_SYMBOL_BATTERY_EMPTY,
     LV_SYMBOL_DRIVE,
-    LV_SYMBOL_ENVELOPE
+    LV_SYMBOL_ENVELOPE,
+    NULL
 };
 
 static void sidebar_width_anim_cb(void *object, int32_t width)
@@ -178,6 +180,10 @@ static void create_sidebar_item(navigation_sidebar_t *sidebar, lv_obj_t *parent,
             static const char cloud_off[] = {(char)0xEE, (char)0x8B, (char)0x81, 0};
             lv_label_set_text(item->icon_label, cloud_off);
             lv_obj_set_style_text_font(item->icon_label, custom_font_get_material_weather(), LV_PART_MAIN);
+        } else if (page == LVGL_MASTER_PAGE_TERMINAL) {
+            static const char terminal[] = {(char)0xEE, (char)0xAE, (char)0x8E, 0};
+            lv_label_set_text(item->icon_label, terminal);
+            lv_obj_set_style_text_font(item->icon_label, custom_font_get_material_terminal(), LV_PART_MAIN);
         } else {
             lv_label_set_text(item->icon_label, s_page_symbols[page]);
             lv_obj_set_style_text_font(item->icon_label, UI_FONT_REGULAR(16), LV_PART_MAIN);

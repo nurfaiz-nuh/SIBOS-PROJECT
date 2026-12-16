@@ -362,6 +362,12 @@ static const ui_language_entry_t s_translations[] = {
     { "HIGH / LOW", "TERTINGGI / TERENDAH" },
     { "RAIN TOTAL", "TOTAL HUJAN" },
     { "WIND", "ANGIN" },
+    { "LIVE", "LANGSUNG" },
+    { "PAUSED", "DIJEDA" },
+    { "LINES", "BARIS" },
+    { "CLEAR", "HAPUS" },
+    { "PAUSE", "JEDA" },
+    { "RESUME", "LANJUT" },
 };
 
 static ui_language_t s_language = UI_LANGUAGE_ENGLISH;

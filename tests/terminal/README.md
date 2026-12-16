@@ -52,6 +52,24 @@ The same allow-listed command parser is available from the authenticated browser
 
 See [tests/README.md](../README.md) for the command table and full cross-core behavior.
 
+## LVGL Terminal page
+
+The LVGL sidebar includes a Terminal page with a live view of the same bounded
+ESP-IDF log history exposed by the authenticated web Terminal. It displays
+recent INFO, WARN and ERROR records using an embedded DejaVu Sans Mono font.
+The page polls only while visible, pauses when another page is selected, and
+provides Clear and Pause/Resume controls.
+
+Use the USB Serial/JTAG console commands:
+
+- `ui page terminal` — open the LVGL Terminal page on Core 1.
+- `ui log test` — emit one INFO, one WARN and one ERROR record to verify capture.
+- `ui page home` — return to the Home page.
+
+The Terminal UI follows new output while already at the bottom; scrolling upward
+keeps the current review position. Its display history is bounded, as is the
+underlying shared application log ring.
+
 ## Validation
 
 - [ ] Verify each selected device independently.

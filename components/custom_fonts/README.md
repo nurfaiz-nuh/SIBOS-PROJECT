@@ -1,24 +1,28 @@
-# Custom Inter fonts
+# Custom Inter, Material Symbols and terminal fonts
 
-This ESP-IDF component contains generated LVGL bitmap fonts based on the
-official Inter 4.1 static TTF family.
+This ESP-IDF component contains generated LVGL bitmap fonts used by the
+application UI.
 
 ## Included variants
 
-- Sizes: 8, 10, 12, 14, 16, 20 and 24 px
-- Weights: Regular 400, Medium 500, Semibold 600 and Bold 700
-- Raster format: LVGL C source, 4 bits per pixel
-- Character coverage:
-  - Basic Latin: U+0020–U+007E
-  - Latin-1 Supplement: U+00A0–U+00FF
-  - En dash/em dash, curly quotes, bullet, ellipsis and euro sign
+- Inter: 8, 10, 12, 14, 16, 20 and 24 px; Regular, Medium, Semibold and Bold.
+- Material Symbols Rounded: weather and humidity subsets, plus the 20 px
+  `terminal` glyph (U+EB8E) for the LVGL sidebar.
+- Terminal text: 9 px DejaVu Sans Mono, embedded for the web terminal's
+  `ui-monospace, SFMono-Regular, Menlo, monospace` fallback stack.
 
-The generated C files are committed alongside the original TTF inputs so
-firmware builds do not need Node.js or the converter installed.
+The terminal's generic monospace match on the development Linux system is
+DejaVu Sans Mono. Its bitmap font is generated from the bundled TTF asset so
+the LVGL terminal has fixed-width glyphs without depending on fonts installed
+on the device.
+
+Generated LVGL C files are committed with their source assets. Firmware builds
+do not need Node.js or font converters.
 
 ## Use from C
 
-Include `custom_fonts.h` and request an exact size/weight:
+Include `custom_fonts.h` and request an exact size/weight or one of the
+special-purpose fonts:
 
 ```c
 #include "custom_fonts.h"
@@ -26,27 +30,39 @@ Include `custom_fonts.h` and request an exact size/weight:
 lv_obj_set_style_text_font(label,
                            custom_font_get(14, CUSTOM_FONT_WEIGHT_MEDIUM),
                            0);
+
+lv_obj_set_style_text_font(terminal_label,
+                           custom_font_get_terminal_monospace(),
+                           0);
+
+lv_obj_set_style_text_font(icon_label,
+                           custom_font_get_material_terminal(),
+                           0);
 ```
 
-The function returns NULL for an unsupported size or weight.
+## Regenerate fonts
 
-## Regenerate the font sources
-
-The development machine uses Node.js 24.11.1 and npm 11.6.2 for the
-`lv_font_conv` CLI:
+The development machine uses `lv_font_conv` for bitmap conversion. The Inter
+font generator is in `tools/generate_fonts.sh`. The terminal fonts can be
+regenerated with these commands from the project root:
 
 ```bash
-source ~/.nvm/nvm.sh
-nvm use 24.11.1
-lv_font_conv --version
-components/custom_fonts/tools/generate_fonts.sh
+lv_font_conv --font components/custom_fonts/assets/MaterialSymbolsRounded-terminal.ttf \
+  --range 0xEB8E --size 20 --bpp 4 --no-compress --format lvgl \
+  --lv-font-name material_symbols_terminal_20 --lv-include lvgl.h \
+  --output components/custom_fonts/src/material_symbols_terminal_20.c
+
+lv_font_conv --font components/custom_fonts/assets/DejaVuSansMono.ttf \
+  --range '0x20-0x7E,0xA0-0xFF,0x2013-0x2014,0x2018-0x201D,0x2022,0x2026,0x20AC' \
+  --size 9 --bpp 4 --no-compress --format lvgl \
+  --lv-font-name terminal_monospace_09 --lv-include lvgl.h \
+  --output components/custom_fonts/src/terminal_monospace_09.c
 ```
 
-The generator reads the four static TTF files in `assets/` and recreates
-all 28 generated C files in `src/`. The generated files use LVGL's
-compressed 4-bpp bitmap format and retain kerning data.
+## Licenses
 
-## License
-
-Inter is distributed under the SIL Open Font License 1.1. See
-`assets/Inter-LICENSE.txt`.
+- Inter: SIL Open Font License 1.1, see `assets/Inter-LICENSE.txt`.
+- Material Symbols Rounded: Apache License 2.0, see
+  `assets/MATERIAL_SYMBOLS_LICENSE.txt`.
+- DejaVu Sans Mono: Bitstream Vera/DejaVu license, see
+  `assets/DEJAVU_SANS_MONO_LICENSE.txt`.

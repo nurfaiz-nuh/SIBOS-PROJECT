@@ -17,7 +17,7 @@ extern "C" {
  */
 void lvgl_master_create(void);
 
-/** Navigate to one of the seven pages without recreating the shell. */
+/** Navigate between persistent UI pages without recreating the shell. */
 void lvgl_master_show_page(lvgl_master_page_t page);
 
 /** Read the currently selected page. */

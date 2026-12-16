@@ -14,6 +14,7 @@
 #include "screens/discharging_screen.h"
 #include "screens/file_manager_screen.h"
 #include "screens/logged_users_screen.h"
+#include "screens/terminal_screen.h"
 #include "widgets/navigation_sidebar.h"
 #include "widgets/top_panel.h"
 #include "widgets/status_bar.h"
@@ -461,6 +462,11 @@ void lvgl_master_create(void)
         lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_LOGGED_USERS], true);
     }
     vTaskDelay(1);
+    s_pages[LVGL_MASTER_PAGE_TERMINAL] = terminal_screen_create(s_page_area);
+    if (s_pages[LVGL_MASTER_PAGE_TERMINAL] != NULL) {
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_TERMINAL], true);
+    }
+    vTaskDelay(1);
 
     for (int page = 0; page < LVGL_MASTER_PAGE_COUNT; ++page) {
         if (s_pages[page] != NULL) {
@@ -516,7 +522,7 @@ void lvgl_master_create(void)
     ESP_LOGI(TAG,
              "UI object map: root=%p page_area=%p home=%p weather=%p charging=%p "
              "main_battery=%p discharging=%p mcu_battery=%p files=%p users=%p "
-             "sidebar=%p login_notification=%p",
+             "terminal=%p sidebar=%p login_notification=%p",
              (void *)s_root, (void *)s_page_area,
              (void *)s_pages[LVGL_MASTER_PAGE_HOME],
              (void *)s_pages[LVGL_MASTER_PAGE_WEATHER],
@@ -526,6 +532,7 @@ void lvgl_master_create(void)
              (void *)s_pages[LVGL_MASTER_PAGE_MCU_BATTERY],
              (void *)s_pages[LVGL_MASTER_PAGE_FILE_LISTS],
              (void *)s_pages[LVGL_MASTER_PAGE_LOGGED_USERS],
+             (void *)s_pages[LVGL_MASTER_PAGE_TERMINAL],
              (void *)s_sidebar.root, (void *)s_login_notification);
 
     /* Register persistent page roots before the first palette walk. Hidden
@@ -562,6 +569,7 @@ void lvgl_master_show_page(lvgl_master_page_t page)
     }
 
     s_active_page = page;
+    terminal_screen_set_active(page == LVGL_MASTER_PAGE_TERMINAL);
 #if CONFIG_OPEN_METEO_WEATHER_ENABLE
     if (page == LVGL_MASTER_PAGE_WEATHER) {
         /* Reapply the selected chart window after the page is made visible. */
