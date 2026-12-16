@@ -12,9 +12,11 @@ if(SIBOS_CFG_WEB_SERVER_ENABLE)
         list(APPEND web_server_source "src/web_weather.c")
     endif()
 
-    # Source files stay modular; the build combines them into the same two
-    # embedded HTTP assets to preserve the current routes and request count.
+    # Source files stay modular; CSS and JavaScript are combined into their
+    # existing embedded bundles. The small Font Awesome solid font is served
+    # separately from a local embedded binary asset.
     set(web_server_css_sources
+        "${CMAKE_CURRENT_LIST_DIR}/../../website/css/fontawesome.css"
         "${CMAKE_CURRENT_LIST_DIR}/../../website/css/base-dashboard.css"
         "${CMAKE_CURRENT_LIST_DIR}/../../website/css/clients-storage.css"
         "${CMAKE_CURRENT_LIST_DIR}/../../website/css/theme-components.css"
@@ -34,8 +36,11 @@ if(SIBOS_CFG_WEB_SERVER_ENABLE)
         "${CMAKE_CURRENT_LIST_DIR}/../../website/js/app.js"
     )
 
+    set(web_server_font_asset
+        "${CMAKE_CURRENT_LIST_DIR}/../../website/webfonts/fa-solid-900.woff2"
+    )
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        ${web_server_css_sources} ${web_server_js_sources}
+        ${web_server_css_sources} ${web_server_js_sources} ${web_server_font_asset}
     )
 
     set(web_server_generated_css "${CMAKE_CURRENT_BINARY_DIR}/style.css")
@@ -61,6 +66,7 @@ if(SIBOS_CFG_WEB_SERVER_ENABLE)
 
     set(web_server_embedded_binary_assets
         "${CMAKE_CURRENT_LIST_DIR}/../../website/favicon.png"
+        ${web_server_font_asset}
     )
 else()
     set(web_server_source "src/web_server_stub.c")

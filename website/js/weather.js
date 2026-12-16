@@ -226,6 +226,97 @@
     count.textContent = translateValue(indexes.length + " HOURS");
   }
 
+  const WEBSITE_WEATHER_GLYPH_TEST_ITEMS = [
+    {symbol:"☀️", label:"Clear sky"},
+    {symbol:"🌙", label:"Clear sky at night"},
+    {symbol:"🌅", label:"Sunrise"},
+    {symbol:"🌇", label:"Sunset"},
+    {symbol:"🌤️", label:"Partly cloudy"},
+    {symbol:"☁️", label:"Overcast"},
+    {symbol:"🌫️", label:"Fog"},
+    {symbol:"🌦️", label:"Drizzle"},
+    {symbol:"🌧️", label:"Heavy rain"},
+    {symbol:"🌨️", label:"Snow"},
+    {symbol:"⛈️", label:"Thunderstorm"},
+    {symbol:"🌥️", label:"Variable conditions"}
+  ];
+  const WEBSITE_WEATHER_NAV_TEST_STEPS = [
+    {code:0, time:"2000-01-01T12:00"}, /* sun */
+    {code:0, time:"2000-01-01T23:00"}, /* moon */
+    {code:2, time:"2000-01-01T12:00"}, /* cloud-sun */
+    {code:2, time:"2000-01-01T23:00"}, /* cloud-moon */
+    {code:3, time:"2000-01-01T12:00"}, /* cloud */
+    {code:45, time:"2000-01-01T12:00"}, /* smog */
+    {code:51, time:"2000-01-01T12:00"}, /* cloud-rain */
+    {code:65, time:"2000-01-01T12:00"}, /* cloud-showers-heavy */
+    {code:71, time:"2000-01-01T12:00"}, /* snowflake */
+    {code:95, time:"2000-01-01T12:00"}  /* cloud-bolt */
+  ];
+
+  function weatherTestTimestampInZone(date, timezone) {
+    try {
+      const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+        timeZone: timezone, year:"numeric", month:"2-digit", day:"2-digit",
+        hour:"2-digit", hourCycle:"h23"
+      }).formatToParts(date).map(part => [part.type, part.value]));
+      return parts.year + "-" + parts.month + "-" + parts.day +
+        "T" + parts.hour + ":00";
+    } catch (_) {
+      return date.toISOString().slice(0, 13) + ":00";
+    }
+  }
+
+  function makeWebsiteWeatherGlyphTestData(timezone) {
+    const hourly = {
+      time:[], weather_code:[], temperature_2m:[],
+      precipitation_probability:[], precipitation:[], rain:[], showers:[],
+      cloud_cover:[], relative_humidity_2m:[]
+    };
+    const demoCodes = [0,2,3,45,51,61,65,71,80,82,95,1];
+    for (let offset = 1; offset <= 24; offset++) {
+      hourly.time.push(weatherTestTimestampInZone(
+        new Date(Date.now() + offset * 3600000), timezone));
+      hourly.weather_code.push(demoCodes[(offset - 1) % demoCodes.length]);
+      hourly.temperature_2m.push(22 + (offset % 9));
+      hourly.precipitation_probability.push((offset * 13) % 101);
+      hourly.precipitation.push((offset % 4) * 0.4);
+      hourly.rain.push((offset % 3) * 0.3);
+      hourly.showers.push((offset % 5) * 0.2);
+      hourly.cloud_cover.push((offset * 17) % 101);
+      hourly.relative_humidity_2m.push(55 + (offset * 7) % 45);
+    }
+    return hourly;
+  }
+
+  function updateWebsiteWeatherGlyphTest() {
+    if (!WEBSITE_ICON_GLYPH_TEST_MODE) return;
+
+    const navStep = WEBSITE_WEATHER_NAV_TEST_STEPS[
+      websiteIconGlyphTestStep % WEBSITE_WEATHER_NAV_TEST_STEPS.length];
+    updateWeatherNavIcon(navStep.code, navStep.time);
+
+    const body = $("#weather-hourly-rain-body");
+    if (!body) return;
+    const timezone = readWeatherLocation()?.timezone || "Asia/Jakarta";
+    if (body.querySelectorAll(".weather-hour-card").length !== 24) {
+      renderWeatherHourlyRain(makeWebsiteWeatherGlyphTestData(timezone), timezone);
+    }
+
+    const cards = $$(".weather-hour-card", body);
+    cards.forEach((card, index) => {
+      const item = WEBSITE_WEATHER_GLYPH_TEST_ITEMS[
+        (websiteIconGlyphTestStep + index) %
+          WEBSITE_WEATHER_GLYPH_TEST_ITEMS.length];
+      const icon = $(".weather-hour-icon", card);
+      const label = $(".weather-hour-condition", card);
+      if (icon) {
+        icon.textContent = item.symbol;
+        icon.setAttribute("aria-label", translateValue(item.label));
+      }
+      if (label) label.textContent = translateValue(item.label);
+    });
+  }
+
   function weatherCondition(code) {
     const labels = {
       0:"Clear sky",1:"Mainly clear",2:"Partly cloudy",3:"Overcast",
@@ -240,6 +331,69 @@
       99:"Thunderstorm with heavy hail"
     };
     return translateValue(labels[Number(code)] || "Unknown condition");
+  }
+
+  function weatherNavIconClass(code, timestamp) {
+    if (code === null || code === undefined || code === "") return "fa-cloud";
+    const value = Number(code);
+    if (!Number.isFinite(value)) return "fa-cloud";
+
+    const hour = Number(typeof timestamp === "string"
+      ? timestamp.slice(11, 13) : 12);
+    const night = hour >= 19 || hour < 5;
+
+    if (value === 0) return night ? "fa-moon" : "fa-sun";
+    if (value === 1 || value === 2) {
+      return night ? "fa-cloud-moon" : "fa-cloud-sun";
+    }
+    if (value === 3) return "fa-cloud";
+    if (value === 45 || value === 48) return "fa-smog";
+    if (value >= 51 && value <= 57) return "fa-cloud-rain";
+    if (value >= 61 && value <= 67) {
+      return value >= 65 ? "fa-cloud-showers-heavy" : "fa-cloud-rain";
+    }
+    if ((value >= 71 && value <= 77) ||
+        (value >= 85 && value <= 86)) return "fa-snowflake";
+    if (value >= 80 && value <= 82) {
+      return value === 82 ? "fa-cloud-showers-heavy" : "fa-cloud-rain";
+    }
+    if (value >= 95) return "fa-cloud-bolt";
+    return "fa-cloud";
+  }
+
+  function updateWeatherNavIcon(code, timestamp) {
+    const icon = $(".nav-weather-icon");
+    if (!icon) return;
+
+    const hasCurrentCode = code !== null && code !== undefined &&
+      code !== "" && Number.isFinite(Number(code));
+    icon.className = "nav-weather-icon fa-solid " +
+      weatherNavIconClass(code, timestamp);
+
+    const link = $('[data-page-target="weather"]');
+    if (link) {
+      link.title = hasCurrentCode
+        ? weatherCondition(code)
+        : translateValue("Weather conditions unavailable");
+    }
+  }
+
+  function weatherCurrentHourIndex(hourly, timezone) {
+    if (!hourly || !Array.isArray(hourly.time)) return -1;
+    const current = weatherCurrentLocalHour(timezone);
+    let previousIndex = -1;
+
+    for (let index = 0; index < hourly.time.length; index++) {
+      const timestamp = hourly.time[index];
+      if (typeof timestamp !== "string" || timestamp.length < 13) continue;
+      const hourKey = timestamp.slice(0, 13);
+      if (hourKey === current.key) return index;
+      if (timestamp.slice(0, 10) === current.date &&
+          hourKey < current.key) {
+        previousIndex = index;
+      }
+    }
+    return previousIndex;
   }
 
   function weatherDailySolarExposure(hourly, date) {
@@ -591,6 +745,7 @@
       data.data && data.data.daily && Array.isArray(data.data.daily.time) &&
       data.data.hourly && Array.isArray(data.data.hourly.time);
     if (!available) {
+      updateWeatherNavIcon(null, null);
       const status = data && data.status ? data.status.replace(/_/g, " ").toUpperCase() : "WAITING";
       weatherSetStatus(status, data && data.status === "error" ? "error" : "");
       $("#weather-updated").textContent = data && data.last_error
@@ -608,6 +763,11 @@
     const daily = data.data.daily;
     const hourly = data.data.hourly;
     const timezone = data.data.timezone || readWeatherLocation()?.timezone || "UTC";
+    const currentHourIndex = weatherCurrentHourIndex(hourly, timezone);
+    updateWeatherNavIcon(
+      currentHourIndex >= 0 ? hourly.weather_code?.[currentHourIndex] : null,
+      currentHourIndex >= 0 ? hourly.time[currentHourIndex] : null
+    );
     renderWeatherHourlyRain(hourly, timezone);
     const panelWp = Number(data.solar_config?.panel_rated_power_wp) || 580;
     const panelKwp = panelWp / 1000;
@@ -753,6 +913,7 @@
         return;
       }
       weatherSetStatus("WEATHER API UNAVAILABLE", "error");
+      updateWeatherNavIcon(null, null);
       $("#weather-updated").textContent = translateValue(error.message || "REQUEST FAILED");
     } finally {
       state.weatherPending = false;
@@ -816,6 +977,7 @@
 
   function enterWeatherPage() {
     loadWeatherLocationForm();
+    if (WEBSITE_STATIC_DEMO_MODE) return;
     if (!state.weatherLocationSent) {
       const saved = readWeatherLocation();
       if (saved) {

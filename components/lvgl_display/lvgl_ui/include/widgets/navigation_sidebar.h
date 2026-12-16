@@ -3,7 +3,9 @@
 
 #include "lvgl.h"
 #include "lvgl_ui_types.h"
+#include "project_config.h"
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,6 +35,10 @@ struct navigation_sidebar {
     bool expanded;
     lvgl_master_page_t active_page;
     bool active_page_valid;
+#if SIBOS_CFG_LVGL_UI_ICON_GLYPH_TEST_MODE
+    lv_timer_t *icon_test_timer;
+    uint32_t icon_test_step;
+#endif
 };
 
 void navigation_sidebar_create(navigation_sidebar_t *sidebar,

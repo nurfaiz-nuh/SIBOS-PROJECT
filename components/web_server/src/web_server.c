@@ -591,6 +591,10 @@ extern const uint8_t app_js_start[] asm("_binary_app_js_start");
 extern const uint8_t app_js_end[] asm("_binary_app_js_end");
 extern const uint8_t favicon_png_start[] asm("_binary_favicon_png_start");
 extern const uint8_t favicon_png_end[] asm("_binary_favicon_png_end");
+extern const uint8_t fa_solid_900_woff2_start[]
+    asm("_binary_fa_solid_900_woff2_start");
+extern const uint8_t fa_solid_900_woff2_end[]
+    asm("_binary_fa_solid_900_woff2_end");
 
 static void status_set(web_server_state_t state,
                        esp_err_t error,
@@ -683,7 +687,8 @@ static esp_err_t send_embedded_asset(httpd_req_t *request,
                                       const uint8_t *start,
                                       const uint8_t *end,
                                       const char *content_type,
-                                      const char *cache_control)
+                                      const char *cache_control,
+                                      bool strip_trailing_nul)
 {
     if (start == NULL || end == NULL || end < start) {
         return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR,
@@ -692,11 +697,12 @@ static esp_err_t send_embedded_asset(httpd_req_t *request,
 
     /*
      * ESP-IDF EMBED_TXTFILES appends a NUL terminator before the *_end
-     * symbol. It is useful for C-string access, but must not be sent as
-     * part of the HTTP asset (it is an invalid trailing token in JavaScript).
+     * symbol. Strip it from text assets only. Binary assets such as WOFF2
+     * fonts may legitimately end in 0x00 and must be sent byte-for-byte.
      */
     size_t asset_length = (size_t)(end - start);
-    if (asset_length > 0U && start[asset_length - 1U] == '\0') {
+    if (strip_trailing_nul && asset_length > 0U &&
+        start[asset_length - 1U] == '\0') {
         asset_length--;
     }
 
@@ -716,14 +722,14 @@ static esp_err_t index_get_handler(httpd_req_t *request)
 {
     track_http_client(request);
     return send_embedded_asset(request, index_html_start, index_html_end,
-                               "text/html; charset=utf-8", "no-cache");
+                               "text/html; charset=utf-8", "no-cache", true);
 }
 
 static esp_err_t stylesheet_get_handler(httpd_req_t *request)
 {
     track_http_client(request);
     return send_embedded_asset(request, style_css_start, style_css_end,
-                               "text/css; charset=utf-8", "no-cache");
+                               "text/css; charset=utf-8", "no-cache", true);
 }
 
 static esp_err_t javascript_get_handler(httpd_req_t *request)
@@ -731,7 +737,7 @@ static esp_err_t javascript_get_handler(httpd_req_t *request)
     track_http_client(request);
     return send_embedded_asset(request, app_js_start, app_js_end,
                                "application/javascript; charset=utf-8",
-                               "no-cache");
+                               "no-cache", true);
 }
 
 static esp_err_t favicon_get_handler(httpd_req_t *request)
@@ -739,7 +745,17 @@ static esp_err_t favicon_get_handler(httpd_req_t *request)
     track_http_client(request);
     return send_embedded_asset(request,
                                favicon_png_start, favicon_png_end,
-                               "image/png", "public, max-age=86400");
+                               "image/png", "public, max-age=86400", false);
+}
+
+static esp_err_t fontawesome_solid_get_handler(httpd_req_t *request)
+{
+    track_http_client(request);
+    return send_embedded_asset(request,
+                               fa_solid_900_woff2_start,
+                               fa_solid_900_woff2_end,
+                               "font/woff2",
+                               "public, max-age=31536000, immutable", false);
 }
 
 static const char *wifi_state_name(wifi_manager_state_t state)
@@ -3603,6 +3619,17 @@ static esp_err_t clients_get_handler(httpd_req_t *request)
     return send_error;
 }
 
+static esp_err_t ui_icon_test_config_get_handler(httpd_req_t *request)
+{
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+#if SIBOS_CFG_WEB_SERVER_ICON_GLYPH_TEST_MODE
+    return httpd_resp_sendstr(request, "{\"icon_glyph_test\":true}");
+#else
+    return httpd_resp_sendstr(request, "{\"icon_glyph_test\":false}");
+#endif
+}
+
 static esp_err_t http_server_start(void)
 {
     if (s_http_server != NULL) {
@@ -3614,11 +3641,11 @@ static esp_err_t http_server_start(void)
     config.stack_size = SIBOS_CFG_WEB_SERVER_HTTPD_STACK_SIZE;
     config.task_priority = 2U;
     /*
-     * The current server registers 43 handlers (including six flash-file
-     * routes). Keep headroom for future API additions; the Remembered
-     * Sessions endpoints raised the count above the previous limit of 40.
+     * The current server registers 44 handlers (including six flash-file
+     * routes and the UI icon-test configuration endpoint). Keep headroom for
+     * future API additions; Remembered Sessions raised the count above 40.
      */
-    config.max_uri_handlers = 48U;
+    config.max_uri_handlers = 64U;
     config.lru_purge_enable = true;
     /* Keep HTTP request handling on Core 0 and below LVGL's swdraw priority. */
     config.core_id = 0;
@@ -3663,6 +3690,12 @@ static esp_err_t http_server_start(void)
         .uri = "/favicon.png",
         .method = HTTP_GET,
         .handler = favicon_get_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t fontawesome_solid_uri = {
+        .uri = "/webfonts/fa-solid-900-v2.woff2",
+        .method = HTTP_GET,
+        .handler = fontawesome_solid_get_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t auth_status_uri = {
@@ -3735,6 +3768,12 @@ static esp_err_t http_server_start(void)
         .uri = "/api/status",
         .method = HTTP_GET,
         .handler = status_tracked_handler,
+        .user_ctx = NULL,
+    };
+    static const httpd_uri_t ui_icon_test_config_uri = {
+        .uri = "/api/ui/icon-test",
+        .method = HTTP_GET,
+        .handler = ui_icon_test_config_get_handler,
         .user_ctx = NULL,
     };
     static const httpd_uri_t telemetry_uri = {
@@ -3874,6 +3913,7 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &stylesheet_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &javascript_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &favicon_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &fontawesome_solid_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_status_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_setup_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &auth_login_uri);
@@ -3890,6 +3930,7 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &remembered_revoke_account_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &remembered_revoke_all_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &status_uri);
+    if (error == ESP_OK) error = httpd_register_uri_handler(server, &ui_icon_test_config_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &telemetry_history_uri);
 #if defined(CONFIG_OPEN_METEO_WEATHER_ENABLE) && CONFIG_OPEN_METEO_WEATHER_ENABLE

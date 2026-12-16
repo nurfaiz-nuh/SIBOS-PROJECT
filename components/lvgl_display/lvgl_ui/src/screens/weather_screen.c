@@ -3,6 +3,7 @@
 #include "widgets/ui_fonts.h"
 #include "widgets/ui_theme.h"
 #include "widgets/ui_language.h"
+#include "project_config.h"
 #include "widgets/weather_twemoji.h"
 #include <math.h>
 #include <stdio.h>
@@ -188,6 +189,55 @@ static const char *w_condition(int code)
     if (code >= 96) return "Thunderstorm with hail";
     return "Weather";
 }
+
+#if SIBOS_CFG_LVGL_UI_ICON_GLYPH_TEST_MODE
+typedef struct {
+    int weather_code;
+    bool is_day;
+    const char *time;
+} w_glyph_test_item_t;
+
+static const w_glyph_test_item_t s_glyph_test_items[] = {
+    {0, true,  "2026-01-01T12:00"}, /* sun */
+    {0, false, "2026-01-01T23:00"}, /* moon */
+    {0, true,  "2026-01-01T05:00"}, /* sunrise */
+    {0, true,  "2026-01-01T17:00"}, /* sunset */
+    {2, true,  "2026-01-01T12:00"}, /* partly cloudy */
+    {3, true,  "2026-01-01T12:00"}, /* cloud */
+    {45, true, "2026-01-01T12:00"}, /* fog */
+    {51, true, "2026-01-01T12:00"}, /* drizzle */
+    {65, true, "2026-01-01T12:00"}, /* rain */
+    {71, true, "2026-01-01T12:00"}, /* snow */
+    {95, true, "2026-01-01T12:00"}  /* thunderstorm */
+};
+static size_t s_glyph_test_step;
+
+static void w_glyph_test_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    const size_t item_count =
+        sizeof(s_glyph_test_items) / sizeof(s_glyph_test_items[0]);
+    const size_t step = s_glyph_test_step++;
+
+    const w_glyph_test_item_t *current =
+        &s_glyph_test_items[step % item_count];
+    w_text(s_current_condition, w_condition(current->weather_code));
+    lv_image_set_src(
+        s_current_icon,
+        w_icon(current->weather_code, current->is_day, current->time));
+
+    /* Spread the full glyph set across the 24 hourly cards, then advance
+     * the sequence once per second so every asset can be inspected. */
+    for (size_t index = 0U; index < W_HOUR_CARDS; ++index) {
+        const w_glyph_test_item_t *item =
+            &s_glyph_test_items[(step + index) % item_count];
+        lv_image_set_src(
+            s_hours[index].icon,
+            w_icon(item->weather_code, item->is_day, item->time));
+    }
+}
+#endif
+
 static void w_metric_create(lv_obj_t *parent, size_t n, const char *title)
 {
     s_metric[n].root = w_card(parent, 78, 50);
@@ -948,6 +998,14 @@ lv_obj_t *weather_screen_create(lv_obj_t *parent)
     s_created = true;
 #if !CONFIG_OPEN_METEO_WEATHER_ENABLE
     w_text(s_status, "Weather is disabled in this build");
+#endif
+#if SIBOS_CFG_LVGL_UI_ICON_GLYPH_TEST_MODE
+    s_glyph_test_step = 0U;
+    lv_timer_t *glyph_test_timer = lv_timer_create(
+        w_glyph_test_timer_cb, 1000U, NULL);
+    if (glyph_test_timer != NULL) {
+        w_glyph_test_timer_cb(glyph_test_timer);
+    }
 #endif
     return page;
 }

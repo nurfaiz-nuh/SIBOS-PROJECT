@@ -114,6 +114,37 @@
     });
   }
 
+  let websiteIconGlyphTestTimer = null;
+
+  function startWebsiteIconGlyphTest() {
+    if (!WEBSITE_ICON_GLYPH_TEST_MODE || websiteIconGlyphTestTimer !== null) return;
+    updateBatteryIcons(null);
+    updateWebsiteWeatherGlyphTest();
+    websiteIconGlyphTestTimer = window.setInterval(() => {
+      websiteIconGlyphTestStep++;
+      updateBatteryIcons(null);
+      updateWebsiteWeatherGlyphTest();
+    },1000);
+  }
+
+  async function loadWebsiteIconGlyphTestConfig() {
+    if (WEBSITE_ICON_GLYPH_DEMO_MODE || WEBSITE_STATIC_DEMO_MODE) return;
+    try {
+      const response = await fetch("/api/ui/icon-test", {
+        cache:"no-store", credentials:"same-origin",
+        headers:{"Accept":"application/json"}
+      });
+      if (!response.ok) return;
+      const config = await response.json();
+      if (config && config.icon_glyph_test === true) {
+        WEBSITE_ICON_GLYPH_TEST_MODE = true;
+        startWebsiteIconGlyphTest();
+      }
+    } catch (_) {
+      /* The config endpoint is board-only; static previews use their JS flag. */
+    }
+  }
+
   function init() {
     const savedTheme = storageGet("yotta-theme");
     const systemPrefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
@@ -127,17 +158,39 @@
     document.addEventListener("keydown", unlockBrowserAudio, { once: true });
     formatClock();
     window.setInterval(formatClock,30000);
-    loadAuthStatus();
-    window.setInterval(refreshStatus,1000);
-    window.setInterval(refreshTelemetry,1000);
-    window.setInterval(refreshTelemetryHistory,15000);
-    window.setInterval(() => { if (state.activePage === "weather") refreshWeather(); },20000);
-    window.setInterval(() => { if (state.activePage === "files" && !state.filesUploadPending) refreshFiles(); },15000);
-    window.setInterval(() => { if (state.activePage === "users") refreshClients(); },1000);
-    window.setInterval(() => {
-      if (state.activePage === "terminal" && !state.terminalLogPaused) refreshTerminalLogs();
-    },1000);
-    window.setInterval(pollAuthenticationRestore, 5000);
+    if (WEBSITE_ICON_GLYPH_DEMO_MODE) {
+      startWebsiteIconGlyphTest();
+    } else if (!WEBSITE_STATIC_DEMO_MODE) {
+      void loadWebsiteIconGlyphTestConfig();
+    }
+    if (WEBSITE_STATIC_DEMO_MODE) {
+      /* The generated static preview is intentionally API-free. Reveal the
+       * dashboard without creating a fake authenticated device session. */
+      $("#auth-gate").hidden = true;
+      $("#app-shell").hidden = false;
+      $("#auth-user-chip").hidden = true;
+      $("#logout-button").hidden = true;
+      $("#topbar-connect-text").textContent = "STATIC PREVIEW";
+      $("#sidebar-status-title").textContent = "Static preview";
+      $("#sidebar-status-caption").textContent = "No ESP32-S3 connection";
+      $("#device-live-dot").classList.remove("online");
+      $("#sidebar-status-dot").classList.remove("online");
+      const locationPanel = $("#weather-location-form")?.closest(".panel");
+      if (locationPanel) locationPanel.hidden = true;
+      $("#weather-refresh-button").hidden = true;
+    } else {
+      loadAuthStatus();
+      window.setInterval(refreshStatus,1000);
+      window.setInterval(refreshTelemetry,1000);
+      window.setInterval(refreshTelemetryHistory,15000);
+      window.setInterval(() => { if (state.activePage === "weather") refreshWeather(); },20000);
+      window.setInterval(() => { if (state.activePage === "files" && !state.filesUploadPending) refreshFiles(); },15000);
+      window.setInterval(() => { if (state.activePage === "users") refreshClients(); },1000);
+      window.setInterval(() => {
+        if (state.activePage === "terminal" && !state.terminalLogPaused) refreshTerminalLogs();
+      },1000);
+      window.setInterval(pollAuthenticationRestore, 5000);
+    }
   }
 
   document.addEventListener("DOMContentLoaded",init,{once:true});

@@ -1,4 +1,14 @@
   "use strict";
+  /* Local-only demo switch for website/preview. The embedded board's web
+   * test switch is supplied by /api/ui/icon-test from project_config.h. */
+  const WEBSITE_ICON_GLYPH_DEMO_MODE = false;
+  let WEBSITE_ICON_GLYPH_TEST_MODE = WEBSITE_ICON_GLYPH_DEMO_MODE;
+  /* Only the generated static preview carries this marker and bypasses login. */
+  const WEBSITE_STATIC_DEMO_MODE =
+    WEBSITE_ICON_GLYPH_DEMO_MODE &&
+    document.documentElement.dataset.staticDemo === "true";
+  let websiteIconGlyphTestStep = 0;
+
   const state = {
     status: null, apiAvailable: false, pending: false,
     telemetry: null, telemetryPending: false,

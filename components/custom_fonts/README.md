@@ -6,8 +6,11 @@ application UI.
 ## Included variants
 
 - Inter: 8, 10, 12, 14, 16, 20 and 24 px; Regular, Medium, Semibold and Bold.
-- Material Symbols Rounded: weather and humidity subsets, plus the 20 px
-  `terminal` glyph (U+EB8E) for the LVGL sidebar.
+- Material Symbols Rounded: weather and humidity subsets, the 20 px
+  `terminal` glyph (U+EB8E), and the filled `groups` / `terminal_2`
+  sidebar glyphs.
+- Material Symbols Sharp: filled `folder_open` (U+E2C8), rasterized at
+  20 px with 1 bit per pixel to match the web dashboard's File Lists icon.
 - Terminal text: 9 px DejaVu Sans Mono, embedded for the web terminal's
   `ui-monospace, SFMono-Regular, Menlo, monospace` fallback stack.
 
@@ -37,6 +40,10 @@ lv_obj_set_style_text_font(terminal_label,
 
 lv_obj_set_style_text_font(icon_label,
                            custom_font_get_material_terminal(),
+                           0);
+
+lv_obj_set_style_text_font(file_lists_icon,
+                           custom_font_get_material_folder_open(),
                            0);
 ```
 

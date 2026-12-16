@@ -54,6 +54,16 @@ lvgl_ui/
 - `ui_language`, `ui_theme`, and `ui_time_format` own user-facing presentation preferences.
 - `ui_components` provides reusable component styling and construction helpers.
 
+## Battery and weather glyph test
+
+Set `SIBOS_MACRO_LVGL_UI_ICON_GLYPH_TEST_MODE` to `1` in
+`components/common/include/project_config.h` for the physical ESP32-S3, or
+set `SIBOS_MACRO_QEMU_LVGL_UI_ICON_GLYPH_TEST_MODE` to `1` for QEMU. The
+selected `SIBOS_CFG_LVGL_UI_ICON_GLYPH_TEST_MODE` cycles the sidebar battery
+fill, MCU battery font symbols, sidebar Material weather glyphs, and
+Weather-page Twemoji artwork once per second. Both switches default to `0`.
+The timer callbacks run on LVGL's Core-1 timer loop.
+
 ## Core ownership
 
 All LVGL object creation, mutation, timers, and event handling must run on the LVGL-owning Core 1 task. Do not call LVGL APIs from Core 0, Wi-Fi event callbacks, sensor driver callbacks, or ISRs.

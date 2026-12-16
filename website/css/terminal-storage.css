@@ -6,8 +6,14 @@
 .terminal-log-actions{display:flex;align-items:center;gap:12px;flex:0 0 auto}
 .terminal-log-actions .text-button{padding:5px 0}
 .terminal-log-filters{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:11px 17px;border-bottom:1px solid var(--border)}
-.terminal-filter{min-height:27px;padding:0 10px;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:7px;font-size:8px;font-weight:850;letter-spacing:.08em;cursor:pointer}
-.terminal-filter.active{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--card));border-color:color-mix(in srgb,var(--accent) 48%,var(--border))}
+.terminal-filter{min-width:0;min-height:27px;flex:1 1 0;padding:0 10px;color:var(--filter-color);background:color-mix(in srgb,var(--filter-color) 5%,var(--card));border:1px solid color-mix(in srgb,var(--filter-color) 30%,var(--border));border-radius:7px;font-size:8px;font-weight:850;letter-spacing:.08em;text-align:center;white-space:nowrap;cursor:pointer;transition:color .16s ease,background-color .16s ease,border-color .16s ease}
+.terminal-filter[data-terminal-filter="all"]{--filter-color:#38bdf8}
+.terminal-filter[data-terminal-filter="I"]{--filter-color:var(--green)}
+.terminal-filter[data-terminal-filter="W"]{--filter-color:var(--orange)}
+.terminal-filter[data-terminal-filter="E"]{--filter-color:var(--red)}
+.terminal-filter:not(.active):not([aria-pressed="true"]){background:color-mix(in srgb,var(--filter-color) 9%,var(--card));border-color:color-mix(in srgb,var(--filter-color) 74%,var(--border))}
+.terminal-filter:not(.active):not([aria-pressed="true"]):hover{background:color-mix(in srgb,var(--filter-color) 16%,var(--card));border-color:var(--filter-color)}
+.terminal-filter.active,.terminal-filter[aria-pressed="true"]{color:#080D18;background-color:var(--filter-color);border-color:var(--filter-color);box-shadow:inset 0 0 0 1px color-mix(in srgb,#080D18 14%,transparent)}
 .terminal-log-status{margin-left:auto;color:var(--muted);font-size:8px;font-weight:700;text-align:right}
 .terminal-log-window{min-height:210px;max-height:460px;padding:10px 15px;overflow:auto;background:var(--card);font:10px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;scrollbar-gutter:stable}
 .terminal-log-entry{display:grid;grid-template-columns:76px 24px minmax(0,1fr);align-items:start;gap:9px;padding:3px 1px;border-bottom:1px solid color-mix(in srgb,var(--border) 55%,transparent)}

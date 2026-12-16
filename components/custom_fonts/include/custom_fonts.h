@@ -19,6 +19,8 @@ const lv_font_t *custom_font_get(uint8_t size_px, custom_font_weight_t weight);
 const lv_font_t *custom_font_get_material_weather(void);
 const lv_font_t *custom_font_get_material_humidity(void);
 const lv_font_t *custom_font_get_material_terminal(void);
+const lv_font_t *custom_font_get_material_sidebar(void);
+const lv_font_t *custom_font_get_material_folder_open(void);
 const lv_font_t *custom_font_get_terminal_monospace(void);
 
 #ifdef __cplusplus

@@ -48,6 +48,7 @@ The configuration headers mirror project-owned application options from the comp
 | Sensors and peripherals | Device monitor, polling/retry policy, INA226, DS3231, temperature sensors, SD, PZEM |
 | Wi-Fi manager | Radio mode, startup diagnostics, AP SSID/password, timezone |
 | HTTP web server | Enable, port, HTTP task stack |
+| Battery/weather icon tests | Physical LVGL UI and embedded web-server gallery switches, plus an independent QEMU LVGL switch, in project_config.h; the standalone website preview has its own JavaScript-only switch |
 | Graphics test suite | Source-selection switches live in project_build_config.h; runtime/test behavior settings remain in project_config.h |
 | Terminal device test suite | Source-selection switches live in project_build_config.h; USB Serial/JTAG behavior and polling values remain in project_config.h |
 | ILI9341 light-theme palette | Physical-display background, panel, border, muted text, switch knob and chart-grid RGB888 colors (C-macros for `*_test`; Kconfig for other presets) |

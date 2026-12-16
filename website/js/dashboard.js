@@ -415,13 +415,15 @@
 
   function updateBatteryIcons(data) {
     const batteries = [
-      { key: "main", source: data && data.main_battery, maxWidth: 15 },
-      { key: "mcu", source: data && data.mcu_battery, maxWidth: 9 },
-      { key: "mcu-hero", source: data && data.mcu_battery, maxWidth: 72 }
+      { key: "main", source: data && data.main_battery, maxWidth: 16 },
+      { key: "mcu", source: data && data.mcu_battery, maxWidth: 11.6 },
+      { key: "mcu-hero", source: data && data.mcu_battery, maxWidth: 62.64 }
     ];
+    const testPercent = (websiteIconGlyphTestStep % 7) * (100 / 6);
     batteries.forEach(({ key, source, maxWidth }) => {
       const valid = source && source.soc_valid === true;
-      const percent = valid ? Number(source.soc_percent) : NaN;
+      const percent = WEBSITE_ICON_GLYPH_TEST_MODE
+        ? testPercent : (valid ? Number(source.soc_percent) : NaN);
       const usable = Number.isFinite(percent) && percent >= 0 && percent <= 100;
       const width = usable ? maxWidth * percent / 100 : 0;
       document.querySelectorAll('[data-battery-fill="' + key + '"]').forEach(fill => {

@@ -17,10 +17,11 @@
 The browser UI source of truth is this directory:
 
 - `index.html` — responsive dashboard, page sections and authentication gate.
-- `css/` — ordered CSS sections: `base-dashboard.css`, `clients-storage.css`, `theme-components.css`, `accounts.css`, `terminal-storage.css` and `weather.css`.
+- `css/` — ordered CSS sections: `fontawesome.css`, `base-dashboard.css`, `clients-storage.css`, `theme-components.css`, `accounts.css`, `terminal-storage.css` and `weather.css`.
 - `js/` — ordered JavaScript sections: `core.js`, `weather.js`, `dashboard.js`, `storage.js`, `clients.js`, `accounts.js`, `controls-auth.js`, `terminal.js` and `app.js`.
+- `webfonts/` — locally hosted Font Awesome Free Solid webfont and its license. The CSS deliberately includes only the glyph mappings used by this dashboard.
 
-The CSS and JavaScript source files are concatenated by `components/web_server/CMakeLists.txt` during CMake configuration. Firmware still embeds and serves exactly one `/css/style.css` and one `/js/app.js` asset. This keeps the browser request count, existing HTTP routes, content-security policy, and shared JavaScript scope unchanged while making the source easier to maintain. CMake tracks the source modules as configure dependencies, so editing a module regenerates the embedded bundle on the next build.
+The CSS and JavaScript source files are concatenated by `components/web_server/CMakeLists.txt` during CMake configuration. Firmware embeds and serves one `/css/style.css` bundle and one `/js/app.js` bundle, plus the locally hosted `/webfonts/fa-solid-900-v2.woff2` Font Awesome asset. The browser does not depend on an external icon CDN, and the existing same-origin content-security policy remains in place. CMake tracks the source modules and font file as configure dependencies, so edits are picked up on the next build.
 
 Keep the module order in CMake intact: the CSS order preserves the original cascade, and the JavaScript order preserves the original single IIFE/private scope. The last JavaScript module contains the event binding and initialization entry point.
 
@@ -52,6 +53,26 @@ python3 -m http.server 8080 --directory website/preview
 ```
 
 Open `http://localhost:8080`. The preview does not provide the firmware authentication service, device APIs, telemetry, storage listing or GPIO control.
+
+### Standalone icon-glyph test
+
+For a board-free local demo, set `WEBSITE_ICON_GLYPH_DEMO_MODE` to
+`true` near the top of `js/core.js`, run `python3 website/build_preview.py`,
+and serve `website/preview` as above. The generated preview is marked as a
+static demo, so it opens the dashboard without contacting an authentication or
+device API. The browser cycles all battery fill levels, navigation weather
+Font Awesome icons, and a 24-card gallery of weather emoji glyphs once per
+second. This JavaScript-only demo does not require an ESP32-S3 or live
+weather/telemetry APIs. The preview marker is not added to the embedded
+`website/index.html`, so the board's login gate remains unchanged.
+
+To run the same JavaScript glyph gallery when the website is served by the
+physical ESP32-S3, set `SIBOS_MACRO_WEB_SERVER_ICON_GLYPH_TEST_MODE` to `1`
+in `components/common/include/project_config.h`. The browser reads the
+read-only `/api/ui/icon-test` setting and starts the gallery; all gallery
+content and animation remain in the website JavaScript. Set the C macro back
+to `0` when finished. The local preview switch and board switch are
+independent.
 
 ## Weather page and Open-Meteo API
 
