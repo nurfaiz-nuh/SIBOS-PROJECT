@@ -240,10 +240,33 @@
             </div>
             <p class="metric-foot weather-hourly-rain-note">Each card shows the local hour, weather condition, precipitation probability and expected amounts. Cloud cover and relative humidity are measured at the listed time.</p>
           </section>
-          <section class="panel chart-panel weather-solar-chart-panel">
-            <div class="panel-heading"><div><span class="eyebrow">HOURLY SOLAR RESOURCE</span><h3>Solar radiation profile</h3><p>Global horizontal and panel-plane irradiance · W/m²</p></div><span class="weather-source">TODAY · HOURLY</span></div>
-            <div class="weather-chart-legend"><span><i class="ghi"></i> GHI · horizontal</span><span><i class="gti"></i> GTI · 10° south-facing panel</span></div>
-            <div class="weather-solar-chart"><svg id="weather-solar-chart" viewBox="0 0 900 250" role="img" aria-label="Hourly global horizontal and tilted solar irradiance"><path class="weather-chart-grid" d="M0 25H900M0 75H900M0 125H900M0 175H900M0 225H900"/><path id="weather-ghi-line" class="weather-chart-line ghi" d=""/><path id="weather-gti-line" class="weather-chart-line gti" d=""/><g class="weather-chart-axis"><text x="8" y="244">00</text><text x="225" y="244">06</text><text x="448" y="244">12</text><text x="673" y="244">18</text><text x="884" y="244" text-anchor="end">24</text></g></svg><div class="weather-chart-empty" id="weather-solar-chart-empty">Waiting for hourly solar data</div></div>
+          <section class="panel chart-panel weather-trend-chart-panel">
+            <div class="panel-heading">
+              <div><span class="eyebrow">30-DAY WEATHER</span><h3>Hourly weather trends</h3><p>Solar irradiance, temperature, wind, humidity and precipitation · normalized per metric</p></div>
+              <span class="weather-source">31-DAY HOURLY DATA</span>
+            </div>
+            <div class="weather-trend-toolbar">
+              <div class="weather-trend-series" id="weather-chart-series-controls" role="group" aria-label="Toggle weather chart series">
+                <button class="weather-series-toggle active" type="button" data-weather-series="global_tilted_irradiance" aria-pressed="true" style="--series-color:#A855F7">GTI</button>
+                <button class="weather-series-toggle active" type="button" data-weather-series="shortwave_radiation" aria-pressed="true" style="--series-color:#EC4899">GHI</button>
+                <button class="weather-series-toggle active" type="button" data-weather-series="temperature_2m" aria-pressed="true" style="--series-color:#EF4444">TEMP</button>
+                <button class="weather-series-toggle active" type="button" data-weather-series="wind_speed_10m" aria-pressed="true" style="--series-color:#F97316">WIND</button>
+                <button class="weather-series-toggle active" type="button" data-weather-series="relative_humidity_2m" aria-pressed="true" style="--series-color:#CA8A04">RH</button>
+                <button class="weather-series-toggle active" type="button" data-weather-series="precipitation_probability" aria-pressed="true" style="--series-color:#22C55E">RAIN%</button>
+                <button class="weather-series-toggle active" type="button" data-weather-series="precipitation" aria-pressed="true" style="--series-color:#3B82F6">PRECIP</button>
+              </div>
+              <div class="weather-trend-navigation" role="group" aria-label="Select 15-day chart span">
+                <button class="weather-chart-arrow" id="weather-chart-previous" type="button" aria-label="Previous 15-day span" disabled>‹</button>
+                <span id="weather-chart-span-label">7 PAST · TODAY · 7 AHEAD</span>
+                <button class="weather-chart-arrow" id="weather-chart-next" type="button" aria-label="Next 15-day span">›</button>
+              </div>
+            </div>
+            <div class="weather-trend-plot" id="weather-trend-viewport" role="img" aria-label="Interactive 30-day hourly weather trend chart. Swipe horizontally to change the 15-day span.">
+              <svg id="weather-trend-svg" viewBox="0 0 900 250" aria-hidden="true"></svg>
+              <div class="weather-trend-empty" id="weather-trend-empty">Waiting for hourly weather data</div>
+            </div>
+            <div class="weather-trend-date-axis" id="weather-chart-date-labels" aria-hidden="true"></div>
+            <p class="weather-trend-note">Swipe the chart or use the arrows to move between fixed 15-day spans. Toggle each metric to show or hide its colored line.</p>
           </section>
           <section class="panel weather-forecast-panel">
             <div class="panel-heading"><div><span class="eyebrow">15-DAY DAILY SERIES</span><h3>Previous 7 days and next 7 days</h3><p>Seven archived forecast days, today, and seven forecast days ahead.</p></div><span class="weather-source" id="weather-count">15 DAYS</span></div>

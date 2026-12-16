@@ -1,3 +1,28 @@
+  const WEATHER_CHART_SERIES = [
+    {key:"global_tilted_irradiance", label:"GTI", min:0, max:1200, color:"#A855F7"},
+    {key:"shortwave_radiation", label:"GHI", min:0, max:1200, color:"#EC4899"},
+    {key:"temperature_2m", label:"TEMP", min:-10, max:50, color:"#EF4444"},
+    {key:"wind_speed_10m", label:"WIND", min:0, max:100, color:"#F97316"},
+    {key:"relative_humidity_2m", label:"RH", min:0, max:100, color:"#CA8A04"},
+    {key:"precipitation_probability", label:"RAIN%", min:0, max:100, color:"#22C55E"},
+    {key:"precipitation", label:"PRECIP", min:0, max:20, color:"#3B82F6"}
+  ];
+  const WEATHER_CHART_START_OFFSETS = [-15, -7, 0];
+  const WEATHER_CHART_WINDOW_HOURS = 15 * 24;
+  const WEATHER_CHART_WINDOW_DAYS = WEATHER_CHART_WINDOW_HOURS / 24;
+  const WEATHER_CHART_HEIGHT = 250;
+  const WEATHER_CHART_PLOT_TOP = 15;
+  const WEATHER_CHART_PLOT_BOTTOM = 218;
+  const WEATHER_CHART_INSET = 40;
+  const WEATHER_CHART_SPAN = 920;
+  const weatherChartState = {
+    hourly:null, dailyDates:[], todayDate:"", todayDailyIndex:-1,
+    todayHourlyIndex:-1, windowStarts:[0,0,0], windowIndex:1,
+    viewportWidth:0, step:0, resizeObserver:null,
+    visible:Object.fromEntries(WEATHER_CHART_SERIES.map(series => [series.key, true])),
+    touchStart:null
+  };
+
   function readWeatherLocation() {
     try {
       const saved = JSON.parse(storageGet(WEATHER_LOCATION_STORAGE_KEY) || "null");
@@ -144,11 +169,25 @@
       localTag.textContent = translateValue("LOCAL");
       top.append(time, localTag);
 
+      const weatherRow = document.createElement("div");
+      weatherRow.className = "weather-hour-weather-row";
       const icon = document.createElement("div");
       icon.className = "weather-hour-icon";
       icon.setAttribute("role", "img");
       icon.setAttribute("aria-label", translateValue(condition.label));
       icon.textContent = condition.symbol;
+
+      const temperature = document.createElement("strong");
+      temperature.className = "weather-hour-temperature";
+      const temperatureValue = hourly.temperature_2m?.[index];
+      temperature.textContent = weatherNumber(temperatureValue, 0) + "°C";
+      const temperatureValid = typeof temperatureValue === "number" &&
+        Number.isFinite(temperatureValue);
+      const temperatureHeat = temperatureValid
+        ? Math.max(0, Math.min(1, (temperatureValue - 23) / 7)) : 0;
+      temperature.style.color =
+        `color-mix(in srgb, var(--weather-temp-hot-color) ${Math.round(temperatureHeat * 100)}%, var(--text))`;
+      weatherRow.append(icon, temperature);
 
       const label = document.createElement("div");
       label.className = "weather-hour-condition";
@@ -158,7 +197,7 @@
       chance.className = "weather-hour-chance";
       const chanceValue = document.createElement("strong");
       const chancePercent = Math.max(0, Math.min(100, Number(probability) || 0));
-      chanceValue.style.color = `color-mix(in srgb, var(--accent) ${chancePercent}%, #fff)`;
+      chanceValue.style.color = `color-mix(in srgb, var(--weather-rain-accent) ${chancePercent}%, var(--text))`;
       chanceValue.textContent = weatherNumber(probability, 0) + "%";
       const chanceLabel = document.createElement("span");
       chanceLabel.textContent = translateValue("rain chance");
@@ -181,7 +220,7 @@
       const details = document.createElement("div");
       details.className = "weather-hour-details";
       details.innerHTML = "<span>☁ " + weatherNumber(cloud, 0) + "%</span><span>💧 " + weatherNumber(humidity, 0) + "% RH</span>";
-      card.append(top, icon, label, chance, chanceLine, rainRow, details);
+      card.append(top, weatherRow, label, chance, chanceLine, rainRow, details);
       body.append(card);
     });
     count.textContent = translateValue(indexes.length + " HOURS");
@@ -215,31 +254,335 @@
     return validHours >= 20 ? sumWh / 1000 : null;
   }
 
-  function renderWeatherSolarChart(hourly, date) {
-    const ghiPath = $("#weather-ghi-line"), gtiPath = $("#weather-gti-line");
-    const empty = $("#weather-solar-chart-empty");
-    if (!hourly || !Array.isArray(hourly.time)) {
-      ghiPath.setAttribute("d", ""); gtiPath.setAttribute("d", ""); empty.hidden = false; return;
+  function weatherChartClamp(value, minimum, maximum) {
+    return Math.max(minimum, Math.min(maximum, value));
+  }
+
+  function weatherChartHasFiniteValues(hourly, key) {
+    const values = hourly && hourly[key];
+    return Array.isArray(values) && values.some(value =>
+      typeof value === "number" && Number.isFinite(value));
+  }
+
+  function weatherChartUpdateEmpty() {
+    const empty = $("#weather-trend-empty");
+    const svg = $("#weather-trend-svg");
+    if (!empty || !svg) return;
+    const anyData = WEATHER_CHART_SERIES.some(series =>
+      weatherChartHasFiniteValues(weatherChartState.hourly, series.key));
+    const anyVisible = WEATHER_CHART_SERIES.some(series =>
+      weatherChartState.visible[series.key] &&
+      weatherChartHasFiniteValues(weatherChartState.hourly, series.key));
+    empty.textContent = translateValue(anyData
+      ? "Select a metric to display"
+      : "Waiting for hourly weather data");
+    empty.hidden = anyVisible;
+    svg.style.visibility = anyVisible ? "visible" : "hidden";
+  }
+
+  function weatherChartSupportsAllWindows() {
+    const times = weatherChartState.hourly && weatherChartState.hourly.time;
+    /* The right-hand window ends at hour 719 (30 days after the first point). */
+    return Array.isArray(times) &&
+      times.length >= WEATHER_CHART_WINDOW_HOURS + 360;
+  }
+
+  function weatherChartUpdateControls() {
+    const previous = $("#weather-chart-previous");
+    const next = $("#weather-chart-next");
+    const label = $("#weather-chart-span-label");
+    const allWindowsAvailable = weatherChartSupportsAllWindows();
+    if (previous) previous.disabled =
+      !allWindowsAvailable || weatherChartState.windowIndex <= 0;
+    if (next) next.disabled =
+      !allWindowsAvailable || weatherChartState.windowIndex >= 2;
+    if (label) {
+      const labels = [
+        "15 DAYS BEFORE · TODAY",
+        "7 PAST · TODAY · 7 AHEAD",
+        "TODAY · 15 DAYS AHEAD"
+      ];
+      label.textContent = translateValue(labels[weatherChartState.windowIndex] || labels[1]);
     }
-    const indexes = hourly.time.map((time, index) => typeof time === "string" && time.slice(0, 10) === date ? index : -1).filter(index => index >= 0);
-    const ghi = indexes.map(index => hourly.shortwave_radiation?.[index]);
-    const gti = indexes.map(index => hourly.global_tilted_irradiance?.[index]);
-    const all = ghi.concat(gti).filter(value => typeof value === "number" && Number.isFinite(value));
-    if (indexes.length < 12 || all.length < 12) {
-      ghiPath.setAttribute("d", ""); gtiPath.setAttribute("d", ""); empty.hidden = false; return;
-    }
-    const maximum = Math.max(100, ...all);
-    const makePath = values => {
-      let path = "", connected = false;
-      values.forEach((value, index) => {
-        if (typeof value !== "number" || !Number.isFinite(value)) { connected = false; return; }
-        const x = indexes.length <= 1 ? 0 : index / (indexes.length - 1) * 900;
-        const y = 220 - Math.max(0, value) / maximum * 195;
-        path += (connected ? " L" : "M") + x.toFixed(1) + " " + y.toFixed(1); connected = true;
+    const controls = $("#weather-chart-series-controls");
+    if (controls) {
+      controls.querySelectorAll("[data-weather-series]").forEach(button => {
+        const series = WEATHER_CHART_SERIES.find(item =>
+          item.key === button.dataset.weatherSeries);
+        if (series) button.style.setProperty("--series-color", series.color);
+        const active = weatherChartState.visible[button.dataset.weatherSeries] !== false;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", active ? "true" : "false");
       });
-      return path;
-    };
-    ghiPath.setAttribute("d", makePath(ghi)); gtiPath.setAttribute("d", makePath(gti)); empty.hidden = true;
+    }
+  }
+
+  function weatherChartUpdateDateAxis() {
+    const axis = $("#weather-chart-date-labels");
+    const viewport = $("#weather-trend-viewport");
+    if (!axis || !viewport) return;
+    axis.replaceChildren();
+    const dates = weatherChartState.dailyDates;
+    const hourly = weatherChartState.hourly;
+    if (!hourly || !Array.isArray(hourly.time) || dates.length === 0) return;
+
+    const startPoint = weatherChartState.windowStarts[weatherChartState.windowIndex] || 0;
+    const startDate = typeof hourly.time[startPoint] === "string"
+      ? hourly.time[startPoint].slice(0, 10) : "";
+    let firstDay = dates.indexOf(startDate);
+    if (firstDay < 0) {
+      firstDay = weatherChartClamp(
+        weatherChartState.todayDailyIndex +
+          WEATHER_CHART_START_OFFSETS[weatherChartState.windowIndex],
+        0, dates.length - 1);
+    }
+    const dayCount = Math.min(
+      WEATHER_CHART_WINDOW_DAYS, dates.length - firstDay);
+    if (dayCount <= 0) return;
+
+    const width = Math.max(1, viewport.clientWidth || weatherChartState.viewportWidth || 900);
+    /* A compact MM/DD label fits comfortably in a 60px day cell. */
+    let tickCount = Math.min(15, Math.floor(width / 60));
+    if (tickCount % 2 === 0) tickCount -= 1;
+    tickCount = Math.max(3, tickCount);
+    tickCount = Math.min(tickCount, dayCount);
+    if (tickCount % 2 === 0) tickCount -= 1;
+
+    const locale = state.language === "id" ? "id-ID" : "en-US";
+    for (let tick = 0; tick < tickCount; ++tick) {
+      const dayOffset = Math.round(
+        (dayCount - 1) * tick / Math.max(1, tickCount - 1));
+      const dayIndex = firstDay + dayOffset;
+      const date = dates[dayIndex];
+      const parsed = new Date(date + "T12:00:00Z");
+      const label = document.createElement("span");
+      label.textContent = Number.isNaN(parsed.getTime()) ? date :
+        new Intl.DateTimeFormat(locale, {
+          timeZone:"UTC", month:"2-digit", day:"2-digit"
+        }).format(parsed);
+      if (date === weatherChartState.todayDate) {
+        label.classList.add("today");
+        label.setAttribute("aria-label", translateValue("TODAY") + " " + label.textContent);
+      }
+      label.style.gridColumn = String(dayOffset + 1);
+      label.style.textAlign = "center";
+      axis.append(label);
+    }
+    axis.style.gridTemplateColumns = "repeat(" +
+      dayCount + ", minmax(0, 1fr))";
+  }
+
+  function weatherChartUpdatePosition(animate) {
+    const viewport = $("#weather-trend-viewport");
+    const svg = $("#weather-trend-svg");
+    if (!viewport || !svg) return;
+    const startPoint = weatherChartState.windowStarts[weatherChartState.windowIndex] || 0;
+    const offset = startPoint * weatherChartState.step;
+    svg.style.transition = animate
+      ? "transform 320ms cubic-bezier(.22,.61,.36,1)"
+      : "none";
+    svg.style.transform = "translate3d(" + (-offset).toFixed(2) + "px,0,0)";
+    if (!animate) {
+      window.requestAnimationFrame(() => svg.style.removeProperty("transition"));
+    }
+    weatherChartUpdateControls();
+    weatherChartUpdateDateAxis();
+  }
+
+  function weatherChartSetWindow(index, animate = true) {
+    if (!weatherChartSupportsAllWindows() || index < 0 || index > 2 ||
+        index === weatherChartState.windowIndex) return;
+    weatherChartState.windowIndex = index;
+    weatherChartUpdatePosition(animate);
+  }
+
+  function weatherChartRender() {
+    const viewport = $("#weather-trend-viewport");
+    const svg = $("#weather-trend-svg");
+    if (!viewport || !svg) return;
+
+    const hourly = weatherChartState.hourly;
+    const times = hourly && Array.isArray(hourly.time) ? hourly.time : [];
+    const totalPoints = times.length;
+    const viewportWidth = Math.max(240, Math.round(viewport.clientWidth || 900));
+    const step = viewportWidth / WEATHER_CHART_WINDOW_HOURS;
+    const fullWidth = Math.max(viewportWidth, step * Math.max(1, totalPoints));
+    weatherChartState.viewportWidth = viewportWidth;
+    weatherChartState.step = step;
+
+    svg.replaceChildren();
+    svg.setAttribute("viewBox", "0 0 " + fullWidth.toFixed(2) + " " + WEATHER_CHART_HEIGHT);
+    svg.style.width = fullWidth.toFixed(2) + "px";
+    svg.style.height = WEATHER_CHART_HEIGHT + "px";
+
+    if (totalPoints >= 2) {
+      const namespace = "http://www.w3.org/2000/svg";
+      const makeSvg = name => document.createElementNS(namespace, name);
+      const grid = makeSvg("g");
+      grid.setAttribute("class", "weather-trend-grid");
+
+      for (let line = 0; line <= 4; ++line) {
+        const y = WEATHER_CHART_PLOT_TOP +
+          (WEATHER_CHART_PLOT_BOTTOM - WEATHER_CHART_PLOT_TOP) * line / 4;
+        const path = makeSvg("path");
+        path.setAttribute("d", "M0 " + y.toFixed(2) + "H" + fullWidth.toFixed(2));
+        grid.append(path);
+      }
+      for (let point = 0; point < totalPoints; point += 24) {
+        const x = point * step;
+        const line = makeSvg("path");
+        line.setAttribute("d", "M" + x.toFixed(2) + " " +
+          WEATHER_CHART_PLOT_TOP + "V" + WEATHER_CHART_PLOT_BOTTOM);
+        grid.append(line);
+      }
+      svg.append(grid);
+
+      WEATHER_CHART_SERIES.forEach(series => {
+        const values = hourly[series.key];
+        const path = makeSvg("path");
+        path.setAttribute("class", "weather-trend-line");
+        path.setAttribute("data-weather-series-line", series.key);
+        path.setAttribute("stroke", series.color);
+        path.style.display = weatherChartState.visible[series.key] ? "" : "none";
+
+        let data = "";
+        let connected = false;
+        if (Array.isArray(values)) {
+          const count = Math.min(totalPoints, values.length);
+          for (let point = 0; point < count; ++point) {
+            const value = values[point];
+            if (typeof value !== "number" || !Number.isFinite(value)) {
+              connected = false;
+              continue;
+            }
+            const clamped = weatherChartClamp(value, series.min, series.max);
+            const normalized = WEATHER_CHART_INSET +
+              ((clamped - series.min) / (series.max - series.min)) *
+                WEATHER_CHART_SPAN;
+            const x = point * step;
+            const y = WEATHER_CHART_PLOT_BOTTOM -
+              normalized / 1000 *
+                (WEATHER_CHART_PLOT_BOTTOM - WEATHER_CHART_PLOT_TOP);
+            data += (connected ? " L" : "M") +
+              x.toFixed(2) + " " + y.toFixed(2);
+            connected = true;
+          }
+        }
+        path.setAttribute("d", data);
+        svg.append(path);
+      });
+
+      if (weatherChartState.todayHourlyIndex >= 0 &&
+          weatherChartState.todayHourlyIndex < totalPoints) {
+        const today = makeSvg("path");
+        const x = weatherChartState.todayHourlyIndex * step;
+        today.setAttribute("class", "weather-trend-today-marker");
+        today.setAttribute("d", "M" + x.toFixed(2) + " " +
+          WEATHER_CHART_PLOT_TOP + "V" + WEATHER_CHART_PLOT_BOTTOM);
+        svg.append(today);
+      }
+    }
+
+    weatherChartUpdatePosition(false);
+    weatherChartUpdateEmpty();
+  }
+
+  function renderWeatherTrendChart(hourly, daily, timezone, todayIndex) {
+    const times = hourly && Array.isArray(hourly.time) ? hourly.time : [];
+    const dates = daily && Array.isArray(daily.time) ? daily.time : [];
+    const clock = weatherCurrentLocalHour(timezone);
+    const todayDate = dates[todayIndex] || clock.date;
+    let resolvedDailyIndex = dates.indexOf(todayDate);
+    if (resolvedDailyIndex < 0) resolvedDailyIndex = Number.isInteger(todayIndex) ? todayIndex : -1;
+
+    let todayHourlyIndex = times.findIndex(timestamp =>
+      typeof timestamp === "string" && timestamp.slice(0, 10) === todayDate);
+    if (todayHourlyIndex < 0 && times.length && dates.length) {
+      const firstDay = dates.indexOf(String(times[0]).slice(0, 10));
+      if (firstDay >= 0 && resolvedDailyIndex >= 0) {
+        todayHourlyIndex = (resolvedDailyIndex - firstDay) * 24;
+      }
+    }
+    if (todayHourlyIndex < 0 && times.length >= WEATHER_CHART_WINDOW_HOURS) {
+      todayHourlyIndex = Math.floor((times.length - WEATHER_CHART_WINDOW_HOURS) / 2);
+    }
+
+    weatherChartState.hourly = times.length >= 2 ? hourly : null;
+    weatherChartState.dailyDates = dates;
+    weatherChartState.todayDate = todayDate;
+    weatherChartState.todayDailyIndex = resolvedDailyIndex;
+    weatherChartState.todayHourlyIndex = todayHourlyIndex;
+    const maximumStart = Math.max(0, times.length - WEATHER_CHART_WINDOW_HOURS);
+    weatherChartState.windowStarts = WEATHER_CHART_START_OFFSETS.map(offset =>
+      weatherChartClamp(
+        (todayHourlyIndex >= 0 ? todayHourlyIndex : 0) + offset * 24,
+        0, maximumStart));
+    weatherChartRender();
+  }
+
+  function bindWeatherChartEvents() {
+    const controls = $("#weather-chart-series-controls");
+    const previous = $("#weather-chart-previous");
+    const next = $("#weather-chart-next");
+    const viewport = $("#weather-trend-viewport");
+
+    if (controls) {
+      controls.addEventListener("click", event => {
+        const button = event.target.closest("[data-weather-series]");
+        if (!button) return;
+        const key = button.dataset.weatherSeries;
+        if (!(key in weatherChartState.visible)) return;
+        weatherChartState.visible[key] = !weatherChartState.visible[key];
+        const line = $("#weather-trend-svg").querySelector(
+          '[data-weather-series-line="' + key + '"]');
+        if (line) line.style.display = weatherChartState.visible[key] ? "" : "none";
+        weatherChartUpdateControls();
+        weatherChartUpdateEmpty();
+      });
+    }
+    if (previous) previous.addEventListener("click", () =>
+      weatherChartSetWindow(weatherChartState.windowIndex - 1, true));
+    if (next) next.addEventListener("click", () =>
+      weatherChartSetWindow(weatherChartState.windowIndex + 1, true));
+
+    if (viewport) {
+      viewport.addEventListener("pointerdown", event => {
+        if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+        weatherChartState.touchStart = {x:event.clientX, y:event.clientY};
+      });
+      viewport.addEventListener("pointerup", event => {
+        const start = weatherChartState.touchStart;
+        weatherChartState.touchStart = null;
+        if (!start) return;
+        const dx = event.clientX - start.x;
+        const dy = event.clientY - start.y;
+        if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+        weatherChartSetWindow(
+          weatherChartState.windowIndex + (dx < 0 ? 1 : -1), true);
+      });
+      viewport.addEventListener("pointercancel", () => {
+        weatherChartState.touchStart = null;
+      });
+      viewport.addEventListener("keydown", event => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        weatherChartSetWindow(
+          weatherChartState.windowIndex + (event.key === "ArrowRight" ? 1 : -1),
+          true);
+      });
+      viewport.tabIndex = 0;
+      if (typeof ResizeObserver === "function") {
+        weatherChartState.resizeObserver = new ResizeObserver(() => {
+          if (weatherChartState.hourly) weatherChartRender();
+        });
+        weatherChartState.resizeObserver.observe(viewport);
+      } else {
+        window.addEventListener("resize", () => {
+          if (weatherChartState.hourly) weatherChartRender();
+        }, {passive:true});
+      }
+    }
+    weatherChartUpdateControls();
   }
 
   function renderWeather(data) {
@@ -254,7 +597,7 @@
         ? translateValue("LAST REQUEST FAILED") : translateValue("NOT UPDATED");
       $("#weather-gti").textContent = "--";
       $("#weather-energy").textContent = "--";
-      renderWeatherSolarChart(null, "");
+      renderWeatherTrendChart(null, null, null, -1);
       renderWeatherHourlyRain(null, null);
       if (data && data.status === "not_configured") {
         $("#weather-today-title").textContent = translateValue("Set a forecast location");
@@ -264,7 +607,8 @@
 
     const daily = data.data.daily;
     const hourly = data.data.hourly;
-    renderWeatherHourlyRain(hourly, data.data.timezone || readWeatherLocation()?.timezone || "UTC");
+    const timezone = data.data.timezone || readWeatherLocation()?.timezone || "UTC";
+    renderWeatherHourlyRain(hourly, timezone);
     const panelWp = Number(data.solar_config?.panel_rated_power_wp) || 580;
     const panelKwp = panelWp / 1000;
     const panelPrPercent = Number(data.solar_config?.performance_ratio_percent) || 100;
@@ -276,7 +620,11 @@
     $("#weather-panel-pr").textContent = String(panelPrPercent);
     $("#weather-energy-foot").textContent = panelWp + " Wp · PR " + panelPrPercent + "%";
     const count = daily.time.length;
-    const todayIndex = count >= 8 ? 7 : Math.min(0, count - 1);
+    let todayIndex = daily.time.indexOf(weatherCurrentLocalHour(timezone).date);
+    if (todayIndex < 0) {
+      todayIndex = weatherChartClamp(
+        count >= 31 ? 15 : Math.floor(count / 2), 0, Math.max(0, count - 1));
+    }
     const todayGti = weatherDailySolarExposure(hourly, daily.time[todayIndex]);
     const todayGrossEnergy = todayGti === null ? null : todayGti * panelKwp * panelPr;
     const code = daily.weather_code && daily.weather_code[todayIndex];
@@ -294,8 +642,10 @@
     $("#weather-code").textContent = Number.isFinite(Number(code)) ? String(code) : "--";
     $("#weather-gti").textContent = weatherNumber(todayGti, 2);
     $("#weather-energy").textContent = weatherNumber(todayGrossEnergy, 2);
-    renderWeatherSolarChart(hourly, daily.time[todayIndex]);
-    $("#weather-count").textContent = translateValue(count + " DAYS");
+    renderWeatherTrendChart(hourly, daily, timezone, todayIndex);
+    const dailyStart = Math.max(0, Math.min(todayIndex - 7, count - 15));
+    const dailyEnd = Math.min(count, dailyStart + 15);
+    $("#weather-count").textContent = translateValue((dailyEnd - dailyStart) + " DAYS");
     $("#weather-updated").textContent = data.updated_ago_s === null
       ? translateValue(data.cache_restored ? "RESTORED FROM SD CARD" : "UPDATED")
       : translateValue("UPDATED " + Math.max(0, Math.floor(Number(data.updated_ago_s) / 60)) + " MIN AGO");
@@ -312,15 +662,18 @@
     const list = $("#weather-daily-list");
     list.replaceChildren();
     const locale = state.language === "id" ? "id-ID" : "en-US";
-    const dailyGrossEnergies = daily.time.map(date => {
+    const visibleDates = daily.time.slice(dailyStart, dailyEnd);
+    const dailyGrossEnergies = visibleDates.map(date => {
       const gti = weatherDailySolarExposure(hourly, date);
       return gti === null ? null : gti * panelKwp * panelPr;
     });
     const validGrossEnergies = dailyGrossEnergies.filter(value =>
       typeof value === "number" && Number.isFinite(value) && value >= 0);
     const maxGrossEnergy = validGrossEnergies.length ? Math.max(...validGrossEnergies) : 0;
-    daily.time.forEach((date, index) => {
-      const type = index < todayIndex ? "history" : index === todayIndex ? "today" : "future";
+    visibleDates.forEach((date, index) => {
+      const dailyIndex = dailyStart + index;
+      const type = dailyIndex < todayIndex ? "history" :
+        dailyIndex === todayIndex ? "today" : "future";
       const row = document.createElement("article");
       row.className = "weather-day " + type;
       const day = document.createElement("div");
@@ -361,17 +714,17 @@
 
       const values = document.createElement("div");
       values.className = "weather-day-values";
-      const ghiMj = daily.shortwave_radiation_sum?.[index];
+      const ghiMj = daily.shortwave_radiation_sum?.[dailyIndex];
       const dayGhi = typeof ghiMj === "number" && Number.isFinite(ghiMj) ? ghiMj / 3.6 : null;
       const valueItems = [
         ["PANEL GTI", weatherNumber(dayGti, 2) + " kWh/m²"],
         ["HORIZONTAL GHI", weatherNumber(dayGhi, 2) + " kWh/m²"],
         ["GROSS ENERGY", weatherNumber(dayGrossEnergy, 2) + " kWh"],
-        ["HIGH / LOW", weatherNumber(daily.temperature_2m_max?.[index]) + "° / " +
-          weatherNumber(daily.temperature_2m_min?.[index]) + "°C"],
-        ["RAIN CHANCE", weatherNumber(daily.precipitation_probability_max?.[index], 0) + "%"],
-        ["RAIN TOTAL", weatherNumber(daily.precipitation_sum?.[index]) + " mm"],
-        ["WIND", weatherNumber(daily.wind_speed_10m_max?.[index]) + " km/h"]
+        ["HIGH / LOW", weatherNumber(daily.temperature_2m_max?.[dailyIndex]) + "° / " +
+          weatherNumber(daily.temperature_2m_min?.[dailyIndex]) + "°C"],
+        ["RAIN CHANCE", weatherNumber(daily.precipitation_probability_max?.[dailyIndex], 0) + "%"],
+        ["RAIN TOTAL", weatherNumber(daily.precipitation_sum?.[dailyIndex]) + " mm"],
+        ["WIND", weatherNumber(daily.wind_speed_10m_max?.[dailyIndex]) + " km/h"]
       ];
       valueItems.forEach(([label, value]) => {
         const item = document.createElement("span");

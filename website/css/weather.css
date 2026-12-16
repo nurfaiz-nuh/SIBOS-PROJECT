@@ -233,7 +233,7 @@
   box-shadow:none;
 }
 .weather-hour-chance strong {
-  color:#fff;
+  color:var(--text);
   font-size:19px;
   font-weight:900;
   letter-spacing:-.04em;
@@ -290,4 +290,244 @@
 .history-controls {
   margin-top: 16px;
   margin-bottom: 16px;
+}
+
+/* Match LVGL's semantic accents and temperature heat scale in each theme. */
+.weather-hourly-rain-panel {
+  --weather-rain-accent:var(--accent);
+  --weather-temp-hot-color:#FBBF24;
+}
+html[data-theme="light"] .weather-hourly-rain-panel {
+  --weather-rain-accent:#0369A1;
+  --weather-temp-hot-color:#B45309;
+}
+
+/* Keep the condition icon on the left and the temperature on the far right. */
+.weather-hour-weather-row {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  min-height:46px;
+}
+.weather-hour-weather-row .weather-hour-icon {
+  flex:0 0 42px;
+  margin:0;
+}
+.weather-hour-temperature {
+  min-width:0;
+  margin-left:auto;
+  text-align:right;
+  font-size:24px;
+  font-weight:900;
+  letter-spacing:-.045em;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+
+/* Seven-series 30-day trend chart with a clipped, animated 15-day window. */
+.weather-trend-chart-panel {
+  overflow:hidden;
+}
+.weather-trend-toolbar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  margin-top:14px;
+  padding:0 17px 12px;
+}
+.weather-trend-series {
+  display:flex;
+  flex:1 1 auto;
+  min-width:0;
+  align-items:center;
+  gap:6px;
+  overflow-x:auto;
+  padding:2px 1px 4px;
+  scrollbar-width:none;
+  overscroll-behavior-x:contain;
+}
+.weather-trend-series::-webkit-scrollbar { display:none; }
+/* Bind each toggle directly to its matching chart-series color. */
+#weather-chart-series-controls .weather-series-toggle {
+  flex:1 1 0;
+  min-width:0;
+  min-height:27px;
+  padding:0 5px;
+  text-align:center;
+  white-space:nowrap;
+  color:var(--series-color);
+  background-color:color-mix(in srgb,var(--series-color) 16%,var(--card));
+  border:1px solid var(--series-color);
+  border-radius:7px;
+  font-size:8px;
+  font-weight:900;
+  letter-spacing:.035em;
+  cursor:pointer;
+  transition:background-color .15s ease,color .15s ease,border-color .15s ease,opacity .15s ease,box-shadow .15s ease;
+}
+#weather-chart-series-controls .weather-series-toggle.active,
+#weather-chart-series-controls .weather-series-toggle[aria-pressed="true"] {
+  color:#080D18;
+  background-color:var(--series-color);
+  border-color:var(--series-color);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,#080D18 14%,transparent);
+}
+#weather-chart-series-controls .weather-series-toggle:not(.active):not([aria-pressed="true"]) {
+  color:var(--series-color);
+  background-color:color-mix(in srgb,var(--series-color) 9%,var(--card));
+  border-color:color-mix(in srgb,var(--series-color) 74%,var(--border));
+}
+#weather-chart-series-controls .weather-series-toggle:focus-visible,
+.weather-chart-arrow:focus-visible {
+  outline:2px solid var(--accent);
+  outline-offset:2px;
+}
+.weather-trend-navigation {
+  display:flex;
+  flex:0 0 auto;
+  align-items:center;
+  justify-content:flex-end;
+  gap:7px;
+}
+.weather-trend-navigation>span {
+  min-width:145px;
+  color:var(--muted);
+  font-size:7px;
+  font-weight:850;
+  letter-spacing:.045em;
+  text-align:center;
+  white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.weather-chart-arrow {
+  display:grid;
+  place-items:center;
+  width:29px;
+  height:27px;
+  padding:0;
+  color:var(--text);
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:7px;
+  font-size:19px;
+  line-height:1;
+  cursor:pointer;
+  transition:background-color .15s ease,color .15s ease,border-color .15s ease,opacity .15s ease;
+}
+.weather-chart-arrow:hover:not(:disabled) {
+  color:var(--accent);
+  border-color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 8%,var(--panel));
+}
+.weather-chart-arrow:disabled { opacity:.32; cursor:not-allowed; }
+.weather-trend-plot {
+  position:relative;
+  height:250px;
+  margin:0 17px;
+  overflow:hidden;
+  border:1px solid color-mix(in srgb,var(--border) 72%,transparent);
+  border-radius:10px;
+  background:color-mix(in srgb,var(--card) 56%,transparent);
+  touch-action:pan-y;
+  cursor:grab;
+}
+.weather-trend-plot:active { cursor:grabbing; }
+.weather-trend-plot svg {
+  position:absolute;
+  top:0;
+  left:0;
+  display:block;
+  max-width:none;
+  overflow:visible;
+  height:250px;
+  transform:translate3d(0,0,0);
+  will-change:transform;
+}
+.weather-trend-grid path {
+  fill:none;
+  stroke:var(--grid);
+  stroke-width:1;
+  stroke-dasharray:3 5;
+  opacity:.75;
+  vector-effect:non-scaling-stroke;
+}
+.weather-trend-line {
+  fill:none;
+  stroke-width:2.3;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  vector-effect:non-scaling-stroke;
+}
+.weather-trend-today-marker {
+  fill:none;
+  stroke:#00FF00;
+  stroke-width:2;
+  stroke-dasharray:4 4;
+  opacity:.95;
+  vector-effect:non-scaling-stroke;
+}
+.weather-trend-empty {
+  position:absolute;
+  inset:0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:18px;
+  color:var(--muted);
+  font-size:9px;
+  text-align:center;
+  pointer-events:none;
+}
+.weather-trend-empty[hidden] { display:none!important; }
+.weather-trend-date-axis {
+  display:grid;
+  align-items:start;
+  gap:0;
+  margin:0 18px;
+  padding:5px 0 0;
+  color:var(--muted);
+  font-size:8px;
+  font-weight:750;
+  font-variant-numeric:tabular-nums;
+}
+.weather-trend-date-axis span {
+  min-width:0;
+  overflow:visible;
+  text-overflow:clip;
+  white-space:nowrap;
+}
+.weather-trend-date-axis span.today {
+  color:#00FF00;
+  font-weight:900;
+}
+.weather-trend-note {
+  margin:8px 17px 13px;
+  color:var(--muted);
+  font-size:8px;
+  line-height:1.45;
+}
+@media(max-width:900px) {
+  .weather-trend-toolbar { align-items:flex-start; flex-direction:column; gap:7px; }
+  .weather-trend-navigation { align-self:flex-end; }
+  .weather-trend-series { width:100%; flex-basis:auto; }
+}
+@media(max-width:590px) {
+  .weather-hour-weather-row { gap:9px; }
+  .weather-hour-temperature { font-size:21px; }
+  .weather-trend-toolbar { padding:0 12px 10px; }
+  #weather-chart-series-controls { gap:4px; }
+  #weather-chart-series-controls .weather-series-toggle {
+    min-height:26px;
+    padding:0 2px;
+    font-size:7px;
+    letter-spacing:0;
+  }
+  .weather-trend-navigation>span { min-width:132px; font-size:6px; }
+  .weather-chart-arrow { width:27px; height:26px; }
+  .weather-trend-plot { height:220px; margin:0 12px; }
+  .weather-trend-plot svg { height:250px; }
+  .weather-trend-date-axis { margin:0 13px; font-size:7px; }
+  .weather-trend-note { margin:8px 12px 12px; }
 }

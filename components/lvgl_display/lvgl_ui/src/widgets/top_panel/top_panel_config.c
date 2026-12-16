@@ -404,11 +404,10 @@ static lv_obj_t *config_create_menu_row(lv_obj_t *parent,
 static void config_apply_footer_switch_colors(void)
 {
     const bool light = ui_theme_get_mode() == UI_THEME_MODE_LIGHT;
-    const lv_color_t off_color = light
-        ? ui_theme_get_color(UI_THEME_COLOR_MUTED)
-        : lv_color_hex(0x64748B);
-    /* Keep the thumb consistently white in both display themes. */
-    const lv_color_t knob_color = lv_color_hex(0xFFFFFF);
+    const lv_color_t off_color = light ? ui_theme_get_color(UI_THEME_COLOR_MUTED)
+                                       : lv_color_hex(0x64748B);
+    const lv_color_t checked_color = ui_theme_get_color(UI_THEME_COLOR_ACCENT);
+    const lv_color_t knob_color = ui_theme_get_color(UI_THEME_COLOR_PANEL);
 
     if (s_language_switch != NULL) {
         lv_obj_set_style_bg_color(s_language_switch, off_color, LV_PART_INDICATOR);
@@ -416,6 +415,8 @@ static void config_apply_footer_switch_colors(void)
     }
     if (s_theme_switch != NULL) {
         lv_obj_set_style_bg_color(s_theme_switch, off_color, LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(s_theme_switch, checked_color,
+                                  LV_PART_INDICATOR | LV_STATE_CHECKED);
         lv_obj_set_style_bg_color(s_theme_switch, knob_color, LV_PART_KNOB);
     }
 }
@@ -483,15 +484,13 @@ static void config_create_footer(lv_obj_t *parent)
     s_theme_value_label = lv_label_create(theme_card);
     lv_label_set_text(s_theme_value_label,
                       ui_theme_get_mode() == UI_THEME_MODE_DARK ? "Dark" : "Light");
-    lv_obj_set_style_text_font(s_theme_value_label, UI_FONT_SEMIBOLD(10), LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_theme_value_label, UI_FONT_SEMIBOLD(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(s_theme_value_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_align(s_theme_value_label, LV_ALIGN_LEFT_MID, 2, 6);
 
     s_theme_switch = lv_switch_create(theme_card);
     lv_obj_set_size(s_theme_switch, 34, 19);
     lv_obj_align(s_theme_switch, LV_ALIGN_RIGHT_MID, -2, 0);
-    lv_obj_set_style_bg_color(s_theme_switch, lv_color_hex(0x38BDF8),
-                              LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_set_style_pad_all(s_theme_switch, -2, LV_PART_KNOB);
     if (ui_theme_get_mode() == UI_THEME_MODE_DARK) {
         lv_obj_add_state(s_theme_switch, LV_STATE_CHECKED);

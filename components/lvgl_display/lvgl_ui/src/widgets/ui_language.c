@@ -334,14 +334,20 @@ static const ui_language_entry_t s_translations[] = {
     { "PREVIOUS", "SEBELUMNYA" },
     { "FORECAST", "PRAKIRAAN" },
     { "SOLAR RADIATION", "RADIASI SURYA" },
+    { "7-DAY WEATHER TRENDS", "TREN CUACA 7 HARI" },
+    { "30-DAY WEATHER", "TREN CUACA 30 HARI" },
+    { "Per-metric normalized scale", "Skala ter-normalisasi per metrik" },
+    { "No weekly trend data", "Data tren mingguan tidak tersedia" },
+    { "No 30-day trend data", "Data tren 30 hari tidak tersedia" },
+    { "Select a metric to display", "Pilih metrik untuk ditampilkan" },
     { "Solar forecast will appear here", "Prakiraan surya akan muncul di sini" },
     { "TODAY AT YOUR SITE", "HARI INI DI LOKASI ANDA" },
     { "Swipe for more", "Geser untuk lainnya" },
     { "NEXT 24 HOURS", "24 JAM BERIKUTNYA" },
     { "Swipe horizontally", "Geser secara horizontal" },
     { "15-DAY OUTLOOK", "PRAKIRAAN 15 HARI" },
-    { "7 past | today | 7 ahead", "7 sebelumnya | hari ini | 7 berikutnya" },
-    { "Past days are archived forecasts, not observed measurements. PV is an estimate, not measured battery energy.", "Hari sebelumnya adalah prakiraan arsip, bukan hasil pengamatan. PV merupakan estimasi, bukan energi baterai terukur." },
+    { "7 past | today | 7 ahead", "7 lalu | hari ini | 7 depan" },
+    { "Past days are archived forecasts, not observed measurements. PV is an estimate, not measured battery energy.", "Hari sebelumnya adalah prakiraan terarsip, bukan terukur. PV merupakan perkiraan, bukan energi baterai terukur." },
     { "HIGH", "TERTINGGI" },
     { "LOW", "TERENDAH" },
     { "RAIN CHANCE", "PELUANG HUJAN" },
@@ -524,9 +530,13 @@ static void language_walk_process_batch(void)
 static const char *ui_language_to_english(const char *text)
 {
     if (text == NULL || text[0] == '\0') return text;
-    /* Recover the mixed-language header left by older partial label
-     * refreshes, then translate the complete phrase consistently. */
+    /* Recover mixed-language weather headings left by older partial
+     * label refreshes, then translate the complete phrase consistently. */
     if (strcmp(text, "TANGGAL & TIME") == 0) return "DATE & TIME";
+    if (strcmp(text, "TREN CUACA 7 DAY") == 0)
+        return "7-DAY WEATHER TRENDS";
+    if (strcmp(text, "PRAKIRAAN 15 DAY") == 0)
+        return "15-DAY OUTLOOK";
 
     /* Prefer exact English entries first. Some technical words are shared
      * between both languages and should remain canonical English. */
@@ -653,11 +663,25 @@ const char *ui_language_translate_label_text(lv_obj_t *label, const char *text)
     if (font == NULL || available_width <= 0) return translated;
 
     lv_point_t translated_size = {0};
+    const bool wrap_label =
+        lv_label_get_long_mode(label) == LV_LABEL_LONG_WRAP;
     lv_text_get_size(&translated_size, translated, font,
                      lv_obj_get_style_text_letter_space(label, LV_PART_MAIN),
                      lv_obj_get_style_text_line_space(label, LV_PART_MAIN),
-                     LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    /* If Indonesian would clip, keep the canonical English text. */
+                     wrap_label ? available_width : LV_COORD_MAX,
+                     LV_TEXT_FLAG_NONE);
+    /*
+     * Wrapped labels are allowed to use multiple lines, but must still fit
+     * vertically. Other labels retain the original single-line width guard.
+     */
+    if (wrap_label) {
+        /*
+         * A wrapped label can grow vertically over multiple lines. Do not
+         * silently revert a valid translation to English based on a height
+         * estimate made before LVGL has completed the label layout.
+         */
+        return translated;
+    }
     return translated_size.x <= available_width ? translated : english_fallback;
 }
 

@@ -3,6 +3,9 @@
 #include "display_port.h"
 #include "project_config.h"
 #include "esp_log.h"
+#if SIBOS_CFG_LVGL_DIAG_TIMER
+#include "esp_timer.h"
+#endif
 
 #include "screens/dashboard_screen.h"
 #include "screens/weather_screen.h"
@@ -59,18 +62,100 @@ static lv_timer_t *s_display_power_timer;
 
 
 #if CONFIG_OPEN_METEO_WEATHER_ENABLE
-static telemetry_weather_snapshot_t s_weather_snapshot;
+static EXT_RAM_BSS_ATTR telemetry_weather_snapshot_t s_weather_snapshot;
 static lv_timer_t *s_weather_timer;
+static bool s_weather_ui_initialized;
+static uint32_t s_weather_ui_data_revision;
+static bool s_weather_ui_available;
+static bool s_weather_ui_fetching;
+static bool s_weather_ui_configured;
+static bool s_weather_ui_cache_restored;
+static uint64_t s_weather_ui_age_minute;
+static char s_weather_ui_last_error[40];
+
+static bool master_weather_ui_needs_update(
+    const telemetry_weather_snapshot_t *snapshot)
+{
+    if (snapshot == NULL || !s_weather_ui_initialized) return true;
+    return snapshot->data_revision != s_weather_ui_data_revision ||
+           snapshot->available != s_weather_ui_available ||
+           snapshot->fetching != s_weather_ui_fetching ||
+           snapshot->configured != s_weather_ui_configured ||
+           snapshot->cache_restored != s_weather_ui_cache_restored ||
+           snapshot->updated_age_seconds / 60U != s_weather_ui_age_minute ||
+           strcmp(snapshot->last_error, s_weather_ui_last_error) != 0;
+}
+
+static bool master_weather_ui_data_needs_update(
+    const telemetry_weather_snapshot_t *snapshot)
+{
+    if (snapshot == NULL || !s_weather_ui_initialized) return true;
+    return snapshot->data_revision != s_weather_ui_data_revision ||
+           snapshot->available != s_weather_ui_available ||
+           snapshot->configured != s_weather_ui_configured;
+}
+
+static void master_weather_ui_remember(
+    const telemetry_weather_snapshot_t *snapshot)
+{
+    s_weather_ui_initialized = true;
+    s_weather_ui_data_revision = snapshot->data_revision;
+    s_weather_ui_available = snapshot->available;
+    s_weather_ui_fetching = snapshot->fetching;
+    s_weather_ui_configured = snapshot->configured;
+    s_weather_ui_cache_restored = snapshot->cache_restored;
+    s_weather_ui_age_minute = snapshot->updated_age_seconds / 60U;
+    strlcpy(s_weather_ui_last_error, snapshot->last_error,
+            sizeof(s_weather_ui_last_error));
+}
 
 static void master_weather_update_cb(lv_timer_t *timer)
 {
     (void)timer;
+#if SIBOS_CFG_LVGL_DIAG_TIMER
+    const int64_t diag_start_us = esp_timer_get_time();
+    int64_t diag_snapshot_us = 0;
+    int64_t diag_weather_screen_us = 0;
+#endif
     if (telemetry_weather_copy_snapshot(&s_weather_snapshot) != ESP_OK) return;
-    weather_screen_set_data(&s_weather_snapshot);
+#if SIBOS_CFG_LVGL_DIAG_TIMER
+    diag_snapshot_us = esp_timer_get_time() - diag_start_us;
+#endif
+    if (master_weather_ui_needs_update(&s_weather_snapshot) &&
+        (!s_weather_ui_initialized ||
+         s_active_page == LVGL_MASTER_PAGE_WEATHER)) {
+#if SIBOS_CFG_LVGL_DIAG_TIMER
+        const int64_t diag_weather_start_us = esp_timer_get_time();
+#endif
+        if (master_weather_ui_data_needs_update(&s_weather_snapshot)) {
+            weather_screen_set_data(&s_weather_snapshot);
+        } else {
+            weather_screen_set_status(&s_weather_snapshot);
+        }
+        master_weather_ui_remember(&s_weather_snapshot);
+#if SIBOS_CFG_LVGL_DIAG_TIMER
+        diag_weather_screen_us = esp_timer_get_time() - diag_weather_start_us;
+#endif
+    }
+#if SIBOS_CFG_LVGL_DIAG_TIMER
+    const int64_t diag_sidebar_start_us = esp_timer_get_time();
+#endif
     navigation_sidebar_set_weather(&s_sidebar, s_weather_snapshot.available,
                                    s_weather_snapshot.fetching,
                                    s_weather_snapshot.current.weather_code,
                                    s_weather_snapshot.current.is_day);
+#if SIBOS_CFG_LVGL_DIAG_TIMER
+    const int64_t diag_total_us = esp_timer_get_time() - diag_start_us;
+    if (diag_total_us >= 10000) {
+        ESP_LOGI(TAG,
+                 "Weather UI update timing: total=%lld us snapshot=%lld us "
+                 "weather_screen=%lld us sidebar=%lld us",
+                 (long long)diag_total_us,
+                 (long long)diag_snapshot_us,
+                 (long long)diag_weather_screen_us,
+                 (long long)(esp_timer_get_time() - diag_sidebar_start_us));
+    }
+#endif
 }
 #endif
 static float s_main_voltage_history[UI_CHART_POINT_COUNT];
@@ -397,6 +482,37 @@ void lvgl_master_create(void)
      * page tree so their initial layout pass stays bounded. */
     master_login_notification_create();
 
+#if defined(CONFIG_OPEN_METEO_WEATHER_ENABLE) && CONFIG_OPEN_METEO_WEATHER_ENABLE
+    /*
+     * Weather contains many fixed-position hourly and daily card children.
+     * LVGL defers their layout while the page is hidden, which otherwise
+     * makes the first Home -> Weather navigation perform the whole layout
+     * recursively inside one timer-handler call. Prepare that page now,
+     * before the first screen is shown, while keeping Home hidden so this
+     * pass does not include the Home dashboard as well.
+     */
+    if (s_pages[LVGL_MASTER_PAGE_HOME] != NULL &&
+        s_pages[LVGL_MASTER_PAGE_WEATHER] != NULL) {
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_HOME], true);
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_WEATHER], false);
+
+        const uint32_t weather_layout_started_ms = lv_tick_get();
+        lv_obj_update_layout(s_root);
+        weather_screen_prepare_chart_view();
+        const uint32_t weather_layout_elapsed_ms =
+            (uint32_t)(lv_tick_get() - weather_layout_started_ms);
+
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_WEATHER], true);
+        lv_obj_set_hidden(s_pages[LVGL_MASTER_PAGE_HOME], false);
+        /* Restore Home's deferred layout for the first visible frame. */
+        lv_obj_mark_layout_as_dirty(s_pages[LVGL_MASTER_PAGE_HOME]);
+
+        ESP_LOGI(TAG,
+                 "Weather page layout prepared during startup: %lu ms",
+                 (unsigned long)weather_layout_elapsed_ms);
+    }
+#endif
+
     ESP_LOGI(TAG,
              "UI object map: root=%p page_area=%p home=%p weather=%p charging=%p "
              "main_battery=%p discharging=%p mcu_battery=%p files=%p users=%p "
@@ -411,6 +527,15 @@ void lvgl_master_create(void)
              (void *)s_pages[LVGL_MASTER_PAGE_FILE_LISTS],
              (void *)s_pages[LVGL_MASTER_PAGE_LOGGED_USERS],
              (void *)s_sidebar.root, (void *)s_login_notification);
+
+    /* Register persistent page roots before the first palette walk. Hidden
+     * pages remain dirty until first shown, then are refreshed only once per
+     * theme generation. */
+    for (int page = 0; page < LVGL_MASTER_PAGE_COUNT; ++page) {
+        if (s_pages[page] != NULL) {
+            ui_theme_register_page_root(s_pages[page]);
+        }
+    }
 
     s_active_page = LVGL_MASTER_PAGE_HOME;
     lv_screen_load(s_root);
@@ -437,6 +562,14 @@ void lvgl_master_show_page(lvgl_master_page_t page)
     }
 
     s_active_page = page;
+#if CONFIG_OPEN_METEO_WEATHER_ENABLE
+    if (page == LVGL_MASTER_PAGE_WEATHER) {
+        /* Reapply the selected chart window after the page is made visible. */
+        weather_screen_prepare_chart_view();
+        /* Refresh the cached forecast/status when Weather becomes visible. */
+        master_weather_update_cb(NULL);
+    }
+#endif
     navigation_sidebar_set_active(&s_sidebar, page);
     if (page == LVGL_MASTER_PAGE_FILE_LISTS) {
         file_manager_screen_refresh();
@@ -621,18 +754,21 @@ void lvgl_master_set_file_entries(const lvgl_master_file_entry_t *entries, size_
             ? UI_DEVICE_STATUS_RED
             : (entries != NULL && count > 0U
                    ? UI_DEVICE_STATUS_GREEN : UI_DEVICE_STATUS_BLUE));
+    ui_theme_mark_page_dirty(s_pages[LVGL_MASTER_PAGE_FILE_LISTS]);
     ui_theme_refresh();
 }
 
 void lvgl_master_set_web_auth_status(bool available, bool configured)
 {
     logged_users_screen_set_account_status(available, configured);
+    ui_theme_mark_page_dirty(s_pages[LVGL_MASTER_PAGE_LOGGED_USERS]);
     ui_theme_refresh();
 }
 
 void lvgl_master_set_logged_users(const lvgl_master_user_entry_t *users, size_t count)
 {
     logged_users_screen_set_users(users, count);
+    ui_theme_mark_page_dirty(s_pages[LVGL_MASTER_PAGE_LOGGED_USERS]);
     ui_theme_refresh();
 }
 

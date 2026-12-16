@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "esp_crt_bundle.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -67,6 +68,26 @@ static int64_t s_last_success_us;
 static int64_t s_last_success_epoch;
 static bool s_cache_restored;
 static bool s_cache_persisted;
+
+/* The Open-Meteo payload is large; parse it only when the payload or local
+ * forecast hour changes. The UI refresh timer can then copy this snapshot
+ * without rescanning the full JSON document every 30 seconds. */
+static EXT_RAM_BSS_ATTR telemetry_weather_snapshot_t s_snapshot_cache;
+static bool s_snapshot_cache_valid;
+static uint32_t s_payload_generation = 1U;
+static uint32_t s_snapshot_cache_payload_generation;
+static uint32_t s_snapshot_data_revision = 1U;
+static char s_snapshot_cache_hour[17];
+
+static void weather_snapshot_cache_invalidate(void)
+{
+    s_snapshot_cache_valid = false;
+    s_snapshot_cache_hour[0] = '\0';
+    ++s_payload_generation;
+    if (s_payload_generation == 0U) ++s_payload_generation;
+    ++s_snapshot_data_revision;
+    if (s_snapshot_data_revision == 0U) ++s_snapshot_data_revision;
+}
 
 static void *weather_alloc(size_t size)
 {
@@ -174,6 +195,7 @@ static esp_err_t weather_cache_load(void)
     storage_manager_sd_io_unlock();
     if (!restored) return ESP_ERR_NOT_FOUND;
     s_payload_length = payload_length;
+    weather_snapshot_cache_invalidate();
     s_available = true;
     s_configured = true;
     s_latitude = latitude;
@@ -345,7 +367,7 @@ static esp_err_t weather_fetch(double latitude, double longitude,
         "temperature_2m_min,precipitation_sum,precipitation_probability_max,"
         "sunshine_duration,sunrise,sunset,wind_speed_10m_max,cloud_cover_mean,"
         "relative_humidity_2m_mean,dew_point_2m_mean,weather_code"
-        "&past_days=7&forecast_days=8&timezone=%s"
+        "&past_days=15&forecast_days=16&timezone=%s"
         "&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm"
         "&tilt=%d&azimuth=%d",
         latitude, longitude, encoded_timezone,
@@ -447,6 +469,7 @@ static void weather_worker_task(void *argument)
             } else if (error == ESP_OK && s_payload != NULL) {
                 memcpy(s_payload, download, download_length + 1U);
                 s_payload_length = download_length;
+                weather_snapshot_cache_invalidate();
                 s_available = true;
                 s_last_success_us = esp_timer_get_time();
                 s_last_success_epoch = (int64_t)time(NULL);
@@ -585,6 +608,7 @@ esp_err_t telemetry_weather_set_location(double latitude, double longitude,
         s_available = false;
         s_payload_length = 0U;
         s_payload[0] = '\0';
+        weather_snapshot_cache_invalidate();
         s_last_success_us = 0;
         s_last_success_epoch = 0;
         s_cache_restored = false;
@@ -828,6 +852,46 @@ static float weather_to_float(double value)
     return isfinite(value) ? (float)value : NAN;
 }
 
+/* Convert an ISO date to a monotonically increasing Gregorian day number. */
+static int32_t weather_date_day_number(const char *date)
+{
+    if (date == NULL || strlen(date) < 10U ||
+        date[4] != '-' || date[7] != '-') {
+        return INT32_MIN;
+    }
+
+    for (size_t i = 0U; i < 10U; ++i) {
+        if (i == 4U || i == 7U) continue;
+        if (date[i] < '0' || date[i] > '9') return INT32_MIN;
+    }
+
+    const int year = (date[0] - '0') * 1000 +
+                     (date[1] - '0') * 100 +
+                     (date[2] - '0') * 10 +
+                     (date[3] - '0');
+    const int month = (date[5] - '0') * 10 + (date[6] - '0');
+    const int day = (date[8] - '0') * 10 + (date[9] - '0');
+    static const int16_t days_before_month[12] = {
+        0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334
+    };
+
+    if (year < 1 || month < 1 || month > 12 || day < 1) return INT32_MIN;
+    const bool leap_year = (year % 4 == 0 && year % 100 != 0) ||
+                           (year % 400 == 0);
+    int days_in_month = month == 2 && leap_year
+        ? 29 : (month == 2 ? 28 :
+            (month == 4 || month == 6 || month == 9 || month == 11 ? 30 : 31));
+    if (day > days_in_month) return INT32_MIN;
+
+    const int32_t previous_year = (int32_t)year - 1;
+    int32_t result = previous_year * 365 +
+                     previous_year / 4 - previous_year / 100 +
+                     previous_year / 400;
+    result += days_before_month[month - 1] + day - 1;
+    if (leap_year && month > 2) ++result;
+    return result;
+}
+
 static void weather_init_hour(telemetry_weather_hour_t *hour)
 {
     memset(hour, 0, sizeof(*hour));
@@ -848,6 +912,25 @@ static void weather_init_day(telemetry_weather_day_t *day)
     day->weather_code = -1;
 }
 
+static void weather_snapshot_set_status(telemetry_weather_snapshot_t *snapshot,
+                                        int64_t now_epoch)
+{
+    snapshot->started = s_started;
+    snapshot->configured = s_configured;
+    snapshot->available = s_available;
+    snapshot->fetching = s_fetching;
+    snapshot->cache_restored = s_cache_restored;
+    snapshot->latitude = s_latitude;
+    snapshot->longitude = s_longitude;
+    strlcpy(snapshot->timezone, s_timezone, sizeof(snapshot->timezone));
+    strlcpy(snapshot->last_error, s_last_error, sizeof(snapshot->last_error));
+    snapshot->updated_age_seconds = 0U;
+    if (s_last_success_epoch > 0 && now_epoch >= s_last_success_epoch) {
+        snapshot->updated_age_seconds = (uint64_t)(now_epoch - s_last_success_epoch);
+    }
+    snapshot->data_revision = s_snapshot_data_revision;
+}
+
 esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot)
 {
     if (snapshot == NULL) return ESP_ERR_INVALID_ARG;
@@ -861,22 +944,59 @@ esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot
         snapshot->today_ghi_w_m2[i] = NAN;
         snapshot->today_gti_w_m2[i] = NAN;
     }
+    for (size_t i = 0U; i < TELEMETRY_WEATHER_CHART_HOURS; ++i) {
+        telemetry_weather_chart_hour_t *hour = &snapshot->chart_hours[i];
+        hour->ghi_w_m2 = hour->gti_w_m2 = NAN;
+        hour->temperature_c = hour->wind_speed_kmh = NAN;
+        hour->relative_humidity_percent = NAN;
+        hour->precipitation_probability = hour->precipitation_mm = NAN;
+    }
 
     if (!s_started || s_lock == NULL) return ESP_ERR_INVALID_STATE;
     if (xSemaphoreTake(s_lock, portMAX_DELAY) != pdTRUE) return ESP_FAIL;
-    snapshot->started = s_started;
-    snapshot->configured = s_configured;
-    snapshot->available = s_available;
-    snapshot->fetching = s_fetching;
-    snapshot->cache_restored = s_cache_restored;
-    snapshot->latitude = s_latitude;
-    snapshot->longitude = s_longitude;
-    strlcpy(snapshot->timezone, s_timezone, sizeof(snapshot->timezone));
-    strlcpy(snapshot->last_error, s_last_error, sizeof(snapshot->last_error));
-    int64_t now_epoch = (int64_t)time(NULL);
-    if (s_last_success_epoch > 0 && now_epoch >= s_last_success_epoch)
-        snapshot->updated_age_seconds = (uint64_t)(now_epoch - s_last_success_epoch);
+    const int64_t now_epoch = (int64_t)time(NULL);
+    weather_snapshot_set_status(snapshot, now_epoch);
     if (!s_available || s_payload == NULL || s_payload_length == 0) {
+        xSemaphoreGive(s_lock);
+        return ESP_OK;
+    }
+
+    /* The hourly window advances with local time even when the payload is
+     * unchanged, so keep one parsed version per forecast hour. */
+    char now_hour[17] = {0}, today[11] = {0};
+    int32_t utc_offset_seconds = 0;
+    const char *offset_key = strstr(s_payload, "\"utc_offset_seconds\"");
+    if (offset_key != NULL) {
+        const char *colon = strchr(offset_key, ':');
+        if (colon != NULL) {
+            char *end = NULL;
+            long parsed = strtol(colon + 1, &end, 10);
+            if (end != colon + 1 && parsed > -86400L && parsed < 86400L)
+                utc_offset_seconds = (int32_t)parsed;
+        }
+    }
+    time_t weather_local_epoch = (time_t)(now_epoch + utc_offset_seconds);
+    struct tm local_now;
+    if (gmtime_r(&weather_local_epoch, &local_now) != NULL) {
+        strftime(now_hour, sizeof(now_hour), "%Y-%m-%dT%H", &local_now);
+        strftime(today, sizeof(today), "%Y-%m-%d", &local_now);
+    }
+    bool clock_valid = now_hour[0] != '\0' && today[0] != '\0';
+    const int32_t today_day_number = clock_valid
+        ? weather_date_day_number(today) : INT32_MIN;
+
+    if (s_snapshot_cache_valid &&
+        s_snapshot_cache_payload_generation == s_payload_generation &&
+        strcmp(s_snapshot_cache_hour, now_hour) != 0) {
+        ++s_snapshot_data_revision;
+        if (s_snapshot_data_revision == 0U) ++s_snapshot_data_revision;
+        s_snapshot_cache_valid = false;
+    }
+    if (s_snapshot_cache_valid &&
+        s_snapshot_cache_payload_generation == s_payload_generation &&
+        strcmp(s_snapshot_cache_hour, now_hour) == 0) {
+        *snapshot = s_snapshot_cache;
+        weather_snapshot_set_status(snapshot, now_epoch);
         xSemaphoreGive(s_lock);
         return ESP_OK;
     }
@@ -923,26 +1043,6 @@ esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot
         return ESP_ERR_INVALID_RESPONSE;
     }
 
-    char now_hour[17] = {0}, today[11] = {0};
-    int32_t utc_offset_seconds = 0;
-    const char *offset_key = strstr(s_payload, "\"utc_offset_seconds\"");
-    if (offset_key != NULL) {
-        const char *colon = strchr(offset_key, ':');
-        if (colon != NULL) {
-            char *end = NULL;
-            long parsed = strtol(colon + 1, &end, 10);
-            if (end != colon + 1 && parsed > -86400L && parsed < 86400L)
-                utc_offset_seconds = (int32_t)parsed;
-        }
-    }
-    time_t weather_local_epoch = (time_t)(now_epoch + utc_offset_seconds);
-    struct tm local_now;
-    if (gmtime_r(&weather_local_epoch, &local_now) != NULL) {
-        strftime(now_hour, sizeof(now_hour), "%Y-%m-%dT%H", &local_now);
-        strftime(today, sizeof(today), "%Y-%m-%d", &local_now);
-    }
-    bool clock_valid = now_hour[0] != '\0' && today[0] != '\0';
-
     struct weather_day_solar_t {
         char date[11];
         double gti_wh;
@@ -961,6 +1061,40 @@ esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot
         weather_read_number(&hhumidity, &humidity); weather_read_number(&hcloud, &cloud);
         weather_read_number(&hwind, &wind); weather_read_number(&hghi, &ghi);
         weather_read_number(&hgti, &gti);
+
+        /* Keep the complete 31-day local window: 15 days before through
+         * today and 15 days after. The chart uses one sample per hour. */
+        if (today_day_number != INT32_MIN && timestamp[10] == 'T') {
+            char sample_date[11] = {0};
+            memcpy(sample_date, timestamp, 10U);
+            const int32_t sample_day_number =
+                weather_date_day_number(sample_date);
+            const int32_t day_offset =
+                sample_day_number == INT32_MIN
+                    ? INT32_MIN : sample_day_number - today_day_number;
+            if (day_offset >= -15 && day_offset <= 15 &&
+                timestamp[11] >= '0' && timestamp[11] <= '2' &&
+                timestamp[12] >= '0' && timestamp[12] <= '9') {
+                const unsigned hour_of_day =
+                    (unsigned)(timestamp[11] - '0') * 10U +
+                    (unsigned)(timestamp[12] - '0');
+                if (hour_of_day < 24U) {
+                    const size_t chart_index =
+                        (size_t)(day_offset + 15) * 24U + hour_of_day;
+                    telemetry_weather_chart_hour_t *chart_hour =
+                        &snapshot->chart_hours[chart_index];
+                    chart_hour->ghi_w_m2 = weather_to_float(ghi);
+                    chart_hour->gti_w_m2 = weather_to_float(gti);
+                    chart_hour->temperature_c = weather_to_float(temp);
+                    chart_hour->wind_speed_kmh = weather_to_float(wind);
+                    chart_hour->relative_humidity_percent =
+                        weather_to_float(humidity);
+                    chart_hour->precipitation_probability =
+                        weather_to_float(prob);
+                    chart_hour->precipitation_mm = weather_to_float(precip);
+                }
+            }
+        }
 
         /* Sum hourly panel-plane irradiance by date, matching the web dashboard. */
         if (timestamp[10] == 'T' && isfinite(gti)) {
@@ -1059,6 +1193,13 @@ esp_err_t telemetry_weather_copy_snapshot(telemetry_weather_snapshot_t *snapshot
         }
         ++snapshot->daily_count;
     }
+
+    weather_snapshot_set_status(snapshot, now_epoch);
+    s_snapshot_cache = *snapshot;
+    s_snapshot_cache_valid = true;
+    s_snapshot_cache_payload_generation = s_payload_generation;
+    strlcpy(s_snapshot_cache_hour, now_hour, sizeof(s_snapshot_cache_hour));
+
     xSemaphoreGive(s_lock);
     return ESP_OK;
 }

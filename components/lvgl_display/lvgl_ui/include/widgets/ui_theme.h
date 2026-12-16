@@ -51,6 +51,12 @@ void ui_theme_apply_gradient(lv_obj_t *obj,
                              ui_theme_gradient_t gradient,
                              lv_style_selector_t selector);
 
+/** Register a persistent page root so unchanged pages can skip theme traversal. */
+void ui_theme_register_page_root(lv_obj_t *root);
+
+/** Mark a page dirty after creating or replacing its child objects. */
+void ui_theme_mark_page_dirty(lv_obj_t *root);
+
 /** Reapply the current palette to visible active-screen and top-layer objects. */
 void ui_theme_refresh(void);
 

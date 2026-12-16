@@ -86,7 +86,7 @@
 #define SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE 1
 
 /* --- LVGL performance diagnostics (used by *_test macro-source presets) --- */
-/* These are informational timing probes, not error reporting. */
+/* Enable these only while diagnosing display latency; keep normal runs quiet. */
 #define SIBOS_MACRO_LVGL_DIAG_DRAW 0
 #define SIBOS_MACRO_LVGL_DIAG_REFRESH 0
 #define SIBOS_MACRO_LVGL_DIAG_DISPLAY_IO 0

@@ -6,10 +6,40 @@
 #include "widgets/insert_wifi.h"
 #include "include/lvgl/themes/lv_theme_default.h"
 
+#include "esp_log.h"
+
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+
+#define TAG "ui_theme"
+#define UI_THEME_PAGE_ROOT_LIMIT 12U
+#define UI_THEME_WALK_STACK_DEPTH 64U
+#define UI_THEME_REFRESH_BATCH_OBJECTS 8U
+#define UI_THEME_REFRESH_BATCH_MS 2U
+#define UI_THEME_REFRESH_TIMER_MS 10U
+
+typedef struct {
+    lv_obj_t *object;
+    uint32_t next_child;
+    bool self_processed;
+    int16_t page_root_index;
+} ui_theme_walk_frame_t;
+
+typedef struct {
+    lv_obj_t *root;
+    uint32_t generation;
+} ui_theme_page_root_t;
 
 static lv_display_t *s_display;
+static lv_timer_t *s_refresh_timer;
+static ui_theme_walk_frame_t s_refresh_stack[UI_THEME_WALK_STACK_DEPTH];
+static uint32_t s_refresh_stack_depth;
+static ui_theme_page_root_t s_page_roots[UI_THEME_PAGE_ROOT_LIMIT];
+static uint32_t s_theme_generation = 1U;
+static uint32_t s_walk_generation;
+static uint32_t s_walk_started_tick;
+static uint32_t s_walk_processed_objects;
 
 #if SIBOS_CONFIG_SOURCE == SIBOS_CONFIG_SOURCE_MACROS
 #if SIBOS_MACRO_UI_THEME_BOOT_MODE == 1
@@ -188,41 +218,314 @@ static void refresh_object_part(lv_obj_t *obj, lv_part_t part)
     }
 }
 
-static void refresh_object_tree(lv_obj_t *obj)
+static void refresh_object_theme(lv_obj_t *obj)
 {
-    /* Hidden pages are refreshed when navigation makes them visible. */
-    if (obj == NULL || lv_obj_is_hidden(obj)) {
+    /* Every widget can carry a custom main-part palette color. */
+    refresh_object_part(obj, LV_PART_MAIN);
+    refresh_object_part(obj, LV_PART_MAIN | LV_STATE_PRESSED);
+
+    /* Only query non-main selectors on widget classes that actually use them. */
+#if LV_USE_BUTTONMATRIX
+    if (lv_obj_check_type(obj, &lv_buttonmatrix_class)) {
+        refresh_object_part(obj, LV_PART_ITEMS);
+        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_PRESSED);
+        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED);
+        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED | LV_STATE_PRESSED);
+    }
+#endif
+#if LV_USE_KEYBOARD
+    if (lv_obj_check_type(obj, &lv_keyboard_class)) {
+        refresh_object_part(obj, LV_PART_ITEMS);
+        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_PRESSED);
+        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED);
+        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED | LV_STATE_PRESSED);
+    }
+#endif
+#if LV_USE_CHART
+    if (lv_obj_check_type(obj, &lv_chart_class)) {
+        refresh_object_part(obj, LV_PART_ITEMS);
+        refresh_object_part(obj, LV_PART_INDICATOR);
+        refresh_object_part(obj, LV_PART_CURSOR);
+    }
+#endif
+#if LV_USE_TABLE
+    if (lv_obj_check_type(obj, &lv_table_class)) {
+        refresh_object_part(obj, LV_PART_ITEMS);
+        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_PRESSED);
+        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED);
+        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED | LV_STATE_PRESSED);
+        refresh_object_part(obj, LV_PART_SCROLLBAR);
+        refresh_object_part(obj, LV_PART_SCROLLBAR | LV_STATE_SCROLLED);
+    }
+#endif
+#if LV_USE_CHECKBOX
+    if (lv_obj_check_type(obj, &lv_checkbox_class)) {
+        refresh_object_part(obj, LV_PART_INDICATOR);
+        refresh_object_part(obj, LV_PART_INDICATOR | LV_STATE_PRESSED);
+        refresh_object_part(obj, LV_PART_INDICATOR | LV_STATE_CHECKED);
+    }
+#endif
+#if LV_USE_SWITCH
+    if (lv_obj_check_type(obj, &lv_switch_class)) {
+        refresh_object_part(obj, LV_PART_INDICATOR);
+        refresh_object_part(obj, LV_PART_INDICATOR | LV_STATE_PRESSED);
+        refresh_object_part(obj, LV_PART_INDICATOR | LV_STATE_CHECKED);
+        refresh_object_part(obj, LV_PART_KNOB);
+        refresh_object_part(obj, LV_PART_KNOB | LV_STATE_PRESSED);
+    }
+#endif
+#if LV_USE_BAR
+    if (lv_obj_check_type(obj, &lv_bar_class)) {
+        refresh_object_part(obj, LV_PART_INDICATOR);
+    }
+#endif
+#if LV_USE_SLIDER
+    if (lv_obj_check_type(obj, &lv_slider_class)) {
+        refresh_object_part(obj, LV_PART_INDICATOR);
+        refresh_object_part(obj, LV_PART_INDICATOR | LV_STATE_PRESSED);
+        refresh_object_part(obj, LV_PART_KNOB);
+        refresh_object_part(obj, LV_PART_KNOB | LV_STATE_PRESSED);
+    }
+#endif
+#if LV_USE_ARC
+    if (lv_obj_check_type(obj, &lv_arc_class)) {
+        refresh_object_part(obj, LV_PART_INDICATOR);
+        refresh_object_part(obj, LV_PART_KNOB);
+    }
+#endif
+#if LV_USE_SPINNER
+    if (lv_obj_check_type(obj, &lv_spinner_class)) {
+        refresh_object_part(obj, LV_PART_INDICATOR);
+    }
+#endif
+#if LV_USE_TEXTAREA
+    if (lv_obj_check_type(obj, &lv_textarea_class)) {
+        refresh_object_part(obj, LV_PART_CURSOR);
+        refresh_object_part(obj, LV_PART_SELECTED);
+        refresh_object_part(obj, LV_PART_TEXTAREA_PLACEHOLDER);
+        refresh_object_part(obj, LV_PART_SCROLLBAR);
+        refresh_object_part(obj, LV_PART_SCROLLBAR | LV_STATE_SCROLLED);
+    }
+#endif
+#if LV_USE_LABEL && LV_USE_TEXTAREA
+    if (lv_obj_check_type(obj, &lv_label_class)) {
+        lv_obj_t *parent = lv_obj_get_parent(obj);
+        if (parent != NULL && lv_obj_check_type(parent, &lv_textarea_class)) {
+            refresh_object_part(obj, LV_PART_SELECTED);
+        }
+    }
+#endif
+#if LV_USE_DROPDOWN
+    if (lv_obj_check_type(obj, &lv_dropdown_class)) {
+        refresh_object_part(obj, LV_PART_INDICATOR);
+    }
+    if (lv_obj_check_type(obj, &lv_dropdownlist_class)) {
+        refresh_object_part(obj, LV_PART_SELECTED);
+        refresh_object_part(obj, LV_PART_SELECTED | LV_STATE_CHECKED);
+        refresh_object_part(obj, LV_PART_SELECTED | LV_STATE_PRESSED);
+        refresh_object_part(obj, LV_PART_SCROLLBAR);
+        refresh_object_part(obj, LV_PART_SCROLLBAR | LV_STATE_SCROLLED);
+    }
+#endif
+#if LV_USE_ROLLER
+    if (lv_obj_check_type(obj, &lv_roller_class)) {
+        refresh_object_part(obj, LV_PART_SELECTED);
+    }
+#endif
+#if LV_USE_LIST
+    if (lv_obj_check_type(obj, &lv_list_class)) {
+        refresh_object_part(obj, LV_PART_SCROLLBAR);
+        refresh_object_part(obj, LV_PART_SCROLLBAR | LV_STATE_SCROLLED);
+    }
+#endif
+}
+
+static int16_t theme_page_root_find(const lv_obj_t *root)
+{
+    for (uint32_t index = 0U; index < UI_THEME_PAGE_ROOT_LIMIT; ++index) {
+        if (s_page_roots[index].root == root) return (int16_t)index;
+    }
+    return -1;
+}
+
+static void theme_walk_object_delete_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_DELETE) return;
+    ui_theme_walk_frame_t *frame =
+        (ui_theme_walk_frame_t *)lv_event_get_user_data(event);
+    if (frame != NULL) frame->object = NULL;
+}
+
+static void theme_walk_pop(void)
+{
+    if (s_refresh_stack_depth == 0U) return;
+    ui_theme_walk_frame_t *frame =
+        &s_refresh_stack[s_refresh_stack_depth - 1U];
+    if (frame->object != NULL) {
+        (void)lv_obj_remove_event_cb_with_user_data(
+            frame->object, theme_walk_object_delete_cb, frame);
+    }
+    --s_refresh_stack_depth;
+}
+
+static void theme_walk_cancel(void)
+{
+    while (s_refresh_stack_depth > 0U) theme_walk_pop();
+    if (s_refresh_timer != NULL) {
+        lv_timer_delete(s_refresh_timer);
+        s_refresh_timer = NULL;
+    }
+}
+
+static void theme_walk_push(lv_obj_t *object)
+{
+    if (object == NULL || lv_obj_is_hidden(object)) return;
+
+    const int16_t page_index = theme_page_root_find(object);
+    if (page_index >= 0 &&
+        s_page_roots[page_index].generation == s_walk_generation) {
         return;
     }
 
-    /* Include pressed-state styles so the sidebar toggle stays themed while touched. */
-    refresh_object_part(obj, LV_PART_MAIN);
-    refresh_object_part(obj, LV_PART_MAIN | LV_STATE_PRESSED);
-    refresh_object_part(obj, LV_PART_ITEMS);
-    refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_PRESSED);
-    refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED);
-    refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED | LV_STATE_PRESSED);
-    /* Dedicated LVGL parts used by switches, text areas and selections. */
-    refresh_object_part(obj, LV_PART_INDICATOR);
-    refresh_object_part(obj, LV_PART_INDICATOR | LV_STATE_PRESSED);
-    refresh_object_part(obj, LV_PART_INDICATOR | LV_STATE_CHECKED);
-    refresh_object_part(obj, LV_PART_KNOB);
-    refresh_object_part(obj, LV_PART_KNOB | LV_STATE_PRESSED);
-    refresh_object_part(obj, LV_PART_CURSOR);
-    refresh_object_part(obj, LV_PART_SELECTED);
-    refresh_object_part(obj, LV_PART_TEXTAREA_PLACEHOLDER);
-
-    const uint32_t child_count = lv_obj_get_child_count(obj);
-    for (uint32_t i = 0; i < child_count; ++i) {
-        refresh_object_tree(lv_obj_get_child(obj, (int32_t)i));
+    if (s_refresh_stack_depth >= UI_THEME_WALK_STACK_DEPTH) {
+        ESP_LOGW(TAG, "Theme refresh nesting exceeded %u levels; deeper objects skipped",
+                 (unsigned)UI_THEME_WALK_STACK_DEPTH);
+        return;
     }
+
+    ui_theme_walk_frame_t *frame =
+        &s_refresh_stack[s_refresh_stack_depth++];
+    frame->object = object;
+    frame->next_child = 0U;
+    frame->self_processed = false;
+    frame->page_root_index = page_index;
+    lv_obj_add_event_cb(object, theme_walk_object_delete_cb,
+                        LV_EVENT_DELETE, frame);
+}
+
+static void theme_refresh_timer_cb(lv_timer_t *timer)
+{
+    const uint32_t batch_started = lv_tick_get();
+    uint32_t processed = 0U;
+
+    while (s_refresh_stack_depth > 0U) {
+        ui_theme_walk_frame_t *frame =
+            &s_refresh_stack[s_refresh_stack_depth - 1U];
+        lv_obj_t *object = frame->object;
+
+        if (object == NULL || lv_obj_is_hidden(object)) {
+            theme_walk_pop();
+            continue;
+        }
+
+        if (!frame->self_processed) {
+            frame->self_processed = true;
+            refresh_object_theme(object);
+            ++processed;
+            ++s_walk_processed_objects;
+        } else {
+            const uint32_t child_count = lv_obj_get_child_count(object);
+            if (frame->next_child < child_count) {
+                lv_obj_t *child = lv_obj_get_child(
+                    object, (int32_t)frame->next_child++);
+                theme_walk_push(child);
+            } else {
+                if (frame->page_root_index >= 0 &&
+                    s_page_roots[frame->page_root_index].root == object) {
+                    s_page_roots[frame->page_root_index].generation =
+                        s_walk_generation;
+                }
+                theme_walk_pop();
+            }
+        }
+
+        if (processed >= UI_THEME_REFRESH_BATCH_OBJECTS ||
+            (uint32_t)(lv_tick_get() - batch_started) >=
+                UI_THEME_REFRESH_BATCH_MS) {
+            break;
+        }
+    }
+
+    if (s_refresh_stack_depth == 0U) {
+        const uint32_t duration_ms =
+            (uint32_t)(lv_tick_get() - s_walk_started_tick);
+        s_refresh_timer = NULL;
+        lv_timer_delete(timer);
+        ESP_LOGI(TAG,
+                 "Palette refresh complete: objects=%lu generation=%lu duration=%lu ms",
+                 (unsigned long)s_walk_processed_objects,
+                 (unsigned long)s_walk_generation,
+                 (unsigned long)duration_ms);
+    }
+}
+
+static void theme_refresh_schedule(void)
+{
+    theme_walk_cancel();
+
+    s_walk_generation = s_theme_generation;
+    s_walk_started_tick = lv_tick_get();
+    s_walk_processed_objects = 0U;
+
+    /* Push in reverse order so the active screen is processed before top layer. */
+    theme_walk_push(lv_display_get_layer_top(s_display));
+    theme_walk_push(lv_display_get_screen_active(s_display));
+
+    if (s_refresh_stack_depth == 0U) return;
+
+    s_refresh_timer = lv_timer_create(
+        theme_refresh_timer_cb, UI_THEME_REFRESH_TIMER_MS, NULL);
+    if (s_refresh_timer == NULL) {
+        ESP_LOGE(TAG, "Could not create the incremental palette refresh timer");
+        theme_walk_cancel();
+        return;
+    }
+    lv_timer_ready(s_refresh_timer);
 }
 
 void ui_theme_init(lv_display_t *display)
 {
+    theme_walk_cancel();
     s_display = display;
     s_mode = UI_THEME_INITIAL_MODE;
+    s_theme_generation = 1U;
+    s_walk_generation = 0U;
+    s_walk_processed_objects = 0U;
+    for (uint32_t index = 0U; index < UI_THEME_PAGE_ROOT_LIMIT; ++index) {
+        s_page_roots[index].root = NULL;
+        s_page_roots[index].generation = 0U;
+    }
     apply_default_lvgl_theme();
+}
+
+void ui_theme_register_page_root(lv_obj_t *root)
+{
+    if (root == NULL || theme_page_root_find(root) >= 0) return;
+
+    for (uint32_t index = 0U; index < UI_THEME_PAGE_ROOT_LIMIT; ++index) {
+        if (s_page_roots[index].root == NULL) {
+            s_page_roots[index].root = root;
+            /* Page builders use the original dark palette for fixed styles.
+             * A light-mode page therefore needs one initial palette remap. */
+            s_page_roots[index].generation =
+                s_mode == UI_THEME_MODE_DARK ? s_theme_generation : 0U;
+            return;
+        }
+    }
+
+    ESP_LOGW(TAG, "Page-root registry is full; page will not be cached");
+}
+
+void ui_theme_mark_page_dirty(lv_obj_t *root)
+{
+    if (root == NULL) return;
+
+    int16_t index = theme_page_root_find(root);
+    if (index < 0) {
+        ui_theme_register_page_root(root);
+        index = theme_page_root_find(root);
+    }
+    if (index >= 0) s_page_roots[index].generation = 0U;
 }
 
 void ui_theme_set_mode(ui_theme_mode_t mode)
@@ -233,8 +536,15 @@ void ui_theme_set_mode(ui_theme_mode_t mode)
 
     if (s_mode == mode) return;
     s_mode = mode;
-    /* Keep the default theme installed once; rebuilding it recursively
-     * refreshes every LVGL object and can stall Core 1 for seconds. */
+    ++s_theme_generation;
+    if (s_theme_generation == 0U) {
+        s_theme_generation = 1U;
+        for (uint32_t index = 0U; index < UI_THEME_PAGE_ROOT_LIMIT; ++index) {
+            s_page_roots[index].generation = 0U;
+        }
+    }
+    /* Recolor the visible page in bounded LVGL timer batches. Hidden pages
+     * stay dirty and are updated the next time they become visible. */
     ui_theme_refresh();
 }
 
@@ -300,12 +610,10 @@ void ui_theme_refresh(void)
         s_mode == UI_THEME_MODE_LIGHT ? lv_color_black() : lv_color_white());
 #endif
 
-    refresh_object_tree(lv_display_get_screen_active(s_display));
-    refresh_object_tree(lv_display_get_layer_top(s_display));
-
-    /* Refresh non-style LVGL colors as well as object style properties. */
+    /* Update registered components once, then walk the visible object tree
+     * incrementally. Repeated navigation skips pages already mapped for this
+     * theme generation, avoiding a multi-second synchronous traversal. */
     ui_components_refresh_theme();
-
-    /* Keep the Wi-Fi keyboard's high-contrast key palette after remapping. */
     simple_ui_refresh_keyboard_theme();
+    theme_refresh_schedule();
 }

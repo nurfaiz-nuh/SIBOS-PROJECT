@@ -418,19 +418,65 @@ void lv_display_refr_timer(lv_timer_t * timer)
     }
 
     /*Refresh the screen's layout if required*/
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_REFRESH
+    const int64_t diag_layout_start_us = esp_timer_get_time();
+    uint64_t diag_active_layout_us = 0U;
+    uint64_t diag_previous_layout_us = 0U;
+    uint64_t diag_bottom_layout_us = 0U;
+    uint64_t diag_top_layout_us = 0U;
+    uint64_t diag_system_layout_us = 0U;
+#endif
     LV_PROFILER_LAYOUT_BEGIN_TAG("layout");
     if(disp_refr->act_scr) {
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_REFRESH
+        int64_t diag_stage_start_us = esp_timer_get_time();
+#endif
         lv_obj_update_layout(disp_refr->act_scr);
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_REFRESH
+        diag_active_layout_us = (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+#endif
     }
     if(disp_refr->prev_scr) {
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_REFRESH
+        int64_t diag_stage_start_us = esp_timer_get_time();
+#endif
         lv_obj_update_layout(disp_refr->prev_scr);
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_REFRESH
+        diag_previous_layout_us = (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+#endif
     }
 
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_REFRESH
+    int64_t diag_stage_start_us = esp_timer_get_time();
+#endif
     lv_obj_update_layout(disp_refr->bottom_layer);
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_REFRESH
+    diag_bottom_layout_us = (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+    diag_stage_start_us = esp_timer_get_time();
+#endif
 
     lv_obj_update_layout(disp_refr->top_layer);
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_REFRESH
+    diag_top_layout_us = (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+    diag_stage_start_us = esp_timer_get_time();
+#endif
 
     lv_obj_update_layout(disp_refr->sys_layer);
+#if defined(ESP_PLATFORM) && SIBOS_CFG_LVGL_DIAG_REFRESH
+    diag_system_layout_us = (uint64_t)(esp_timer_get_time() - diag_stage_start_us);
+    const uint64_t diag_layout_total_us =
+        (uint64_t)(esp_timer_get_time() - diag_layout_start_us);
+    if(diag_layout_total_us >= 10000U) {
+        ESP_LOGI(LV_REFR_DIAG_TAG,
+                 "layout total=%lluus active=%lluus previous=%lluus bottom=%lluus top=%lluus system=%lluus",
+                 (unsigned long long)diag_layout_total_us,
+                 (unsigned long long)diag_active_layout_us,
+                 (unsigned long long)diag_previous_layout_us,
+                 (unsigned long long)diag_bottom_layout_us,
+                 (unsigned long long)diag_top_layout_us,
+                 (unsigned long long)diag_system_layout_us);
+    }
+#endif
     LV_PROFILER_LAYOUT_END_TAG("layout");
 
     /*Do nothing if there is no active screen*/
