@@ -237,12 +237,19 @@ static lv_obj_t *config_create_text_button(lv_obj_t *parent,
                                             int32_t height,
                                             const char *text,
                                             lv_event_cb_t callback,
-                                            void *user_data)
+                                            void *user_data,
+                                            uint32_t semantic_color)
 {
     lv_obj_t *button = ui_button_create_cancelable(parent);
+    if (button == NULL) return NULL;
+
     lv_obj_set_size(button, width, height);
     lv_obj_set_pos(button, x, y);
-    config_style_button(button);
+    if (semantic_color != 0U) {
+        ui_button_set_semantic_color(button, semantic_color);
+    } else {
+        config_style_button(button);
+    }
 
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
@@ -585,7 +592,7 @@ static void config_create_temperature_page(lv_obj_t *parent)
 
     config_create_text_button(s_temperature_page, 8, 4, 56, 24,
                               LV_SYMBOL_LEFT " BACK",
-                              config_temperature_back_event_cb, NULL);
+                              config_temperature_back_event_cb, NULL, false);
 
     s_temperature_title_label = lv_label_create(s_temperature_page);
     lv_label_set_text(s_temperature_title_label,
@@ -807,7 +814,7 @@ static void config_create_web_server_page(lv_obj_t *parent)
 
     config_create_text_button(s_web_server_page, 8, 4, 56, 24,
                               LV_SYMBOL_LEFT " BACK",
-                              config_web_server_back_event_cb, NULL);
+                              config_web_server_back_event_cb, NULL, false);
 
     lv_obj_t *title = lv_label_create(s_web_server_page);
     lv_label_set_text(title, "WEB SERVER");
@@ -1193,7 +1200,7 @@ static void config_saved_networks_refresh_rows(void)
             row, connect_x, CONFIG_SAVED_NETWORK_ROW_PADDING_Y,
             connect_width, CONFIG_SAVED_NETWORK_BUTTON_HEIGHT,
             connect_text, config_saved_network_connect_event_cb,
-            (void *)(intptr_t)i);
+            (void *)(intptr_t)i, false);
         lv_obj_set_style_text_color(
             connect,
             network_is_selected ? lv_color_hex(UI_COLOR_RED)
@@ -1206,7 +1213,7 @@ static void config_saved_networks_refresh_rows(void)
             CONFIG_SAVED_NETWORK_ROW_PADDING_Y,
             CONFIG_SAVED_NETWORK_REMOVE_WIDTH,
             CONFIG_SAVED_NETWORK_BUTTON_HEIGHT, LV_SYMBOL_TRASH,
-            config_saved_network_remove_event_cb, (void *)(intptr_t)i);
+            config_saved_network_remove_event_cb, (void *)(intptr_t)i, false);
         lv_obj_set_style_text_color(remove, lv_color_hex(UI_COLOR_RED), LV_PART_MAIN);
         lv_obj_set_style_shadow_opa(remove, LV_OPA_TRANSP, LV_PART_MAIN);
     }
@@ -1258,7 +1265,8 @@ static void config_saved_networks_open_event_cb(lv_event_t *event)
 
     (void)config_create_text_button(dialog, 220, 190, 76, 25,
                                     LV_SYMBOL_CLOSE " CLOSE",
-                                    config_saved_network_close_event_cb, NULL);
+                                    config_saved_network_close_event_cb, NULL,
+                                    UI_COLOR_RED);
     config_saved_networks_refresh_rows();
 }
 
@@ -1425,10 +1433,11 @@ static void config_network_time_open_event_cb(lv_event_t *event)
 
     (void)config_create_text_button(dialog, 76, 138, 72, 25,
                                     LV_SYMBOL_CLOSE " CANCEL",
-                                    config_network_time_cancel_event_cb, NULL);
+                                    config_network_time_cancel_event_cb, NULL,
+                                    UI_COLOR_RED);
     s_network_time_save_button = config_create_text_button(
         dialog, 156, 138, 72, 25, LV_SYMBOL_OK " SAVE",
-        config_network_time_save_event_cb, NULL);
+        config_network_time_save_event_cb, NULL, UI_COLOR_GREEN);
     config_update_network_time_popup();
 }
 
@@ -1490,7 +1499,7 @@ static void config_create_wifi_page(lv_obj_t *parent,
 
     config_create_text_button(s_wifi_page, 8, 4, 56, 24,
                               LV_SYMBOL_LEFT " BACK",
-                              config_wifi_back_event_cb, NULL);
+                              config_wifi_back_event_cb, NULL, false);
 
     s_wifi_ap_info_label = lv_label_create(s_wifi_page);
     lv_obj_set_width(s_wifi_ap_info_label, 296);
@@ -1502,12 +1511,12 @@ static void config_create_wifi_page(lv_obj_t *parent,
 
     lv_obj_t *saved_button = config_create_text_button(
         s_wifi_page, 8, 177, 146, 24, "SAVED NETWORKS: 0",
-        config_saved_networks_open_event_cb, NULL);
+        config_saved_networks_open_event_cb, NULL, false);
     s_saved_network_button_label = lv_obj_get_child(saved_button, 0);
 
     lv_obj_t *network_time_button = config_create_text_button(
         s_wifi_page, 162, 177, 150, 24, "USE NETWORK TIME: OFF",
-        config_network_time_open_event_cb, NULL);
+        config_network_time_open_event_cb, NULL, false);
     s_network_time_button_label = lv_obj_get_child(network_time_button, 0);
 
     lv_obj_set_hidden(s_wifi_page, true);

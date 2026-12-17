@@ -84,3 +84,6 @@ underlying shared application log ring.
 - [Board sensor drivers](../../components/sensors/README.md)
 - [Board wiring notes](../../components/sensors/BOARD_DEVICES.md)
 - [Application tasks](../../main/README.md)
+
+
+For Firmware-page navigation diagnostics, use ui page firmware to open the Firmware page from the USB Serial/JTAG console, and ui page status to report the active page and display resolution. The alias ota is also accepted.

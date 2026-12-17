@@ -80,6 +80,16 @@ lv_obj_t *ui_button_create_cancelable(lv_obj_t *parent)
     return ui_button_create_with_press_policy(parent, false);
 }
 
+void ui_button_set_semantic_color(lv_obj_t *button, uint32_t color)
+{
+    if (button == NULL) return;
+
+    lv_obj_set_style_bg_color(button, lv_color_hex(color), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_text_color(button, lv_color_hex(UI_COLOR_BACKGROUND),
+                                LV_PART_MAIN);
+}
+
 lv_obj_t *ui_pull_action_button_create(lv_obj_t *parent)
 {
     /* The settings handle is the sole button that stays captured while a

@@ -83,28 +83,35 @@ static lv_obj_t *create_dialog_button(lv_obj_t *parent,
                                       int32_t width,
                                       int32_t height,
                                       lv_event_cb_t callback,
-                                      lv_obj_t **label_out)
+                                      lv_obj_t **label_out,
+                                      uint32_t semantic_color)
 {
     lv_obj_t *button = ui_button_create_cancelable(parent);
     if (button == NULL) return NULL;
 
     lv_obj_set_size(button, width, height);
-    lv_obj_set_style_bg_color(button, ui_theme_get_color(UI_THEME_COLOR_CARD),
-                              LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(button, ui_theme_get_color(UI_THEME_COLOR_BORDER),
+    if (semantic_color != 0U) {
+        ui_button_set_semantic_color(button, semantic_color);
+    } else {
+        lv_obj_set_style_bg_color(button, ui_theme_get_color(UI_THEME_COLOR_CARD),
                                   LV_PART_MAIN);
-    lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(button, 6, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(button, 2, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_color(button, ui_theme_get_color(UI_THEME_COLOR_BORDER),
+                                      LV_PART_MAIN);
+        lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
+        lv_obj_set_style_radius(button, 6, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(button, 2, LV_PART_MAIN);
+    }
     lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *label = lv_label_create(button);
     lv_obj_set_clickable(label, false);
     lv_label_set_text(label, text);
     lv_obj_set_style_text_font(label, UI_FONT_REGULAR(12), LV_PART_MAIN);
-    lv_obj_set_style_text_color(label, ui_theme_get_color(UI_THEME_COLOR_TEXT),
-                                LV_PART_MAIN);
+    if (semantic_color == 0U) {
+        lv_obj_set_style_text_color(label, ui_theme_get_color(UI_THEME_COLOR_TEXT),
+                                    LV_PART_MAIN);
+    }
     lv_obj_center(label);
     if (label_out != NULL) *label_out = label;
     return button;
@@ -341,12 +348,12 @@ static void open_action_dialog(const logged_user_action_context_t *context)
 
     s_revoke_button = create_dialog_button(
         s_action_dialog, LV_SYMBOL_POWER " REVOKE SESSION",
-        244, 28, action_revoke_event_cb, &s_revoke_label);
+        244, 28, action_revoke_event_cb, &s_revoke_label, 0U);
     lv_obj_align(s_revoke_button, LV_ALIGN_TOP_MID, 0, 48);
 
     s_delete_button = create_dialog_button(
         s_action_dialog, LV_SYMBOL_TRASH " DELETE USER",
-        244, 28, action_delete_event_cb, &s_delete_label);
+        244, 28, action_delete_event_cb, &s_delete_label, 0U);
     lv_obj_align(s_delete_button, LV_ALIGN_TOP_MID, 0, 81);
 
     s_action_status = lv_label_create(s_action_dialog);
@@ -363,7 +370,7 @@ static void open_action_dialog(const logged_user_action_context_t *context)
 
     s_cancel_button = create_dialog_button(
         s_action_dialog, "CANCEL", 96, 22,
-        action_cancel_event_cb, &s_cancel_label);
+        action_cancel_event_cb, &s_cancel_label, UI_COLOR_RED);
     lv_obj_align(s_cancel_button, LV_ALIGN_BOTTOM_MID, 0, 0);
 
     if (context->administrator) {
@@ -431,7 +438,7 @@ static void open_visitor_nudge_dialog(const logged_user_action_context_t *contex
 
     s_revoke_button = create_dialog_button(
         s_action_dialog, "NOTIFY", 244, 48,
-        action_nudge_visitor_event_cb, &s_revoke_label);
+        action_nudge_visitor_event_cb, &s_revoke_label, 0U);
     lv_obj_align(s_revoke_button, LV_ALIGN_TOP_MID, 0, 48);
     lv_obj_set_style_bg_color(s_revoke_button,
                               ui_theme_get_color(UI_THEME_COLOR_ACCENT), LV_PART_MAIN);
@@ -448,7 +455,7 @@ static void open_visitor_nudge_dialog(const logged_user_action_context_t *contex
 
     s_cancel_button = create_dialog_button(
         s_action_dialog, "CANCEL", 96, 22,
-        action_cancel_event_cb, &s_cancel_label);
+        action_cancel_event_cb, &s_cancel_label, UI_COLOR_RED);
     lv_obj_align(s_cancel_button, LV_ALIGN_BOTTOM_MID, 0, 0);
 }
 

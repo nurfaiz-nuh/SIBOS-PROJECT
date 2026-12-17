@@ -15,6 +15,7 @@
 #endif
 #include "esp_log.h"
 #include "esp_heap_caps.h"
+#include "esp_ota_ops.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -126,6 +127,19 @@ void core0_task(void *arg)
 {
     (void)arg;
     ESP_LOGI(TAG, "Core 0 task started");
+
+    /*
+     * The first esp_ota_get_running_partition() call resolves the running
+     * image through the ESP-MMU and lazily allocates its libc mutex. Prime
+     * that cache here, before LVGL creates its widget tree on Core 1 and
+     * consumes internal heap needed by FreeRTOS mutex allocation.
+     */
+    const esp_partition_t *running_partition = esp_ota_get_running_partition();
+    const esp_partition_t *update_partition =
+        esp_ota_get_next_update_partition(running_partition);
+    ESP_LOGI(TAG, "OTA partition metadata primed: running=%s update=%s",
+             running_partition != NULL ? running_partition->label : "unknown",
+             update_partition != NULL ? update_partition->label : "unavailable");
 
 #if SIBOS_CFG_DISPLAY_ONLY_TEST_ENABLE
     /* Display-only path: no storage, GPIO control, sensors, Wi-Fi, HTTP,

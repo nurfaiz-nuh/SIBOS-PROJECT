@@ -86,6 +86,60 @@ static const lv_buttonmatrix_ctrl_t s_wifi_keyboard_ctrl_upper[] = {
     LV_BUTTONMATRIX_CTRL_CHECKED | 2, LV_KEYBOARD_CTRL_BUTTON_FLAGS | 2
 };
 
+/*
+ * Button-matrix indices count every mapped key, including LV_SYMBOL_NEW_LINE;
+ * only the literal "\\n" map entries separate rows. Keep these IDs in sync
+ * with the four-row Wi-Fi maps above.
+ */
+#define WIFI_KEYBOARD_CLOSE_BUTTON_ID 35U
+#define WIFI_KEYBOARD_OK_BUTTON_ID    39U
+
+static void wifi_keyboard_draw_task_added_cb(lv_event_t *event)
+{
+    lv_draw_task_t *draw_task = lv_event_get_draw_task(event);
+    if (draw_task == NULL) {
+        return;
+    }
+
+    /*
+     * Button-matrix key backgrounds are emitted as fill tasks and their
+     * captions as label tasks. Apply the same semantic color to the fill,
+     * while keeping the glyph dark enough to remain readable on it.
+     */
+    lv_draw_fill_dsc_t *fill_dsc = lv_draw_task_get_fill_dsc(draw_task);
+    if (fill_dsc != NULL && fill_dsc->base.part == LV_PART_ITEMS) {
+        switch (fill_dsc->base.id1) {
+        case WIFI_KEYBOARD_CLOSE_BUTTON_ID:
+            fill_dsc->color = lv_color_hex(UI_COLOR_RED);
+            fill_dsc->opa = LV_OPA_COVER;
+            break;
+
+        case WIFI_KEYBOARD_OK_BUTTON_ID:
+            fill_dsc->color = lv_color_hex(UI_COLOR_GREEN);
+            fill_dsc->opa = LV_OPA_COVER;
+            break;
+
+        default:
+            break;
+        }
+    }
+
+    lv_draw_label_dsc_t *label_dsc = lv_draw_task_get_label_dsc(draw_task);
+    if (label_dsc == NULL || label_dsc->base.part != LV_PART_ITEMS) {
+        return;
+    }
+
+    switch (label_dsc->base.id1) {
+    case WIFI_KEYBOARD_CLOSE_BUTTON_ID:
+    case WIFI_KEYBOARD_OK_BUTTON_ID:
+        label_dsc->color = lv_color_hex(UI_COLOR_BACKGROUND);
+        break;
+
+    default:
+        break;
+    }
+}
+
 #undef WIFI_KEYBOARD_BUTTON
 
 /*
@@ -398,6 +452,12 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_set_style_border_color(keyboard,
                                   ui_theme_get_color(UI_THEME_COLOR_BORDER),
                                   LV_PART_ITEMS);
+
+    /* Recolor only the CLOSE and OK key glyphs; preserve every key background. */
+    lv_obj_add_event_cb(keyboard, wifi_keyboard_draw_task_added_cb,
+                        LV_EVENT_DRAW_TASK_ADDED, NULL);
+    lv_obj_set_send_draw_task_events(keyboard, true);
+
     simple_ui_refresh_keyboard_theme();
 
     lv_obj_add_event_cb(keyboard, keyboard_event_cb, LV_EVENT_ALL, NULL);

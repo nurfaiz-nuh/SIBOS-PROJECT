@@ -195,7 +195,8 @@ static void print_help(void)
     console_printf("  card check                SD-card mount status\n");
     console_printf("  card diag                 Read-only FAT directory/file diagnostics\n");
     console_printf("  disp check                Display/LVGL status (Core 1)\n");
-    console_printf("  ui page <name>            Switch page on Core 1 (home, weather, charging, main-battery, discharging, mcu-battery, file-lists, logged-users, terminal)\n");
+    console_printf("  ui page <name>            Switch page on Core 1 (home, weather, charging, main-battery, discharging, mcu-battery, file-lists, logged-users, firmware, terminal)\n");
+    console_printf("  ui page status            Report the active LVGL page on Core 1\n");
     console_printf("  ui log test               Generate INFO/WARN/ERROR records for the LVGL Terminal page\n");
     console_printf("  ui theme LIGHT|DARK      Change the UI theme on Core 1\n");
     console_printf("  ui language ENGLISH|INDONESIAN  Change UI language on Core 1\n");
@@ -861,6 +862,9 @@ static bool parse_ui_page(const char *name, lvgl_master_page_t *page)
     } else if (strcasecmp(name, "logged-users") == 0 ||
                strcasecmp(name, "users") == 0) {
         *page = LVGL_MASTER_PAGE_LOGGED_USERS;
+    } else if (strcasecmp(name, "firmware") == 0 ||
+               strcasecmp(name, "ota") == 0) {
+        *page = LVGL_MASTER_PAGE_FIRMWARE;
     } else if (strcasecmp(name, "terminal") == 0 ||
                strcasecmp(name, "logs") == 0) {
         *page = LVGL_MASTER_PAGE_TERMINAL;
@@ -870,11 +874,38 @@ static bool parse_ui_page(const char *name, lvgl_master_page_t *page)
     return true;
 }
 
+static const char *ui_page_name(uint8_t page)
+{
+    static const char *const names[LVGL_MASTER_PAGE_COUNT] = {
+        "home", "weather", "charging", "main-battery", "discharging",
+        "mcu-battery", "file-lists", "logged-users", "firmware", "terminal"
+    };
+    return page < LVGL_MASTER_PAGE_COUNT ? names[page] : "unknown";
+}
+
 static void execute_ui_page(const char *name)
 {
+    if (name != NULL && strcasecmp(name, "status") == 0) {
+        core1_command_response_t status = {0};
+        const esp_err_t status_error = request_core1(
+            COMMAND_DEVICE_DISPLAY, COMMAND_OPERATION_CHECK, 0U, &status);
+        if (status_error != ESP_OK) {
+            console_printf("UI page status request failed: %s\n",
+                           esp_err_to_name(status_error));
+            return;
+        }
+        console_printf("UI page: %s (%u); display=%s, resolution=%ux%u; owner=Core 1\n",
+                       ui_page_name(status.active_page),
+                       (unsigned)status.active_page,
+                       status.display_ready ? "READY" : "NOT READY",
+                       (unsigned)status.display_width,
+                       (unsigned)status.display_height);
+        return;
+    }
+
     lvgl_master_page_t requested_page;
     if (!parse_ui_page(name, &requested_page)) {
-        console_printf("Unknown page '%s'. Use: home, weather, charging, main-battery, discharging, mcu-battery, file-lists, logged-users, terminal.\n",
+        console_printf("Unknown page '%s'. Use: home, weather, charging, main-battery, discharging, mcu-battery, file-lists, logged-users, firmware, terminal, status.\n",
                        name ? name : "");
         return;
     }
@@ -1246,7 +1277,7 @@ static void process_command(char *line)
                    strcasecmp(tokens[2], "test") == 0) {
             execute_ui_log_test();
         } else {
-            console_printf("Usage: ui page NAME, ui log test, ui theme LIGHT or DARK, ui language ENGLISH or INDONESIAN\n");
+            console_printf("Usage: ui page NAME (including firmware), ui page status, ui log test, ui theme LIGHT or DARK, ui language ENGLISH or INDONESIAN\n");
         }
         return;
     }
@@ -1686,6 +1717,8 @@ void terminal_command_core1_poll(bool display_ready,
         .display_ready = display_ready,
         .display_width = display_width,
         .display_height = display_height,
+        .active_page = (display_ready && request.device == COMMAND_DEVICE_DISPLAY)
+                           ? (uint8_t)lvgl_master_get_active_page() : 0U,
     };
 
     if (request.operation == COMMAND_OPERATION_DATA) {

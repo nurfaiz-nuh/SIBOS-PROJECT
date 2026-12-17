@@ -597,12 +597,19 @@ static lv_obj_t *rtc_editor_create_action_button(lv_obj_t *parent,
                                                   int32_t y,
                                                   int32_t width,
                                                   const char *text,
-                                                  lv_event_cb_t callback)
+                                                  lv_event_cb_t callback,
+                                                  uint32_t semantic_color)
 {
     lv_obj_t *button = ui_button_create_cancelable(parent);
+    if (button == NULL) return NULL;
+
     lv_obj_set_size(button, width, 24);
     lv_obj_set_pos(button, x, y);
-    rtc_editor_style_button(button);
+    if (semantic_color != 0U) {
+        ui_button_set_semantic_color(button, semantic_color);
+    } else {
+        rtc_editor_style_button(button);
+    }
 
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
@@ -1113,9 +1120,9 @@ static void rtc_editor_open_date_popup_event_cb(lv_event_t *event)
     rtc_editor_date_update_selected_label();
 
     rtc_editor_create_action_button(dialog, 148, 194, 67, LV_SYMBOL_CLOSE " CANCEL",
-                                     rtc_editor_modal_cancel_event_cb);
+                                     rtc_editor_modal_cancel_event_cb, UI_COLOR_RED);
     rtc_editor_create_action_button(dialog, 225, 194, 67, LV_SYMBOL_OK " SAVE",
-                                     rtc_editor_date_save_event_cb);
+                                     rtc_editor_date_save_event_cb, UI_COLOR_GREEN);
 }
 
 static void rtc_editor_open_time_popup_event_cb(lv_event_t *event)
@@ -1198,9 +1205,9 @@ static void rtc_editor_open_time_popup_event_cb(lv_event_t *event)
     lv_obj_set_pos(s_modal_status_label, 10, 168);
 
     rtc_editor_create_action_button(dialog, 148, 188, 67, LV_SYMBOL_CLOSE " CANCEL",
-                                     rtc_editor_modal_cancel_event_cb);
+                                     rtc_editor_modal_cancel_event_cb, UI_COLOR_RED);
     rtc_editor_create_action_button(dialog, 225, 188, 67, LV_SYMBOL_OK " SAVE",
-                                     rtc_editor_time_save_event_cb);
+                                     rtc_editor_time_save_event_cb, UI_COLOR_GREEN);
 }
 
 static lv_obj_t *rtc_editor_create_overview_card(lv_obj_t *parent,

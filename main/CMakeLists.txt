@@ -21,5 +21,6 @@ idf_component_register(
         terminal
         lvgl_ui
         lvgl_graphics
+        app_update
         esp_timer
 )

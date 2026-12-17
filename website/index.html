@@ -7,7 +7,7 @@
   <meta name="description" content="ESP32-S3 energy monitoring and board control dashboard.">
   <title>Solar Energy Monitor · SIBOS</title>
   <link rel="icon" type="image/png" href="/favicon.png?v=20261203-brand2">
-  <link rel="stylesheet" href="/css/style.css?v=20261217-ota-firmware1">
+  <link rel="stylesheet" href="/css/style.css?v=20261217-ota-firmware2">
   <script src="/js/app.js?v=20261217-ota-firmware1" defer></script>
 </head>
 <body>
@@ -71,7 +71,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="sidebar-status"><span class="status-pulse" id="sidebar-status-dot"></span><span><strong id="sidebar-status-title">Waiting for device</strong><small id="sidebar-status-caption">Trying to reach the board</small></span></div>
-        <button class="nav-link settings-link" type="button" data-page-target="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1L13 6.4h2.8l.3 1.8a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1-.1 2Z"/></svg><span>Settings</span></button>
+        <button class="nav-link settings-link" type="button" data-page-target="settings"><i class="fa-solid fa-gear" aria-hidden="true"></i><span>Settings</span></button>
         <div class="sidebar-footnote">LOCAL DEVICE INTERFACE <span>·</span> v1.0</div>
       </div>
     </aside>
@@ -86,7 +86,7 @@
           <div class="topbar-connect" id="topbar-connect" data-state="offline"><span class="status-pulse"></span><span id="topbar-connect-text">OFFLINE</span></div>
           <div class="topbar-time"><strong id="clock">--:--</strong><span id="date-label">LOCAL TIME</span></div>
           <span class="auth-user-chip" id="auth-user-chip" hidden><span id="auth-user-role">MEMBER</span><strong id="auth-user-name">owner</strong></span>
-          <button class="icon-button logout-button" id="logout-button" type="button" aria-label="Sign out" title="Sign out" hidden><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3m9-9h6a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-6"/></svg></button>
+          <button class="icon-button logout-button" id="logout-button" type="button" aria-label="Sign out" title="Sign out" hidden><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i></button>
           <button class="icon-button language-toggle" id="topbar-language-toggle" type="button" aria-label="Switch to Bahasa Indonesia" title="Switch language"><span id="topbar-language-label">EN</span></button>
           <button class="icon-button theme-button" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch theme">
             <svg class="theme-icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
@@ -517,7 +517,7 @@ Type "help" to list the available device commands.</pre>
               </div>
               <input id="firmware-file" type="file" accept=".bin,application/octet-stream" hidden>
               <div class="firmware-upload-actions">
-                <button class="action-button action-off" id="firmware-file-select" type="button">CHOOSE .BIN FILE</button>
+                <button class="action-button firmware-file-select" id="firmware-file-select" type="button">CHOOSE .BIN FILE</button>
                 <button class="action-button action-on" id="firmware-upload-button" type="button" disabled>VERIFY &amp; INSTALL</button>
               </div>
               <div class="firmware-file-meta" id="firmware-file-meta">No firmware image selected.</div>

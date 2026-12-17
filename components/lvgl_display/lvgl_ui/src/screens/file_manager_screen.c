@@ -196,25 +196,34 @@ static void file_manager_update_breadcrumb(void)
 static lv_obj_t *file_manager_create_button(lv_obj_t *parent,
                                             const char *text,
                                             lv_event_cb_t callback,
-                                            void *user_data)
+                                            void *user_data,
+                                            uint32_t semantic_color)
 {
     lv_obj_t *button = ui_button_create_cancelable(parent);
-    lv_obj_set_style_bg_color(button, ui_theme_get_color(UI_THEME_COLOR_CARD),
-                              LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(button,
-                                  ui_theme_get_color(UI_THEME_COLOR_BORDER),
+    if (button == NULL) return NULL;
+
+    if (semantic_color != 0U) {
+        ui_button_set_semantic_color(button, semantic_color);
+    } else {
+        lv_obj_set_style_bg_color(button, ui_theme_get_color(UI_THEME_COLOR_CARD),
                                   LV_PART_MAIN);
-    lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
-    lv_obj_set_style_radius(button, 5, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(button, 1, LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(button, 0, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_border_color(button,
+                                      ui_theme_get_color(UI_THEME_COLOR_BORDER),
+                                      LV_PART_MAIN);
+        lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
+        lv_obj_set_style_radius(button, 5, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(button, 1, LV_PART_MAIN);
+        lv_obj_set_style_shadow_width(button, 0, LV_PART_MAIN);
+    }
 
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
     lv_obj_set_style_text_font(label, UI_FONT_REGULAR(10), LV_PART_MAIN);
-    lv_obj_set_style_text_color(label, ui_theme_get_color(UI_THEME_COLOR_TEXT),
-                                LV_PART_MAIN);
+    if (semantic_color == 0U) {
+        lv_obj_set_style_text_color(label, ui_theme_get_color(UI_THEME_COLOR_TEXT),
+                                    LV_PART_MAIN);
+    }
     lv_obj_center(label);
 
     if (callback != NULL) {
@@ -491,7 +500,7 @@ static void file_manager_show_preview(const char *title,
                                 LV_PART_MAIN);
 
     lv_obj_t *close = file_manager_create_button(
-        dialog, "CLOSE", file_manager_preview_close_event_cb, NULL);
+        dialog, "CLOSE", file_manager_preview_close_event_cb, NULL, UI_COLOR_RED);
     lv_obj_set_size(close, 76, 22);
     lv_obj_align(close, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
 }
@@ -1278,13 +1287,13 @@ static void file_manager_open_unlock_popup(void)
 
     s_unlock_cancel_button = file_manager_create_button(
         dialog, LV_SYMBOL_CLOSE " CANCEL",
-        file_manager_unlock_cancel_event_cb, NULL);
+        file_manager_unlock_cancel_event_cb, NULL, UI_COLOR_RED);
     lv_obj_set_size(s_unlock_cancel_button, 88, 22);
     lv_obj_align(s_unlock_cancel_button, LV_ALIGN_BOTTOM_LEFT, 24, 0);
 
     s_unlock_button = file_manager_create_button(
         dialog, LV_SYMBOL_OK " UNLOCK",
-        file_manager_unlock_submit_event_cb, NULL);
+        file_manager_unlock_submit_event_cb, NULL, UI_COLOR_GREEN);
     lv_obj_set_size(s_unlock_button, 88, 22);
     lv_obj_align(s_unlock_button, LV_ALIGN_BOTTOM_RIGHT, -24, 0);
 
@@ -1415,17 +1424,17 @@ lv_obj_t *file_manager_screen_create(lv_obj_t *parent)
 
     s_sd_tab = file_manager_create_button(
         source_bar, LV_SYMBOL_SD_CARD " SD",
-        file_manager_sd_tab_event_cb, NULL);
+        file_manager_sd_tab_event_cb, NULL, false);
     lv_obj_set_size(s_sd_tab, lv_pct(31), 25);
 
     s_flash_tab = file_manager_create_button(
         source_bar, LV_SYMBOL_DRIVE " FLASH",
-        file_manager_flash_tab_event_cb, NULL);
+        file_manager_flash_tab_event_cb, NULL, false);
     lv_obj_set_size(s_flash_tab, lv_pct(31), 25);
 
     s_nvs_tab = file_manager_create_button(
         source_bar, LV_SYMBOL_FLASH " NVS",
-        file_manager_nvs_tab_event_cb, NULL);
+        file_manager_nvs_tab_event_cb, NULL, false);
     lv_obj_set_size(s_nvs_tab, lv_pct(31), 25);
 
     lv_obj_t *location_bar = lv_obj_create(s_browser_area);
