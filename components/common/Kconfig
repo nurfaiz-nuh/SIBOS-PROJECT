@@ -14,6 +14,16 @@ menu "SIBOS project-wide configuration"
             every component from the build; individual components may retain
             small API stubs or common data structures.
 
+    config DISPLAY_ONLY_TEST_ENABLE
+        bool "Run a display-only test profile"
+        depends on DISPLAY_PORT_BACKEND_QEMU
+        default n
+        help
+            Keep the QEMU profile focused on the display and graphics test
+            suite. The application-level feature master is treated as disabled
+            at runtime, while graphics tests and the LVGL UI remain available.
+            Physical-board presets cannot select this mode.
+
     config SIBOS_DISPLAY_STARTUP_EARLY
         bool "Start display before optional services"
         depends on DISPLAY_PORT_BACKEND_QEMU && !WIFI_MANAGER_ENABLE && !DEVICES_ENABLE

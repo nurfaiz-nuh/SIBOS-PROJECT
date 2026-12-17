@@ -31,4 +31,12 @@ menu "Local HTTP web server"
             internal SRAM because request handlers may access NVS/flash.
             Large temporary JSON buffers are allocated from PSRAM instead.
 
+    config WEB_SERVER_ICON_GLYPH_TEST_MODE
+        bool "Enable website icon glyph test"
+        depends on WEB_SERVER_ENABLE
+        default n
+        help
+            Ask the embedded website to cycle its battery and weather icon
+            glyphs for browser/font coverage checks. The demonstration logic
+            remains in website JavaScript.
 endmenu

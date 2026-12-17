@@ -1,6 +1,6 @@
   function showPage(name) {
     if (!pageMeta[name]) name = "home";
-    if ((name === "users" || name === "terminal") &&
+    if ((name === "users" || name === "terminal" || name === "firmware") &&
         !isAdminRole()) name = "home";
     state.activePage = name;
     $$(".page").forEach((page) => {
@@ -22,6 +22,9 @@
     if (name === "files") refreshFiles();
     if (name === "terminal" && isAdminRole()) {
       refreshTerminalLogs();
+    }
+    if (name === "firmware" && isAdminRole()) {
+      refreshFirmwareStatus();
     }
     if (name === "users" && isAdminRole()) {
       refreshClients();

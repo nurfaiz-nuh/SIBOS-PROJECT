@@ -1214,7 +1214,7 @@ static const uint32_t LEGACY_MIN_FLUSH_INTERVAL_MS = 77;  // ~13 FPS
 #endif
 
 static bool s_first_flush_logged;
-#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && !SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_COLOR_READBACK_DIAG_ENABLE && !SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 static bool s_theme_color_readback_done;
 struct theme_color_diag_sample_t {
     uint16_t expected_rgb565;
@@ -1222,7 +1222,7 @@ struct theme_color_diag_sample_t {
     bool done;
 };
 static theme_color_diag_sample_t s_theme_color_diag_samples[] = {
-    {0xEF9F, "panel #EEF3F8", false},
+    {0xFFFF, "panel #FFFFFF", false},
     {0xD6FD, "border #D5DEE8", false},
     {0xDF3D, "grid #DEE6EF", false},
     {0x7412, "muted #718096", false},
@@ -1230,15 +1230,15 @@ static theme_color_diag_sample_t s_theme_color_diag_samples[] = {
 };
 #endif
 
-#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_COLOR_READBACK_DIAG_ENABLE && SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
 struct theme_color_diag_rgb888_t {
     uint32_t expected_rgb888;
     const char *name;
     bool done;
 };
 static theme_color_diag_rgb888_t s_theme_color_diag_rgb888_samples[] = {
-    {0xFAFCFE, "background #FAFCFE", false},
-    {0xEEF3F8, "panel #EEF3F8", false},
+    {0xF8FAFC, "background #F8FAFC", false},
+    {0xFFFFFF, "panel #FFFFFF", false},
     {0xD5DEE8, "border #D5DEE8", false},
     {0xDEE6EF, "grid #DEE6EF", false},
     {0x718096, "muted #718096", false},
@@ -1258,7 +1258,7 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
     const uint32_t w = static_cast<uint32_t>(area->x2 - area->x1 + 1);
     const uint32_t h = static_cast<uint32_t>(area->y2 - area->y1 + 1);
     const uint32_t pixel_count = w * h;
-#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_COLOR_READBACK_DIAG_ENABLE && SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
     constexpr size_t N = sizeof(s_theme_color_diag_rgb888_samples) / sizeof(s_theme_color_diag_rgb888_samples[0]);
     bool hit[N] = {}; int16_t sx[N] = {}, sy[N] = {}; uint8_t bgr[N][3] = {};
     for (uint32_t i = 0; i < pixel_count; ++i) {
@@ -1267,7 +1267,7 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
         for (size_t j = 0; j < N; ++j) if (!s_theme_color_diag_rgb888_samples[j].done && !hit[j] && c == s_theme_color_diag_rgb888_samples[j].expected_rgb888) { hit[j] = true; sx[j] = area->x1 + i % w; sy[j] = area->y1 + i / w; bgr[j][0] = p[0]; bgr[j][1] = p[1]; bgr[j][2] = p[2]; }
     }
 #endif
-#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && !SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_COLOR_READBACK_DIAG_ENABLE && !SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
     /* Sample the opaque page background, away from dashboard cards/overlays. */
     constexpr int32_t COLOR_DIAG_X = 310;
     constexpr int32_t COLOR_DIAG_Y = 230;
@@ -1397,14 +1397,14 @@ static void my_disp_flush(lv_display_t *disp, const lv_area_t *area, uint8_t *px
 
     const int64_t end_write_started_us = esp_timer_get_time();
     lcd.endWrite();
-#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_COLOR_READBACK_DIAG_ENABLE && SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
     for (size_t j = 0; j < N; ++j) if (hit[j]) {
         const auto q = lcd.readPixelRGB(sx[j], sy[j]);
         ESP_LOGI(TAG, "THEME RGB666 %s @(%d,%d): LVGL=(%u,%u,%u) sent=(%u,%u,%u) panel=(%u,%u,%u)", s_theme_color_diag_rgb888_samples[j].name, sx[j], sy[j], static_cast<unsigned>(bgr[j][2]), static_cast<unsigned>(bgr[j][1]), static_cast<unsigned>(bgr[j][0]), static_cast<unsigned>(bgr[j][2] & 0xFCU), static_cast<unsigned>(bgr[j][1] & 0xFCU), static_cast<unsigned>(bgr[j][0] & 0xFCU), static_cast<unsigned>(q.r), static_cast<unsigned>(q.g), static_cast<unsigned>(q.b));
         s_theme_color_diag_rgb888_samples[j].done = true;
     }
 #endif
-#if SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE && !SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
+#if SIBOS_CFG_DISPLAY_COLOR_READBACK_DIAG_ENABLE && !SIBOS_CFG_DISPLAY_PORT_COLOR_FORMAT_HIGH
     for (size_t sample = 0; sample < THEME_SAMPLE_COUNT; ++sample) {
         if (!theme_sample_this_flush[sample]) continue;
         uint16_t output_swapped = theme_sample_input_swapped[sample];

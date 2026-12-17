@@ -1,5 +1,6 @@
 #include "web_server.h"
 #include "web_auth.h"
+#include "web_ota.h"
 #include "web_flash_files.h"
 #if defined(CONFIG_OPEN_METEO_WEATHER_ENABLE) && CONFIG_OPEN_METEO_WEATHER_ENABLE
 #include "web_weather.h"
@@ -3641,9 +3642,9 @@ static esp_err_t http_server_start(void)
     config.stack_size = SIBOS_CFG_WEB_SERVER_HTTPD_STACK_SIZE;
     config.task_priority = 2U;
     /*
-     * The current server registers 44 handlers (including six flash-file
-     * routes and the UI icon-test configuration endpoint). Keep headroom for
-     * future API additions; Remembered Sessions raised the count above 40.
+     * Keep headroom for the authenticated account, storage, terminal, weather,
+     * and OTA routes, plus future API additions. Remembered Sessions and the
+     * flash-file routes already expanded the server beyond its original count.
      */
     config.max_uri_handlers = 64U;
     config.lru_purge_enable = true;
@@ -3953,6 +3954,7 @@ static esp_err_t http_server_start(void)
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &terminal_logs_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &terminal_command_uri);
     if (error == ESP_OK) error = httpd_register_uri_handler(server, &terminal_command_result_uri);
+    if (error == ESP_OK) error = web_ota_register_handlers(server);
 
     if (error != ESP_OK) {
         (void)httpd_stop(server);

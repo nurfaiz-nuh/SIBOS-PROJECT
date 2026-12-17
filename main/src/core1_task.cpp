@@ -13,10 +13,13 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "lvgl_master.h"
+#include "project_config.h"
 #include "web_auth.h"
 #include "terminal_command.h"
 #include "web_server.h"
-#include "project_config.h"
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+#include "web_ota.h"
+#endif
 #include "sys_mon.h"
 
 #include "lv_demos.h"
@@ -102,6 +105,9 @@ void core1_task(void *arg)
     lv_display_t *display = display_port_init(&display_config);
     if (display == NULL) {
         ESP_LOGE(TAG, "Display initialization failed");
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+        web_ota_startup_report_ui_ready(false);
+#endif
         /* Keep servicing Core 1 command requests so 'disp check' can report
          * the initialization failure rather than timing out. */
         while (true) {
@@ -123,12 +129,21 @@ void core1_task(void *arg)
     esp_err_t test_err = graphics_tests_start(display);
     if (test_err != ESP_OK) {
         ESP_LOGE(TAG, "Graphics test launcher failed: %s", esp_err_to_name(test_err));
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+        web_ota_startup_report_ui_ready(false);
+#endif
         vTaskDelete(NULL);
         return;
     }
     ESP_LOGI(TAG, "Graphics test launcher started");
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+    web_ota_startup_report_ui_ready(true);
+#endif
 #else
     lvgl_master_create();
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+    web_ota_startup_report_ui_ready(true);
+#endif
     // lv_example_gif_src();
     // lv_demo_benchmark();
     // color_test_start(display);

@@ -6,6 +6,7 @@
     $("#weather-location-form").addEventListener("submit", (event) => { event.preventDefault(); configureWeatherLocation(); });
     $("#weather-refresh-button").addEventListener("click", requestWeatherRefresh);
     bindWeatherChartEvents();
+    bindFirmwareEvents();
     $("#users-logout-button").addEventListener("click", logout);
     $$("[data-page-target]").forEach((button) => button.addEventListener("click",() => showPage(button.dataset.pageTarget)));
     $("#menu-button").addEventListener("click",() => $("#sidebar").classList.contains("is-open") ? closeSidebar() : openSidebar());

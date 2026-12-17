@@ -9,11 +9,14 @@
 #include "terminal_tests.h"
 #include "wifi_manager.h"
 #include "web_server.h"
+#include "project_config.h"
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+#include "web_ota.h"
+#endif
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "project_config.h"
 
 #include <time.h>
 
@@ -201,6 +204,9 @@ void core0_task(void *arg)
     log_diagnostic_internal_heap("before_wifi_manager");
 #endif
     err = wifi_manager_init();
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+    bool ota_core0_services_ready = (err == ESP_OK);
+#endif
 #if (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) || \
     (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) || \
     (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED)
@@ -215,10 +221,17 @@ void core0_task(void *arg)
     if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
         ESP_LOGW(TAG, "Web server did not initialize: %s", esp_err_to_name(err));
     }
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+    ota_core0_services_ready = ota_core0_services_ready && (err == ESP_OK);
+    web_ota_startup_report_core0_ready(ota_core0_services_ready);
+#endif
 
 #if defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_ONLY
     log_diagnostic_internal_heap("after_web_server");
     ESP_LOGW(TAG, "Wi-Fi + production HTTP diagnostic active; UI, terminal, and sensor workloads are intentionally disabled");
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+    web_ota_startup_report_ui_ready(false);
+#endif
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
@@ -278,6 +291,9 @@ void core0_task(void *arg)
             xTaskCreatePinnedToCore(core1_task, "core1_task", SYS_MON_CORE1_TASK_STACK_SIZE_BYTES, NULL, 8, NULL, 1);
         if (core1_result != pdPASS) {
             ESP_LOGE(TAG, "Could not create Core 1 display/UI task");
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+            web_ota_startup_report_ui_ready(false);
+#endif
         } else {
             ESP_LOGI(TAG, "Core 1 display/UI task created after Wi-Fi + HTTP startup");
         }

@@ -48,6 +48,7 @@
     files:{title:"Storage browser",breadcrumb:"FILE LISTS"},
     users:{title:"Access sessions",breadcrumb:"USERS"},
     terminal:{title:"Terminal & logs",breadcrumb:"TERMINAL"},
+    firmware:{title:"Firmware Update",breadcrumb:"FIRMWARE UPDATE"},
     settings:{title:"Device settings",breadcrumb:"SETTINGS"}
   };
   const $ = (selector, root=document) => root.querySelector(selector);
@@ -58,6 +59,29 @@
 
   const languagePairs = Object.freeze({
     "Weather":"Cuaca","WEATHER / FORECAST":"CUACA / PRAKIRAAN",
+    "Firmware Update":"Pembaruan Firmware",
+    "DEVICE / FIRMWARE":"PERANGKAT / FIRMWARE",
+    "Install a firmware image built for this SIBOS controller over the local network.":"Pasang citra firmware yang dibuat untuk pengendali SIBOS ini melalui jaringan lokal.",
+    "Firmware information":"Informasi firmware",
+    "INSTALLED APPLICATION":"APLIKASI TERPASANG",
+    "Running image and the inactive slot available for the next update.":"Citra yang sedang berjalan dan slot tidak aktif untuk pembaruan berikutnya.",
+    "RUNNING VERSION":"VERSI BERJALAN","PROJECT":"PROYEK",
+    "RUNNING PARTITION":"PARTISI BERJALAN","UPDATE PARTITION":"PARTISI PEMBARUAN",
+    "MAXIMUM IMAGE SIZE":"UKURAN CITRA MAKSIMUM","ROLLBACK PROTECTION":"PERLINDUNGAN ROLLBACK",
+    "FIRMWARE PACKAGE":"PAKET FIRMWARE",
+    "Choose an application image":"Pilih citra aplikasi",
+    "Select the .bin file produced by the matching ESP-IDF project build. The image is uploaded directly to the inactive OTA slot.":"Pilih berkas .bin hasil build proyek ESP-IDF yang sesuai. Citra akan diunggah langsung ke slot OTA yang tidak aktif.",
+    "CHOOSE .BIN FILE":"PILIH BERKAS .BIN",
+    "VERIFY & INSTALL":"VERIFIKASI & PASANG",
+    "No firmware image selected.":"Belum ada citra firmware yang dipilih.",
+    "Keep the board powered during the update.":"Pastikan papan tetap mendapat daya selama pembaruan.",
+    "Do not disconnect power or reset the ESP32-S3 while the image is being written. The device restarts after verification. The new firmware is accepted only after storage, network/HTTP services and the display UI pass their first-boot checks; otherwise the bootloader attempts to restore the previous application.":"Jangan putuskan daya atau reset ESP32-S3 saat citra sedang ditulis. Perangkat akan dimulai ulang setelah verifikasi. Firmware baru diterima hanya setelah penyimpanan, layanan jaringan/HTTP, dan UI layar lolos pemeriksaan boot pertama; jika gagal, bootloader mencoba memulihkan aplikasi sebelumnya.",
+    "HTTP is not encrypted. Perform updates only while connected to a trusted local network.":"HTTP tidak dienkripsi. Lakukan pembaruan hanya saat terhubung ke jaringan lokal tepercaya.",
+    "CHECKING UPDATE SLOT":"MEMERIKSA SLOT PEMBARUAN",
+    "VALIDATING PREVIOUS UPDATE":"MEMVALIDASI PEMBARUAN SEBELUMNYA",
+    "OTA SLOT UNAVAILABLE":"SLOT OTA TIDAK TERSEDIA",
+    "UPDATE INFORMATION UNAVAILABLE":"INFORMASI PEMBARUAN TIDAK TERSEDIA",
+    "OTA SLOT READY":"SLOT OTA SIAP",
     "Hourly rain, solar radiation and daily weather outlook from Open-Meteo for your selected site.":"Prakiraan hujan, radiasi surya per jam, dan cuaca harian Open-Meteo untuk lokasi yang dipilih.",
     "FORECAST LOCATION":"LOKASI PRAKIRAAN","Site coordinates":"Koordinat lokasi",
     "Enter the latitude, longitude and local IANA time zone for your installation.":"Masukkan lintang, bujur, dan zona waktu IANA lokal untuk instalasi Anda.",

@@ -1,10 +1,11 @@
-menu "LVGL UI — ILI9341 light-theme neutral colors"
-    depends on DISPLAY_PORT_BACKEND_LGFX
+menu "LVGL UI — light-theme palette"
 
     config LVGL_UI_ILI9341_LIGHT_BACKGROUND
         hex "Light theme background"
         range 0x000000 0xFFFFFF
-        default 0xF8FAFC
+        default 0xF8FAFC if DISPLAY_PORT_BACKEND_LGFX
+        default 0xF4F7FB if DISPLAY_PORT_BACKEND_QEMU
+        default 0xF4F7FB
         help
             RGB888 background color used by the physical ILI9341 light theme.
             This setting does not affect the QEMU palette.
@@ -12,36 +13,60 @@ menu "LVGL UI — ILI9341 light-theme neutral colors"
     config LVGL_UI_ILI9341_LIGHT_PANEL
         hex "Light theme panel"
         range 0x000000 0xFFFFFF
-        default 0xEEF3F8
+        default 0xFFFFFF if DISPLAY_PORT_BACKEND_LGFX
+        default 0xE8EEF5 if DISPLAY_PORT_BACKEND_QEMU
+        default 0xE8EEF5
         help
             RGB888 panel/surface color used by the physical ILI9341 light theme.
 
     config LVGL_UI_ILI9341_LIGHT_BORDER
         hex "Light theme border"
         range 0x000000 0xFFFFFF
-        default 0xD5DEE8
+        default 0xD5DEE8 if DISPLAY_PORT_BACKEND_LGFX
+        default 0xC9D4E0 if DISPLAY_PORT_BACKEND_QEMU
+        default 0xC9D4E0
         help
             RGB888 border and separator color used by the physical ILI9341 light theme.
 
     config LVGL_UI_ILI9341_LIGHT_MUTED
         hex "Light theme muted text"
         range 0x000000 0xFFFFFF
-        default 0x718096
+        default 0x718096 if DISPLAY_PORT_BACKEND_LGFX
+        default 0x64748B if DISPLAY_PORT_BACKEND_QEMU
+        default 0x64748B
         help
             RGB888 secondary/muted text color used by the physical ILI9341 light theme.
 
     config LVGL_UI_ILI9341_LIGHT_SWITCH_KNOB
         hex "Light theme switch knob"
         range 0x000000 0xFFFFFF
-        default 0xF8FAFC
+        default 0xF8FAFC if DISPLAY_PORT_BACKEND_LGFX
+        default 0xEEEEEE if DISPLAY_PORT_BACKEND_QEMU
+        default 0xEEEEEE
         help
             RGB888 switch-knob color used by the physical ILI9341 light theme.
 
     config LVGL_UI_ILI9341_LIGHT_GRID
         hex "Light theme chart grid"
         range 0x000000 0xFFFFFF
-        default 0xDEE6EF
+        default 0xDEE6EF if DISPLAY_PORT_BACKEND_LGFX
+        default 0xD5DEE8 if DISPLAY_PORT_BACKEND_QEMU
+        default 0xD5DEE8
         help
             RGB888 chart grid color used by the physical ILI9341 light theme.
 
+    config LVGL_UI_THEME_BOOT_LIGHT
+        bool "Start the UI in light theme"
+        default n
+        help
+            Select the initial appearance before the user changes the theme.
+            The light/dark mode remains switchable at runtime.
+
+    config LVGL_UI_ICON_GLYPH_TEST_MODE
+        bool "Enable LVGL sidebar/weather icon glyph test"
+        depends on DISPLAY_PORT_BACKEND_LGFX || DISPLAY_PORT_BACKEND_QEMU
+        default n
+        help
+            Cycle the sidebar battery/weather symbols and Weather-page icon
+            artwork for glyph coverage checks. Intended for development.
 endmenu

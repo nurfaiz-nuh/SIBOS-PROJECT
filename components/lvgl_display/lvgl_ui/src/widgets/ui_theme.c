@@ -41,14 +41,9 @@ static uint32_t s_walk_generation;
 static uint32_t s_walk_started_tick;
 static uint32_t s_walk_processed_objects;
 
-#if SIBOS_CONFIG_SOURCE == SIBOS_CONFIG_SOURCE_MACROS
-#if SIBOS_MACRO_UI_THEME_BOOT_MODE == 1
+#if SIBOS_CFG_UI_THEME_BOOT_LIGHT
 #define UI_THEME_INITIAL_MODE UI_THEME_MODE_LIGHT
 #else
-#define UI_THEME_INITIAL_MODE UI_THEME_MODE_DARK
-#endif
-#else
-/* Non-macro presets retain the normal dark startup behavior. */
 #define UI_THEME_INITIAL_MODE UI_THEME_MODE_DARK
 #endif
 

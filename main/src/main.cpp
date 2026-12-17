@@ -3,6 +3,9 @@
 
 #include "esp_log.h"
 #include "project_config.h"
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+#include "web_ota.h"
+#endif
 #include "storage_manager.h"
 #if SIBOS_CFG_STORAGE_DIAGNOSTIC_SD_EARLY_MOUNT
 #include "esp_heap_caps.h"
@@ -54,12 +57,25 @@ extern "C" void app_main(void)
     /* Start application log capture before initializing shared services. */
     (void)terminal_log_capture_init();
 
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+    /* Detect the first boot of a new OTA image before startup services run. */
+    const esp_err_t ota_monitor_error = web_ota_startup_monitor_start();
+    if (ota_monitor_error != ESP_OK && ota_monitor_error != ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGW(TAG, "OTA startup validation monitor did not start: %s",
+                 esp_err_to_name(ota_monitor_error));
+    }
+#endif
+
     /* Initialize shared internal-flash/SD infrastructure before any storage users. */
     const esp_err_t storage_init_error = storage_manager_init();
     if (storage_init_error != ESP_OK) {
         ESP_LOGE(TAG, "Storage manager initialization failed: %s",
                  esp_err_to_name(storage_init_error));
     }
+#if SIBOS_CFG_WEB_SERVER_ENABLE
+    web_ota_startup_report_storage_ready(
+        storage_init_error == ESP_OK && storage_manager_flash_is_mounted());
+#endif
 
 #if SIBOS_CFG_DEVICES_ENABLE_SD_CARD
     /* Reserve the SD sector bounce buffer in DMA-capable PSRAM, preserving internal DMA RAM for Wi-Fi. */

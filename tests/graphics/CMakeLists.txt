@@ -11,7 +11,7 @@ sibos_config_get(GRAPHICS_TESTS_GRAYSCALE SIBOS_CFG_GRAPHICS_TESTS_GRAYSCALE)
 sibos_config_get(GRAPHICS_TESTS_DARK_GRAYSCALE SIBOS_CFG_GRAPHICS_TESTS_DARK_GRAYSCALE)
 sibos_config_get(GRAPHICS_TESTS_CURSOR SIBOS_CFG_GRAPHICS_TESTS_CURSOR)
 
-set(required_components common LVGL_copy lvgl_graphics)
+set(required_components common LVGL_copy lvgl_graphics custom_fonts)
 
 if(SIBOS_CFG_GRAPHICS_TESTS_ENABLE)
     if(SIBOS_CFG_GRAPHICS_TESTS_COLOR)
@@ -28,7 +28,6 @@ if(SIBOS_CFG_GRAPHICS_TESTS_ENABLE)
     endif()
 
     list(APPEND sources "src/font_test.c")
-    list(APPEND required_components custom_fonts)
 endif()
 
 idf_component_register(

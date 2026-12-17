@@ -7,8 +7,8 @@
   <meta name="description" content="ESP32-S3 energy monitoring and board control dashboard.">
   <title>Solar Energy Monitor · SIBOS</title>
   <link rel="icon" type="image/png" href="/favicon.png?v=20261203-brand2">
-  <link rel="stylesheet" href="/css/style.css?v=20261217-mcu-battery-shape1">
-  <script src="/js/app.js?v=20261217-project-icon-test-config1" defer></script>
+  <link rel="stylesheet" href="/css/style.css?v=20261217-ota-firmware1">
+  <script src="/js/app.js?v=20261217-ota-firmware1" defer></script>
 </head>
 <body>
   <section class="auth-gate" id="auth-gate" aria-labelledby="auth-title">
@@ -67,6 +67,7 @@
         <button class="nav-link" type="button" data-page-target="files"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span>File Lists</span><kbd>07</kbd></button>
         <button class="nav-link" type="button" data-page-target="users"><i class="fa-solid fa-users" aria-hidden="true"></i><span>Users</span><kbd>08</kbd></button>
         <button class="nav-link" type="button" data-page-target="terminal" id="terminal-nav" hidden><i class="fa-solid fa-terminal" aria-hidden="true"></i><span>Terminal</span><kbd>09</kbd></button>
+        <button class="nav-link" type="button" data-page-target="firmware" id="firmware-nav" hidden><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i><span>Firmware Update</span><kbd>10</kbd></button>
       </nav>
       <div class="sidebar-bottom">
         <div class="sidebar-status"><span class="status-pulse" id="sidebar-status-dot"></span><span><strong id="sidebar-status-title">Waiting for device</strong><small id="sidebar-status-caption">Trying to reach the board</small></span></div>
@@ -488,6 +489,48 @@ Type "help" to list the available device commands.</pre>
             <p class="terminal-command-note" id="terminal-command-note">Only the existing device commands are accepted. No general-purpose shell is exposed.</p>
           </section>
           <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>OWNER / ADMIN DIAGNOSTICS</span></footer>
+        </section>
+
+        <section class="page" data-page="firmware" aria-labelledby="firmware-heading" hidden>
+          <div class="page-intro">
+            <div><div class="eyebrow">DEVICE / FIRMWARE</div><h2 id="firmware-heading">Firmware Update</h2><p>Install a firmware image built for this SIBOS controller over the local network.</p></div>
+            <span class="source-status status-na" id="firmware-status-chip"><i></i> CHECKING UPDATE SLOT</span>
+          </div>
+          <section class="panel firmware-panel">
+            <div class="panel-heading">
+              <div><span class="eyebrow">INSTALLED APPLICATION</span><h3>Firmware information</h3><p>Running image and the inactive slot available for the next update.</p></div>
+              <button class="text-button" id="firmware-refresh" type="button">Refresh <span>↻</span></button>
+            </div>
+            <div class="firmware-status-grid">
+              <div><span>RUNNING VERSION</span><strong id="firmware-running-version">—</strong></div>
+              <div><span>PROJECT</span><strong id="firmware-project-name">—</strong></div>
+              <div><span>RUNNING PARTITION</span><strong id="firmware-running-partition">—</strong></div>
+              <div><span>UPDATE PARTITION</span><strong id="firmware-next-partition">—</strong></div>
+              <div><span>MAXIMUM IMAGE SIZE</span><strong id="firmware-max-size">—</strong></div>
+              <div><span>ROLLBACK PROTECTION</span><strong id="firmware-rollback-state">—</strong></div>
+            </div>
+            <div class="firmware-upload-box">
+              <div class="firmware-upload-copy">
+                <span class="eyebrow">FIRMWARE PACKAGE</span>
+                <h3>Choose an application image</h3>
+                <p>Select the <code>.bin</code> file produced by the matching ESP-IDF project build. The image is uploaded directly to the inactive OTA slot.</p>
+              </div>
+              <input id="firmware-file" type="file" accept=".bin,application/octet-stream" hidden>
+              <div class="firmware-upload-actions">
+                <button class="action-button action-off" id="firmware-file-select" type="button">CHOOSE .BIN FILE</button>
+                <button class="action-button action-on" id="firmware-upload-button" type="button" disabled>VERIFY &amp; INSTALL</button>
+              </div>
+              <div class="firmware-file-meta" id="firmware-file-meta">No firmware image selected.</div>
+              <progress class="firmware-progress" id="firmware-progress" max="100" value="0" hidden></progress>
+              <p class="firmware-feedback" id="firmware-feedback" role="status" aria-live="polite">Waiting for firmware information.</p>
+            </div>
+            <div class="firmware-safety-note">
+              <strong>Keep the board powered during the update.</strong>
+              <span>Do not disconnect power or reset the ESP32-S3 while the image is being written. The device restarts after verification. The new firmware is accepted only after storage, network/HTTP services and the display UI pass their first-boot checks; otherwise the bootloader attempts to restore the previous application.</span>
+              <span>HTTP is not encrypted. Perform updates only while connected to a trusted local network.</span>
+            </div>
+          </section>
+          <footer class="page-footer"><span>SIBOS SOLAR ENERGY MONITOR</span><span>AUTHENTICATED OTA · APP ROLLBACK</span></footer>
         </section>
 
         <section class="page" data-page="settings" aria-labelledby="settings-heading" hidden>

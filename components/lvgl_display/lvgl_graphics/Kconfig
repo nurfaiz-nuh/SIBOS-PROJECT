@@ -79,6 +79,24 @@ menu "Display port"
 
     endchoice
 
+    choice DISPLAY_ILI9341_GAMMA_PROFILE
+        prompt "ILI9341 gamma profile"
+        depends on DISPLAY_PORT_BACKEND_LGFX
+        default DISPLAY_ILI9341_GAMMA_PROFILE_C
+
+        config DISPLAY_ILI9341_GAMMA_PROFILE_A
+            bool "A — original LovyanGFX baseline"
+
+        config DISPLAY_ILI9341_GAMMA_PROFILE_B
+            bool "B — alternative TFT_eSPI curve"
+
+        config DISPLAY_ILI9341_GAMMA_PROFILE_C
+            bool "C — experimental A-derived curve"
+            help
+                Select the project's current custom curve. Validate any
+                gamma-profile change against the physical ILI9341 panel.
+    endchoice
+
     choice  DISPLAY_PORT_BUFFERING
         prompt "Display buffering"
 
@@ -134,6 +152,15 @@ menu "Display port"
             help
                 Blue multiplier. Values below 100 can reduce a cool/blue cast;
                 values clip at the selected channel maximum.
+
+        config DISPLAY_COLOR_READBACK_DIAG_ENABLE
+            bool "Enable physical LCD color readback diagnostics"
+            default n
+            help
+                Sample selected RGB565/RGB888 pixels from the first rendered
+                frames and compare them with the expected theme colors. This
+                is a development diagnostic and should normally be disabled
+                in release builds after the panel palette is validated.
     endmenu
 
     config DISPLAY_PORT_H_RES

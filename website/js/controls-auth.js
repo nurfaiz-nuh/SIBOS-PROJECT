@@ -165,6 +165,7 @@
     state.auth.restorePendingMessage = false;
     state.auth.setupMode = !state.auth.configured;
     updateAdministratorExitGuard();
+    updateFirmwareAccess();
     state.filesSource = "sd";
     state.filesPath = "/";
     state.filesNamespace = "";
@@ -216,6 +217,7 @@
     updateAdministratorExitGuard();
     syncVisitorNudgePolling();
     const isAdmin = isAdminRole();
+    updateFirmwareAccess();
     const isOwner = isOwnerRole();
     const roleLabel = normalizedRole === "owner" ? "OWNER"
       : normalizedRole === "co-owner" ? "CO-OWNER"
