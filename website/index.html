@@ -66,8 +66,8 @@
         <button class="nav-link" type="button" data-page-target="mcu-battery"><svg class="nav-battery-icon" viewBox="5 0 28 26" aria-hidden="true"><path class="battery-outline" d="M9.36 10H21.04Q22.4 10 22.4 11.4V12H24V16H22.4V16.6Q22.4 18 21.04 18H9.36Q8 18 8 16.6V11.4Q8 10 9.36 10Z"/><rect class="battery-icon-fill" data-battery-fill="mcu" x="9.4" y="11.3" width="0" height="5.4" rx=".5"/><g class="battery-badge battery-badge-chip"><rect x="2.4" y="2.6" width="5.4" height="5.4" rx=".8"/><path d="M3.9 1v1.6m2.4-1.6v1.6M3.9 8v1.6m2.4-1.6v1.6M.8 4.1h1.6m-1.6 2.4h1.6M7.8 4.1h1.6M7.8 6.5h1.6"/></g></svg><span>MCU Battery</span><kbd>06</kbd></button>
         <button class="nav-link" type="button" data-page-target="files"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span>File Lists</span><kbd>07</kbd></button>
         <button class="nav-link" type="button" data-page-target="users"><i class="fa-solid fa-users" aria-hidden="true"></i><span>Users</span><kbd>08</kbd></button>
-        <button class="nav-link" type="button" data-page-target="terminal" id="terminal-nav" hidden><i class="fa-solid fa-terminal" aria-hidden="true"></i><span>Terminal</span><kbd>09</kbd></button>
-        <button class="nav-link" type="button" data-page-target="firmware" id="firmware-nav" hidden><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i><span>Firmware Update</span><kbd>10</kbd></button>
+        <button class="nav-link" type="button" data-page-target="firmware" id="firmware-nav" hidden><i class="fa-solid fa-microchip" aria-hidden="true"></i><span>Firmware</span><kbd>09</kbd></button>
+        <button class="nav-link" type="button" data-page-target="terminal" id="terminal-nav" hidden><i class="fa-solid fa-terminal" aria-hidden="true"></i><span>Terminal</span><kbd>10</kbd></button>
       </nav>
       <div class="sidebar-bottom">
         <div class="sidebar-status"><span class="status-pulse" id="sidebar-status-dot"></span><span><strong id="sidebar-status-title">Waiting for device</strong><small id="sidebar-status-caption">Trying to reach the board</small></span></div>
@@ -493,7 +493,7 @@ Type "help" to list the available device commands.</pre>
 
         <section class="page" data-page="firmware" aria-labelledby="firmware-heading" hidden>
           <div class="page-intro">
-            <div><div class="eyebrow">DEVICE / FIRMWARE</div><h2 id="firmware-heading">Firmware Update</h2><p>Install a firmware image built for this SIBOS controller over the local network.</p></div>
+            <div><div class="eyebrow">DEVICE / FIRMWARE</div><h2 id="firmware-heading">Firmware</h2><p>Install a firmware image built for this SIBOS controller over the local network.</p></div>
             <span class="source-status status-na" id="firmware-status-chip"><i></i> CHECKING UPDATE SLOT</span>
           </div>
           <section class="panel firmware-panel">

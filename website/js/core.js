@@ -48,7 +48,7 @@
     files:{title:"Storage browser",breadcrumb:"FILE LISTS"},
     users:{title:"Access sessions",breadcrumb:"USERS"},
     terminal:{title:"Terminal & logs",breadcrumb:"TERMINAL"},
-    firmware:{title:"Firmware Update",breadcrumb:"FIRMWARE UPDATE"},
+    firmware:{title:"Firmware",breadcrumb:"FIRMWARE"},
     settings:{title:"Device settings",breadcrumb:"SETTINGS"}
   };
   const $ = (selector, root=document) => root.querySelector(selector);
@@ -59,7 +59,7 @@
 
   const languagePairs = Object.freeze({
     "Weather":"Cuaca","WEATHER / FORECAST":"CUACA / PRAKIRAAN",
-    "Firmware Update":"Pembaruan Firmware",
+    "Firmware":"Firmware",
     "DEVICE / FIRMWARE":"PERANGKAT / FIRMWARE",
     "Install a firmware image built for this SIBOS controller over the local network.":"Pasang citra firmware yang dibuat untuk pengendali SIBOS ini melalui jaringan lokal.",
     "Firmware information":"Informasi firmware",

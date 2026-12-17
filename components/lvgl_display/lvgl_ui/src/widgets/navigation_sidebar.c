@@ -47,6 +47,7 @@ static const char *s_page_labels[LVGL_MASTER_PAGE_COUNT] = {
     "MCU Battery",
     "File Lists",
     "Web Users",
+    "Firmware",
     "Terminal"
 };
 
@@ -59,6 +60,7 @@ static const char *s_page_symbols[LVGL_MASTER_PAGE_COUNT] = {
     LV_SYMBOL_BATTERY_EMPTY,
     NULL, /* Filled Material Symbol: hard_drive_2. */
     NULL, /* Filled Material Symbol: groups. */
+    NULL, /* Filled Material Symbol: memory. */
     NULL  /* Filled Material Symbol: terminal_2. */
 };
 
@@ -127,6 +129,12 @@ static void sidebar_toggle_event_cb(lv_event_t *event)
     sidebar->expanded = !sidebar->expanded;
     for (size_t i = 0; i < LVGL_MASTER_PAGE_COUNT; ++i) {
         if (sidebar->items[i].text_label != NULL) {
+            /* Hidden labels are skipped by the incremental theme walk. Apply
+             * the current palette before revealing them on sidebar expansion. */
+            lv_obj_set_style_text_color(
+                sidebar->items[i].text_label,
+                ui_theme_get_color(UI_THEME_COLOR_TEXT),
+                LV_PART_MAIN);
             lv_obj_set_hidden(sidebar->items[i].text_label, !sidebar->expanded);
         }
         position_sidebar_item_icon(&sidebar->items[i], sidebar->expanded);
@@ -194,6 +202,13 @@ static void create_sidebar_item(navigation_sidebar_t *sidebar, lv_obj_t *parent,
             static const char users[] = "\xEF\x88\xB3";
             lv_label_set_text(item->icon_label, users);
             lv_obj_set_style_text_font(item->icon_label, custom_font_get_material_sidebar(), LV_PART_MAIN);
+        } else if (page == LVGL_MASTER_PAGE_FIRMWARE) {
+            /* Material Symbols Rounded: memory (U+E322), filled. */
+            static const char firmware[] = "\xEE\x8C\xA2";
+            lv_label_set_text(item->icon_label, firmware);
+            lv_obj_set_style_text_font(item->icon_label,
+                                       custom_font_get_material_memory(),
+                                       LV_PART_MAIN);
         } else if (page == LVGL_MASTER_PAGE_TERMINAL) {
             /* Material Symbols Rounded: terminal_2 (U+FFF8E), filled. */
             static const char terminal[] = "\xF3\xBF\xBE\x8E";

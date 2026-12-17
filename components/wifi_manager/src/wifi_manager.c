@@ -18,6 +18,12 @@
 
 #include "esp_log.h"
 
+#if !SIBOS_CFG_WIFI_MANAGER_ENABLE && CONFIG_WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/portmacro.h"
+#endif
+
 #if SIBOS_CFG_WIFI_MANAGER_ENABLE
 #include "esp_event.h"
 #include "esp_mac.h"
@@ -1467,13 +1473,23 @@ static wifi_manager_virtual_network_t s_virtual_demo_networks[
     {.ssid = "Exist_ESP32_S3_Lab", .password = "ESP32_S3_Lab"},
     {.ssid = "Exist_Demo_Network_Long", .password = "Demo_Network_Long"},
 };
+#define WIFI_MANAGER_VIRTUAL_CONNECT_DELAY_MS 3000U
+
 static size_t s_virtual_demo_network_count = 4U;
 static bool s_virtual_demo_initialized;
 static wifi_manager_status_t s_virtual_demo_status = {
     .state = WIFI_MANAGER_STATE_UNINITIALIZED,
 };
+static portMUX_TYPE s_virtual_demo_lock = portMUX_INITIALIZER_UNLOCKED;
+static esp_timer_handle_t s_virtual_demo_connect_timer;
+static uint32_t s_virtual_demo_generation;
+static bool s_virtual_demo_connect_pending;
+static char s_virtual_demo_pending_ssid[WIFI_MANAGER_SSID_MAX_LEN + 1];
+static char s_virtual_demo_pending_password[WIFI_MANAGER_PASSWORD_MAX_LEN + 1];
 
-static void virtual_demo_save_network(const char *ssid, const char *password)
+/* Caller must hold s_virtual_demo_lock. */
+static void virtual_demo_save_network_locked(const char *ssid,
+                                             const char *password)
 {
     wifi_manager_virtual_network_t updated[WIFI_MANAGER_SAVED_NETWORK_LIMIT] = {0};
     (void)strlcpy(updated[0].ssid, ssid, sizeof(updated[0].ssid));
@@ -1492,6 +1508,82 @@ static void virtual_demo_save_network(const char *ssid, const char *password)
     s_virtual_demo_network_count = write_index;
     memset(updated, 0, sizeof(updated));
 }
+
+/* Finish the simulated association after a visible three-second delay. */
+static void virtual_demo_connect_timer_cb(void *argument)
+{
+    (void)argument;
+
+    char ssid[WIFI_MANAGER_SSID_MAX_LEN + 1] = {0};
+    char password[WIFI_MANAGER_PASSWORD_MAX_LEN + 1] = {0};
+    uint32_t generation = 0U;
+
+    portENTER_CRITICAL(&s_virtual_demo_lock);
+    if (!s_virtual_demo_connect_pending) {
+        portEXIT_CRITICAL(&s_virtual_demo_lock);
+        return;
+    }
+    generation = s_virtual_demo_generation;
+    (void)strlcpy(ssid, s_virtual_demo_pending_ssid, sizeof(ssid));
+    (void)strlcpy(password, s_virtual_demo_pending_password,
+                  sizeof(password));
+    s_virtual_demo_connect_pending = false;
+    memset(s_virtual_demo_pending_ssid, 0,
+           sizeof(s_virtual_demo_pending_ssid));
+    memset(s_virtual_demo_pending_password, 0,
+           sizeof(s_virtual_demo_pending_password));
+    portEXIT_CRITICAL(&s_virtual_demo_lock);
+
+    wifi_manager_status_t completed_status = {0};
+    (void)strlcpy(completed_status.ssid, ssid,
+                  sizeof(completed_status.ssid));
+
+    static const char prefix[] = "Exist_";
+    const size_t prefix_length = sizeof(prefix) - 1U;
+    const size_t ssid_length = strlen(ssid);
+    const size_t password_length = strlen(password);
+
+    if (ssid_length <= prefix_length ||
+        strncmp(ssid, prefix, prefix_length) != 0) {
+        completed_status.state = WIFI_MANAGER_STATE_FAILED;
+        completed_status.last_error = ESP_ERR_NOT_FOUND;
+    } else {
+        const char *expected_password = ssid + prefix_length;
+        const size_t expected_length = ssid_length - prefix_length;
+        if (password_length != expected_length ||
+            memcmp(password, expected_password, expected_length) != 0) {
+            completed_status.state = WIFI_MANAGER_STATE_FAILED;
+            completed_status.last_error = ESP_ERR_INVALID_CRC;
+        } else {
+            completed_status.state = WIFI_MANAGER_STATE_CONNECTED;
+            completed_status.last_error = ESP_OK;
+            (void)strlcpy(completed_status.ip_address, "192.0.2.10",
+                          sizeof(completed_status.ip_address));
+        }
+    }
+
+    bool applied = false;
+    portENTER_CRITICAL(&s_virtual_demo_lock);
+    if (generation == s_virtual_demo_generation) {
+        if (completed_status.state == WIFI_MANAGER_STATE_CONNECTED) {
+            virtual_demo_save_network_locked(ssid, password);
+        }
+        s_virtual_demo_status = completed_status;
+        applied = true;
+    }
+    portEXIT_CRITICAL(&s_virtual_demo_lock);
+
+    if (applied && completed_status.state == WIFI_MANAGER_STATE_CONNECTED) {
+        ESP_LOGI(TAG, "QEMU Wi-Fi connected to %s (simulated IP %s)",
+                 ssid, completed_status.ip_address);
+    } else if (applied && completed_status.last_error == ESP_ERR_NOT_FOUND) {
+        ESP_LOGW(TAG, "QEMU Wi-Fi: simulated AP not found for SSID %s", ssid);
+    } else if (applied) {
+        ESP_LOGW(TAG, "QEMU Wi-Fi: password mismatch for SSID %s", ssid);
+    }
+
+    memset(password, 0, sizeof(password));
+}
 #endif /* CONFIG_WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS */
 
 #if !CONFIG_WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS
@@ -1504,12 +1596,31 @@ esp_err_t wifi_manager_init(void)
 {
 #if CONFIG_WIFI_MANAGER_VIRTUAL_DEMO_NETWORKS
     if (!s_virtual_demo_initialized) {
+        const esp_timer_create_args_t timer_args = {
+            .callback = virtual_demo_connect_timer_cb,
+            .arg = NULL,
+            .dispatch_method = ESP_TIMER_TASK,
+            .name = "wifi_demo_connect",
+        };
+        const esp_err_t timer_error = esp_timer_create(
+            &timer_args, &s_virtual_demo_connect_timer);
+        if (timer_error != ESP_OK) {
+            ESP_LOGE(TAG, "Could not create QEMU Wi-Fi simulation timer: %s",
+                     esp_err_to_name(timer_error));
+            return timer_error;
+        }
+
+        portENTER_CRITICAL(&s_virtual_demo_lock);
         memset(&s_virtual_demo_status, 0, sizeof(s_virtual_demo_status));
         s_virtual_demo_status.state = WIFI_MANAGER_STATE_DISCONNECTED;
         s_virtual_demo_status.last_error = ESP_OK;
+        portEXIT_CRITICAL(&s_virtual_demo_lock);
+
         s_virtual_demo_initialized = true;
-        ESP_LOGI(TAG, "QEMU Wi-Fi simulation ready (%u demo APs)",
-                 (unsigned)s_virtual_demo_network_count);
+        ESP_LOGI(TAG,
+                 "QEMU Wi-Fi simulation ready (%u demo APs, %u ms connect delay)",
+                 (unsigned)s_virtual_demo_network_count,
+                 (unsigned)WIFI_MANAGER_VIRTUAL_CONNECT_DELAY_MS);
     }
     return ESP_OK;
 #else
@@ -1524,7 +1635,8 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
     if (ssid == NULL || password == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (!s_virtual_demo_initialized) {
+    if (!s_virtual_demo_initialized ||
+        s_virtual_demo_connect_timer == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -1535,37 +1647,48 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
         return ESP_ERR_INVALID_ARG;
     }
 
+    uint32_t generation;
+    portENTER_CRITICAL(&s_virtual_demo_lock);
+    if (s_virtual_demo_status.state == WIFI_MANAGER_STATE_CONNECTING ||
+        s_virtual_demo_status.state == WIFI_MANAGER_STATE_OBTAINING_IP) {
+        portEXIT_CRITICAL(&s_virtual_demo_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    generation = ++s_virtual_demo_generation;
+    (void)strlcpy(s_virtual_demo_pending_ssid, ssid,
+                  sizeof(s_virtual_demo_pending_ssid));
+    (void)strlcpy(s_virtual_demo_pending_password, password,
+                  sizeof(s_virtual_demo_pending_password));
+    s_virtual_demo_connect_pending = true;
+
     memset(&s_virtual_demo_status, 0, sizeof(s_virtual_demo_status));
+    s_virtual_demo_status.state = WIFI_MANAGER_STATE_CONNECTING;
+    s_virtual_demo_status.last_error = ESP_OK;
     (void)strlcpy(s_virtual_demo_status.ssid, ssid,
                   sizeof(s_virtual_demo_status.ssid));
+    portEXIT_CRITICAL(&s_virtual_demo_lock);
 
-    static const char prefix[] = "Exist_";
-    const size_t prefix_length = sizeof(prefix) - 1U;
-    if (ssid_length <= prefix_length ||
-        strncmp(ssid, prefix, prefix_length) != 0) {
-        s_virtual_demo_status.state = WIFI_MANAGER_STATE_FAILED;
-        s_virtual_demo_status.last_error = ESP_ERR_NOT_FOUND;
-        ESP_LOGW(TAG, "QEMU Wi-Fi: simulated AP not found for SSID %s", ssid);
-        return ESP_OK;
+    const esp_err_t timer_error = esp_timer_start_once(
+        s_virtual_demo_connect_timer,
+        (uint64_t)WIFI_MANAGER_VIRTUAL_CONNECT_DELAY_MS * 1000ULL);
+    if (timer_error != ESP_OK) {
+        portENTER_CRITICAL(&s_virtual_demo_lock);
+        if (generation == s_virtual_demo_generation) {
+            s_virtual_demo_connect_pending = false;
+            memset(s_virtual_demo_pending_ssid, 0,
+                   sizeof(s_virtual_demo_pending_ssid));
+            memset(s_virtual_demo_pending_password, 0,
+                   sizeof(s_virtual_demo_pending_password));
+            s_virtual_demo_status.state = WIFI_MANAGER_STATE_FAILED;
+            s_virtual_demo_status.last_error = timer_error;
+        }
+        portEXIT_CRITICAL(&s_virtual_demo_lock);
+        return timer_error;
     }
 
-    const char *expected_password = ssid + prefix_length;
-    const size_t expected_length = ssid_length - prefix_length;
-    if (password_length != expected_length ||
-        memcmp(password, expected_password, expected_length) != 0) {
-        s_virtual_demo_status.state = WIFI_MANAGER_STATE_FAILED;
-        s_virtual_demo_status.last_error = ESP_ERR_INVALID_CRC;
-        ESP_LOGW(TAG, "QEMU Wi-Fi: password mismatch for SSID %s", ssid);
-        return ESP_OK;
-    }
-
-    virtual_demo_save_network(ssid, password);
-    s_virtual_demo_status.state = WIFI_MANAGER_STATE_CONNECTED;
-    s_virtual_demo_status.last_error = ESP_OK;
-    (void)strlcpy(s_virtual_demo_status.ip_address, "192.0.2.10",
-                  sizeof(s_virtual_demo_status.ip_address));
-    ESP_LOGI(TAG, "QEMU Wi-Fi connected to %s (simulated IP %s)",
-             ssid, s_virtual_demo_status.ip_address);
+    ESP_LOGI(TAG, "QEMU Wi-Fi: simulating association with %s (%u ms)",
+             ssid, (unsigned)WIFI_MANAGER_VIRTUAL_CONNECT_DELAY_MS);
     return ESP_OK;
 #else
     (void)ssid;
@@ -1580,11 +1703,16 @@ esp_err_t wifi_manager_connect_saved(size_t index)
     if (!s_virtual_demo_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
+
+    wifi_manager_virtual_network_t selected = {0};
+    portENTER_CRITICAL(&s_virtual_demo_lock);
     if (index >= s_virtual_demo_network_count) {
+        portEXIT_CRITICAL(&s_virtual_demo_lock);
         return ESP_ERR_NOT_FOUND;
     }
+    selected = s_virtual_demo_networks[index];
+    portEXIT_CRITICAL(&s_virtual_demo_lock);
 
-    wifi_manager_virtual_network_t selected = s_virtual_demo_networks[index];
     const esp_err_t error = wifi_manager_connect(selected.ssid, selected.password);
     memset(&selected, 0, sizeof(selected));
     return error;
@@ -1600,9 +1728,23 @@ esp_err_t wifi_manager_disconnect(void)
     if (!s_virtual_demo_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
+
+    if (s_virtual_demo_connect_timer != NULL) {
+        (void)esp_timer_stop(s_virtual_demo_connect_timer);
+    }
+
+    portENTER_CRITICAL(&s_virtual_demo_lock);
+    ++s_virtual_demo_generation;
+    s_virtual_demo_connect_pending = false;
+    memset(s_virtual_demo_pending_ssid, 0,
+           sizeof(s_virtual_demo_pending_ssid));
+    memset(s_virtual_demo_pending_password, 0,
+           sizeof(s_virtual_demo_pending_password));
     memset(&s_virtual_demo_status, 0, sizeof(s_virtual_demo_status));
     s_virtual_demo_status.state = WIFI_MANAGER_STATE_DISCONNECTED;
     s_virtual_demo_status.last_error = ESP_OK;
+    portEXIT_CRITICAL(&s_virtual_demo_lock);
+
     ESP_LOGI(TAG, "QEMU Wi-Fi disconnected (saved demo networks retained)");
     return ESP_OK;
 #else
@@ -1622,6 +1764,7 @@ esp_err_t wifi_manager_get_saved_networks(wifi_manager_saved_network_t *networks
     if (!s_virtual_demo_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
+    portENTER_CRITICAL(&s_virtual_demo_lock);
     const size_t copied = s_virtual_demo_network_count < capacity
                               ? s_virtual_demo_network_count : capacity;
     for (size_t i = 0; i < copied; ++i) {
@@ -1629,6 +1772,7 @@ esp_err_t wifi_manager_get_saved_networks(wifi_manager_saved_network_t *networks
                       sizeof(networks[i].ssid));
     }
     *count = copied;
+    portEXIT_CRITICAL(&s_virtual_demo_lock);
     return ESP_OK;
 #else
     (void)networks;
@@ -1643,7 +1787,9 @@ esp_err_t wifi_manager_remove_saved_network(size_t index)
     if (!s_virtual_demo_initialized) {
         return ESP_ERR_INVALID_STATE;
     }
+    portENTER_CRITICAL(&s_virtual_demo_lock);
     if (index >= s_virtual_demo_network_count) {
+        portEXIT_CRITICAL(&s_virtual_demo_lock);
         return ESP_ERR_NOT_FOUND;
     }
 
@@ -1653,6 +1799,7 @@ esp_err_t wifi_manager_remove_saved_network(size_t index)
     memset(&s_virtual_demo_networks[s_virtual_demo_network_count - 1U],
            0, sizeof(s_virtual_demo_networks[0]));
     --s_virtual_demo_network_count;
+    portEXIT_CRITICAL(&s_virtual_demo_lock);
     return ESP_OK;
 #else
     (void)index;
@@ -1675,7 +1822,9 @@ esp_err_t wifi_manager_get_status(wifi_manager_status_t *status)
     if (!s_virtual_demo_initialized) {
         (void)wifi_manager_init();
     }
+    portENTER_CRITICAL(&s_virtual_demo_lock);
     *status = s_virtual_demo_status;
+    portEXIT_CRITICAL(&s_virtual_demo_lock);
 #else
     *status = s_disabled_status;
 #endif
@@ -1700,7 +1849,7 @@ const char *wifi_manager_status_message(const wifi_manager_status_t *status)
         }
         return "Password mismatch. Use the SSID suffix without Exist_.";
     case WIFI_MANAGER_STATE_DISCONNECTED:
-        return "QEMU Wi-Fi simulator ready. Use an Exist_ SSID.";
+        return "QEMU Wi-Fi simulator ready. Use an \"Exist_\" SSID.";
     default:
         return "Wi-Fi simulation is unavailable.";
     }

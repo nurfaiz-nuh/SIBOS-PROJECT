@@ -783,6 +783,12 @@ static void w_current_create(lv_obj_t *parent)
     lv_obj_set_size(refresh, 25, 25);
     lv_obj_set_style_bg_opa(refresh, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(refresh, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(refresh, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_opa(refresh, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(refresh, 0,
+                                  LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_shadow_opa(refresh, LV_OPA_TRANSP,
+                                 LV_PART_MAIN | LV_STATE_PRESSED);
     lv_obj_set_style_pad_all(refresh, 0, LV_PART_MAIN);
     lv_obj_align(refresh, LV_ALIGN_RIGHT_MID, -2, 0);
     lv_obj_add_event_cb(refresh, w_refresh_event, LV_EVENT_CLICKED, NULL);

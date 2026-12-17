@@ -215,21 +215,29 @@ static void refresh_object_part(lv_obj_t *obj, lv_part_t part)
 
 static void refresh_object_theme(lv_obj_t *obj)
 {
-    /* Every widget can carry a custom main-part palette color. */
+#if LV_USE_KEYBOARD
+    /* The keyboard helper updates only its outer background. Keep all other
+     * keyboard styling, especially the light-boot key palette, untouched. */
+    const bool is_keyboard = lv_obj_check_type(obj, &lv_keyboard_class);
+    if (!is_keyboard) {
+        refresh_object_part(obj, LV_PART_MAIN);
+        refresh_object_part(obj, LV_PART_MAIN | LV_STATE_PRESSED);
+    }
+#else
+    /* Every non-keyboard widget can carry a custom main-part palette color. */
     refresh_object_part(obj, LV_PART_MAIN);
     refresh_object_part(obj, LV_PART_MAIN | LV_STATE_PRESSED);
-
-    /* Only query non-main selectors on widget classes that actually use them. */
-#if LV_USE_BUTTONMATRIX
-    if (lv_obj_check_type(obj, &lv_buttonmatrix_class)) {
-        refresh_object_part(obj, LV_PART_ITEMS);
-        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_PRESSED);
-        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED);
-        refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED | LV_STATE_PRESSED);
-    }
 #endif
+
+    /* Only query non-main selectors on widget classes that actually use them.
+     * A keyboard may inherit button-matrix behavior, but its key colors are
+     * intentionally excluded from palette remapping. */
+#if LV_USE_BUTTONMATRIX
+    if (lv_obj_check_type(obj, &lv_buttonmatrix_class)
 #if LV_USE_KEYBOARD
-    if (lv_obj_check_type(obj, &lv_keyboard_class)) {
+        && !is_keyboard
+#endif
+       ) {
         refresh_object_part(obj, LV_PART_ITEMS);
         refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_PRESSED);
         refresh_object_part(obj, LV_PART_ITEMS | LV_STATE_CHECKED);
@@ -538,7 +546,10 @@ void ui_theme_set_mode(ui_theme_mode_t mode)
             s_page_roots[index].generation = 0U;
         }
     }
-    /* Recolor the visible page in bounded LVGL timer batches. Hidden pages
+    /* Keep the LVGL default theme installed at boot. Reinitializing it on
+     * palette switches would also replace its boot-selected button effects
+     * (including the shadows intentionally retained in both color modes).
+     * Recolor the visible page in bounded LVGL timer batches; hidden pages
      * stay dirty and are updated the next time they become visible. */
     ui_theme_refresh();
 }

@@ -763,16 +763,43 @@ static void file_manager_nvs_tab_event_cb(lv_event_t *event)
     }
 }
 
+static void file_manager_update_tab_style(lv_obj_t *button, bool selected)
+{
+    if (button == NULL) return;
+
+    /* The selected source uses the regular theme accent, with a contrasting
+     * card-colored label in both light and dark palettes. */
+    const lv_color_t background = ui_theme_get_color(
+        selected ? UI_THEME_COLOR_ACCENT : UI_THEME_COLOR_CARD);
+    const lv_color_t foreground = ui_theme_get_color(
+        selected ? UI_THEME_COLOR_CARD : UI_THEME_COLOR_TEXT);
+    const lv_color_t border = ui_theme_get_color(
+        selected ? UI_THEME_COLOR_ACCENT : UI_THEME_COLOR_BORDER);
+
+    lv_obj_set_style_bg_color(button, background, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(button, border, LV_PART_MAIN);
+    lv_obj_set_style_bg_color(button, background,
+                              LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(button, LV_OPA_COVER,
+                            LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_border_color(button, border,
+                                  LV_PART_MAIN | LV_STATE_PRESSED);
+
+    lv_obj_t *label = lv_obj_get_child(button, 0);
+    if (label != NULL) {
+        lv_obj_set_style_text_color(label, foreground, LV_PART_MAIN);
+    }
+}
+
 static void file_manager_update_tabs(void)
 {
-    const bool sd_selected = s_source == FILE_MANAGER_SOURCE_SD;
-    const bool flash_selected = s_source == FILE_MANAGER_SOURCE_FLASH;
-    const bool nvs_selected = s_source == FILE_MANAGER_SOURCE_NVS;
-    const lv_color_t active_bg = ui_theme_get_color(UI_THEME_COLOR_ACCENT);
-    const lv_color_t inactive_bg = ui_theme_get_color(UI_THEME_COLOR_CARD);
-    lv_obj_set_style_bg_color(s_sd_tab, sd_selected ? active_bg : inactive_bg, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_flash_tab, flash_selected ? active_bg : inactive_bg, LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_nvs_tab, nvs_selected ? active_bg : inactive_bg, LV_PART_MAIN);
+    file_manager_update_tab_style(
+        s_sd_tab, s_source == FILE_MANAGER_SOURCE_SD);
+    file_manager_update_tab_style(
+        s_flash_tab, s_source == FILE_MANAGER_SOURCE_FLASH);
+    file_manager_update_tab_style(
+        s_nvs_tab, s_source == FILE_MANAGER_SOURCE_NVS);
 }
 
 static void file_manager_up_event_cb(lv_event_t *event)

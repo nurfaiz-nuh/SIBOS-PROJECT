@@ -12,6 +12,7 @@ set(screens
     discharging_screen.c
     file_manager_screen.c
     logged_users_screen.c
+    firmware_screen.c
     terminal_screen.c
 )
 

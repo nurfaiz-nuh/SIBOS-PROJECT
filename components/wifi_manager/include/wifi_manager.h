@@ -55,7 +55,9 @@ typedef struct {
  */
 esp_err_t wifi_manager_init(void);
 
-/** Attempt a station connection; credentials are saved after DHCP succeeds. */
+/** Attempt a station connection; credentials are saved after DHCP succeeds.
+ * QEMU's virtual Wi-Fi backend completes the simulated association after 3 seconds.
+ */
 esp_err_t wifi_manager_connect(const char *ssid, const char *password);
 
 /** Connect using the saved-network entry at the supplied zero-based index. */

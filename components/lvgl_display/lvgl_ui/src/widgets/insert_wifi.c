@@ -89,13 +89,66 @@ static const lv_buttonmatrix_ctrl_t s_wifi_keyboard_ctrl_upper[] = {
 #undef WIFI_KEYBOARD_BUTTON
 
 /*
- * Desired distance from each text area's right edge to the visual
- * center of its trailing-side icon. Increase to move both icons left;
- * decrease to move both icons right.
+ * Trailing icon placement, measured from the OUTER right edge of each
+ * text area. Increase an inset to move that icon left; decrease it to
+ * move the icon right. The two controls are intentionally independent.
  */
-#define WIFI_ICON_CENTER_INSET      -25
-#define WIFI_PASSWORD_EYE_SIZE       32
-#define WIFI_CONNECTION_SPINNER_SIZE 18
+#define WIFI_PASSWORD_EYE_RIGHT_INSET          (-57)
+#define WIFI_CONNECTION_SPINNER_RIGHT_INSET    (-32)
+#define WIFI_CONNECTION_SPINNER_VERTICAL_OFFSET (-9)
+#define WIFI_PASSWORD_EYE_SIZE                 32
+#define WIFI_CONNECTION_SPINNER_SIZE           18
+
+/*
+ * Match the NVS PIN dialog architecture: the trailing control is a sibling
+ * overlay, aligned directly to the textarea rather than being placed inside
+ * its content area. The Wi-Fi page and its fields use percentage dimensions,
+ * so their final geometry can change after this page is first constructed.
+ * The size-change callbacks below keep these sibling overlays attached to
+ * their fields whenever LVGL resolves or updates those dimensions.
+ */
+static void align_wifi_trailing_icon(lv_obj_t *icon,
+                                     lv_obj_t *textarea,
+                                     lv_coord_t right_inset,
+                                     lv_coord_t vertical_offset)
+{
+    if (icon == NULL || textarea == NULL ||
+        lv_obj_get_parent(icon) != lv_obj_get_parent(textarea)) {
+        return;
+    }
+
+    /*
+     * lv_obj_align_to() updates the screen layout before calculating the
+     * relative position. When called from LV_EVENT_SIZE_CHANGED, LVGL is
+     * already inside that layout pass and the textarea's new coordinates
+     * have already been stored.
+     */
+    lv_obj_align_to(icon, textarea, LV_ALIGN_RIGHT_MID,
+                    -right_inset, vertical_offset);
+}
+
+static void password_textarea_size_changed_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_SIZE_CHANGED) {
+        return;
+    }
+
+    align_wifi_trailing_icon(password_eye,
+                             lv_event_get_target_obj(event),
+                             WIFI_PASSWORD_EYE_RIGHT_INSET, 0);
+}
+
+static void ssid_textarea_size_changed_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_SIZE_CHANGED) {
+        return;
+    }
+
+    align_wifi_trailing_icon(connection_spinner,
+                             lv_event_get_target_obj(event),
+                             WIFI_CONNECTION_SPINNER_RIGHT_INSET,
+                             WIFI_CONNECTION_SPINNER_VERTICAL_OFFSET);
+}
 
 /* Password visibility state */
 static bool password_visible;
@@ -267,15 +320,19 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_set_style_border_width(password_eye, 0, LV_PART_MAIN);
     lv_obj_set_style_shadow_opa(password_eye, 0, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(password_eye, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_align_to(password_eye, password_textarea, LV_ALIGN_RIGHT_MID,
-                    (WIFI_PASSWORD_EYE_SIZE / 2) - WIFI_ICON_CENTER_INSET, 0);
+    lv_obj_add_event_cb(password_textarea,
+                        password_textarea_size_changed_cb,
+                        LV_EVENT_SIZE_CHANGED, NULL);
+    align_wifi_trailing_icon(password_eye, password_textarea,
+                             WIFI_PASSWORD_EYE_RIGHT_INSET, 0);
+    lv_obj_move_foreground(password_eye);
     lv_obj_add_event_cb(password_eye, password_eye_event_cb, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *eye_label = lv_label_create(password_eye);
     lv_label_set_text(eye_label,
                       password_visible ? LV_SYMBOL_EYE_OPEN : LV_SYMBOL_EYE_CLOSE);
     lv_obj_set_style_text_font(eye_label, UI_FONT_REGULAR(16), LV_PART_MAIN);
-    lv_obj_set_style_text_color(eye_label, ui_theme_get_color(UI_THEME_COLOR_MUTED), LV_PART_MAIN);
+    lv_obj_set_style_text_color(eye_label, ui_theme_get_color(UI_THEME_COLOR_TEXT), LV_PART_MAIN);
     lv_obj_center(eye_label);
 
     connection_spinner = lv_spinner_create(parent);
@@ -292,9 +349,13 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
     lv_obj_set_style_bg_opa(connection_spinner, LV_OPA_TRANSP, LV_PART_KNOB);
     lv_obj_set_style_border_opa(connection_spinner, LV_OPA_TRANSP, LV_PART_KNOB);
     lv_obj_set_clickable(connection_spinner, false);
-    /* Align the spinner's center to the same inset as the password eye. */
-    lv_obj_align_to(connection_spinner, ssid_textarea, LV_ALIGN_RIGHT_MID,
-                    (WIFI_CONNECTION_SPINNER_SIZE / 2) - WIFI_ICON_CENTER_INSET, 0);
+    lv_obj_add_event_cb(ssid_textarea,
+                        ssid_textarea_size_changed_cb,
+                        LV_EVENT_SIZE_CHANGED, NULL);
+    align_wifi_trailing_icon(connection_spinner, ssid_textarea,
+                             WIFI_CONNECTION_SPINNER_RIGHT_INSET,
+                             WIFI_CONNECTION_SPINNER_VERTICAL_OFFSET);
+    lv_obj_move_foreground(connection_spinner);
     lv_obj_set_hidden(connection_spinner, true);
 
     connection_status_label = lv_label_create(parent);
@@ -343,9 +404,8 @@ void simple_ui_create(lv_obj_t *parent, simple_ui_connect_cb_t connect_cb)
 }
 
 /*
- * The light UI palette is too low-contrast for the physical display rendering.
- * Keep the normal text keys on the original dark-key palette in light mode;
- * dark mode continues to use its regular semantic palette.
+ * Keep the keyboard key palette from the light-first firmware appearance in
+ * both themes. Only the keyboard's outer background follows theme changes.
  */
 void simple_ui_refresh_keyboard_theme(void)
 {
@@ -360,23 +420,17 @@ void simple_ui_refresh_keyboard_theme(void)
                               ui_theme_get_color(UI_THEME_COLOR_PANEL),
                               LV_PART_MAIN);
 
-    const bool use_dark_key_palette =
-        (ui_theme_get_mode() == UI_THEME_MODE_LIGHT);
-
-    const lv_color_t background = use_dark_key_palette
-        ? lv_color_hex(UI_COLOR_CARD)
-        : ui_theme_get_color(UI_THEME_COLOR_CARD);
-    const lv_color_t foreground = use_dark_key_palette
-        ? lv_color_hex(UI_COLOR_TEXT)
-        : ui_theme_get_color(UI_THEME_COLOR_TEXT);
-    const lv_color_t border = use_dark_key_palette
-        ? lv_color_hex(UI_COLOR_BORDER)
-        : ui_theme_get_color(UI_THEME_COLOR_BORDER);
-
-    /* This base state is shared by the letters and the now-normal punctuation. */
-    lv_obj_set_style_bg_color(keyboard, background, LV_PART_ITEMS);
-    lv_obj_set_style_text_color(keyboard, foreground, LV_PART_ITEMS);
-    lv_obj_set_style_border_color(keyboard, border, LV_PART_ITEMS);
+    /* Preserve the key colors that looked best with the light-first
+     * firmware palette. Only the keyboard's outer panel changes with theme. */
+    lv_obj_set_style_bg_color(keyboard,
+                              lv_color_hex(UI_COLOR_CARD),
+                              LV_PART_ITEMS);
+    lv_obj_set_style_text_color(keyboard,
+                                lv_color_hex(UI_COLOR_TEXT),
+                                LV_PART_ITEMS);
+    lv_obj_set_style_border_color(keyboard,
+                                  lv_color_hex(UI_COLOR_BORDER),
+                                  LV_PART_ITEMS);
 }
 
 void simple_ui_set_wifi_status(const char *message, simple_ui_wifi_status_t status)

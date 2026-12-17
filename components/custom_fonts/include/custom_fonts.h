@@ -21,6 +21,7 @@ const lv_font_t *custom_font_get_material_humidity(void);
 const lv_font_t *custom_font_get_material_terminal(void);
 const lv_font_t *custom_font_get_material_sidebar(void);
 const lv_font_t *custom_font_get_material_folder_open(void);
+const lv_font_t *custom_font_get_material_memory(void);
 const lv_font_t *custom_font_get_terminal_monospace(void);
 
 #ifdef __cplusplus

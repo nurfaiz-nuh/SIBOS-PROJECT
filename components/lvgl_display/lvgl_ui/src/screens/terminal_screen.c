@@ -14,7 +14,7 @@
 
 #define TERMINAL_SCREEN_POLL_MS           250U
 #define TERMINAL_SCREEN_BATCH_SIZE        16U
-#define TERMINAL_SCREEN_FILTER_WIDTH      27
+#define TERMINAL_SCREEN_FILTER_WIDTH      35
 #define TERMINAL_SCREEN_ROW_POOL_SIZE     16U
 #define TERMINAL_SCREEN_LINE_SPACE        1
 #define TERMINAL_SCREEN_TEXT_RIGHT_INSET  2
@@ -86,6 +86,8 @@ static bool s_paused;
 static bool s_history_loaded;
 static bool s_expand_pending;
 static bool s_expanded;
+
+static void terminal_screen_expand_to_content(void);
 
 static bool terminal_screen_entry_matches_filter(char level)
 {
@@ -379,6 +381,31 @@ static void terminal_screen_render_history(bool follow_bottom)
     terminal_screen_update_status();
 }
 
+static void terminal_screen_page_scroll_begin_event_cb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_SCROLL_BEGIN ||
+        !s_active || s_expanded || s_expand_pending || s_page == NULL) {
+        return;
+    }
+
+    /* SCROLL_BEGIN from the log view bubbles to this page. Its own scroll
+     * should cue the fixed page animation; page scrolling itself uses the
+     * native two-position snap just like File Manager. */
+    lv_indev_t *indev = lv_indev_active();
+    if (indev == NULL || lv_indev_get_state(indev) != LV_INDEV_STATE_PRESSED ||
+        lv_indev_get_scroll_obj(indev) != s_log_view) {
+        return;
+    }
+
+    /* Negative Y means the finger is moving up: move toward the lower snap
+     * position. A downward/backward drag must remain free to return to header. */
+    lv_point_t movement = {0};
+    lv_indev_get_vect(indev, &movement);
+    if (movement.y < 0) {
+        terminal_screen_expand_to_content();
+    }
+}
+
 static void terminal_screen_log_scroll_event_cb(lv_event_t *event)
 {
     if (lv_event_get_code(event) == LV_EVENT_SCROLL) {
@@ -507,24 +534,31 @@ static void terminal_screen_expand_after_button_cb(lv_event_t *event)
     }
 }
 
-static void terminal_screen_page_touch_event_cb(lv_event_t *event)
+static void terminal_screen_page_click_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) == LV_EVENT_PRESSED) {
+    /* Preserve tap-to-expand, but do not react to touch-down: LVGL has not
+     * identified the user's scroll direction at that point. */
+    if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
         terminal_screen_expand_to_content();
     }
 }
 
 static void terminal_screen_page_scroll_end_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) != LV_EVENT_SCROLL_END ||
-        !s_expand_pending || s_page == NULL) {
+    if (lv_event_get_code(event) != LV_EVENT_SCROLL_END || s_page == NULL ||
+        lv_event_get_target_obj(event) != s_page || s_expanded) {
         return;
     }
 
-    s_expand_pending = false;
-    if (lv_obj_get_scroll_y(s_page) > 5) {
+    /* Match File Manager: lock only after the page has actually snapped down
+     * past the header. An upward/backward scroll that returns to the top
+     * remains unlocked and can be attempted again. */
+    if (lv_obj_get_scroll_y(s_page) > 10) {
+        s_expand_pending = false;
         s_expanded = true;
         lv_obj_set_scroll_dir(s_page, LV_DIR_NONE);
+    } else {
+        s_expand_pending = false;
     }
 }
 
@@ -678,16 +712,18 @@ lv_obj_t *terminal_screen_create(lv_obj_t *parent)
     s_page = ui_page_create(parent);
     if (s_page == NULL) return NULL;
 
-    /* Match File Manager's two-position page: the first touch animates the
-     * title header out of view and expands the toolbar/log workspace. */
+    /* Match File Manager's two-position page: taps and downward page
+     * scrolling animate the title header out of view and reveal the log area. */
     lv_obj_set_scrollable(s_page, true);
     lv_obj_set_scroll_dir(s_page, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_page, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_scroll_snap_y(s_page, LV_SCROLL_SNAP_START);
     lv_obj_set_scroll_one(s_page, true);
     lv_obj_set_style_pad_top(s_page, 7, LV_PART_MAIN);
-    lv_obj_add_event_cb(s_page, terminal_screen_page_touch_event_cb,
-                        LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(s_page, terminal_screen_page_click_event_cb,
+                        LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(s_page, terminal_screen_page_scroll_begin_event_cb,
+                        LV_EVENT_SCROLL_BEGIN, NULL);
     lv_obj_add_event_cb(s_page, terminal_screen_page_scroll_end_event_cb,
                         LV_EVENT_SCROLL_END, NULL);
 
@@ -726,10 +762,15 @@ lv_obj_t *terminal_screen_create(lv_obj_t *parent)
     lv_obj_set_event_bubble(s_content, true);
 
     s_toolbar = lv_obj_create(s_content);
-    lv_obj_set_size(s_toolbar, lv_pct(100), 25);
+    /* Leave enough vertical room for the default button shadows. The previous
+     * 25 px rail matched the 23 px button bodies but clipped their shadows. */
+    lv_obj_set_size(s_toolbar, lv_pct(100), 33);
     lv_obj_set_style_bg_opa(s_toolbar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_toolbar, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_toolbar, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(s_toolbar, 5, LV_PART_MAIN);
+    lv_obj_set_style_pad_bottom(s_toolbar, 5, LV_PART_MAIN);
+    lv_obj_set_overflow_visible(s_toolbar, true);
     lv_obj_set_style_pad_column(s_toolbar, 5, LV_PART_MAIN);
     lv_obj_set_flex_flow(s_toolbar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(s_toolbar, LV_FLEX_ALIGN_START,
@@ -799,17 +840,20 @@ lv_obj_t *terminal_screen_create(lv_obj_t *parent)
     lv_obj_set_style_border_width(s_log_canvas, 0, LV_PART_MAIN);
     lv_obj_set_style_pad_all(s_log_canvas, 0, LV_PART_MAIN);
     lv_obj_set_scrollable(s_log_canvas, false);
+    /* Let taps inside virtualized log rows bubble to the page-level
+     * CLICKED handler, while scroll gestures remain owned by s_log_view. */
+    lv_obj_set_event_bubble(s_log_canvas, true);
     terminal_screen_create_row_pool();
 
     lv_obj_t *filter_bar = lv_obj_create(s_log_panel);
     lv_obj_set_size(filter_bar, TERMINAL_SCREEN_FILTER_WIDTH, lv_pct(100));
     lv_obj_set_style_bg_opa(filter_bar, LV_OPA_TRANSP, LV_PART_MAIN);
     lv_obj_set_style_border_width(filter_bar, 0, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(filter_bar, 0, LV_PART_MAIN);
-    /* Keep the flex-grown buttons clear of the rail's bottom clipping edge
-     * so the last button's drop shadow remains visible. */
-    lv_obj_set_style_pad_bottom(filter_bar, 5, LV_PART_MAIN);
+    /* Reserve room around every flex-grown button for its drop shadow. The
+     * wider rail keeps the visible button width unchanged after padding. */
+    lv_obj_set_style_pad_all(filter_bar, 4, LV_PART_MAIN);
     lv_obj_set_style_pad_row(filter_bar, 4, LV_PART_MAIN);
+    lv_obj_set_overflow_visible(filter_bar, true);
     lv_obj_set_flex_flow(filter_bar, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(filter_bar, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);

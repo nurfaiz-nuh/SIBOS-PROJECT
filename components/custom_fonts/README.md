@@ -7,8 +7,8 @@ application UI.
 
 - Inter: 8, 10, 12, 14, 16, 20 and 24 px; Regular, Medium, Semibold and Bold.
 - Material Symbols Rounded: weather and humidity subsets, the 20 px
-  `terminal` glyph (U+EB8E), and the filled `groups` / `terminal_2`
-  sidebar glyphs.
+  `terminal` glyph (U+EB8E), the filled `groups` / `terminal_2`
+  sidebar glyphs, and the filled `memory` sidebar glyph (U+E322).
 - Material Symbols Sharp: filled `folder_open` (U+E2C8), rasterized at
   20 px with 1 bit per pixel to match the web dashboard's File Lists icon.
 - Terminal text: 9 px DejaVu Sans Mono, embedded for the web terminal's
@@ -58,6 +58,11 @@ lv_font_conv --font components/custom_fonts/assets/MaterialSymbolsRounded-termin
   --range 0xEB8E --size 20 --bpp 4 --no-compress --format lvgl \
   --lv-font-name material_symbols_terminal_20 --lv-include lvgl.h \
   --output components/custom_fonts/src/material_symbols_terminal_20.c
+
+lv_font_conv --font components/custom_fonts/assets/MaterialSymbolsRounded-memory-20-700-filled.ttf \
+  --range 0xE322 --size 20 --bpp 4 --no-compress --format lvgl \
+  --lv-font-name material_symbols_memory_20 --lv-include lvgl.h \
+  --output components/custom_fonts/src/material_symbols_memory_20.c
 
 lv_font_conv --font components/custom_fonts/assets/DejaVuSansMono.ttf \
   --range '0x20-0x7E,0xA0-0xFF,0x2013-0x2014,0x2018-0x201D,0x2022,0x2026,0x20AC' \

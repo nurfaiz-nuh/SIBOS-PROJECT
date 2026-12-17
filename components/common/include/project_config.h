@@ -50,7 +50,7 @@
 /* --- Project-wide features --- */
 /* actual_test: 0 = RGB565, 1 = RGB888 draw buffer -> RGB666 panel output. */
 #define SIBOS_MACRO_DISPLAY_COLOR_FORMAT_HIGH 0
-#define SIBOS_MACRO_DISPLAY_COLOR_CALIBRATION_ENABLE 1
+#define SIBOS_MACRO_DISPLAY_COLOR_CALIBRATION_ENABLE 0
 // PREVIOUS WORKING LUT R = 101
 // PREVIOUS WORKING LUT G = 100
 // PREVIOUS WORKING LUT B = 79
@@ -83,7 +83,7 @@
 /* 0 = start dark, 1 = start light (macro-source presets such as actual_test). */
 #define SIBOS_MACRO_UI_THEME_BOOT_MODE 1
 /* Read one rendered light-background pixel back from the ILI9341 after its first flush. */
-#define SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE 1
+#define SIBOS_MACRO_DISPLAY_COLOR_READBACK_DIAG_ENABLE 0
 
 /* --- LVGL performance diagnostics (used by *_test macro-source presets) --- */
 /* Enable these only while diagnosing display latency; keep normal runs quiet. */
@@ -96,10 +96,10 @@
 /* --- Battery/weather icon glyph tests --- */
 /* Cycle the LVGL sidebar batteries/weather and Weather-page artwork on
  * the physical ESP32-S3 display once per second. */
-#define SIBOS_MACRO_LVGL_UI_ICON_GLYPH_TEST_MODE 1
+#define SIBOS_MACRO_LVGL_UI_ICON_GLYPH_TEST_MODE 0
 /* Ask the embedded website JavaScript to run its icon gallery on this board.
  * The gallery and preview implementation remain in the website JavaScript. */
-#define SIBOS_MACRO_WEB_SERVER_ICON_GLYPH_TEST_MODE 1
+#define SIBOS_MACRO_WEB_SERVER_ICON_GLYPH_TEST_MODE 0
 
 /* --- Board control --- */
 #define SIBOS_MACRO_CONTROL_MANAGER_ENABLE 1
@@ -242,6 +242,10 @@
 #define SIBOS_MACRO_QEMU_WEB_SERVER_PORT 80
 #define SIBOS_MACRO_QEMU_WEB_SERVER_HTTPD_STACK_SIZE 12288
 
+
+/* ============================================================ */
+/* 3. LOGIC STATEMENT FROM THE SELECTED DISPLAY                 */
+/* ============================================================ */
 
 /* Select the QEMU-specific macro profile from the selected display backend. */
 #if defined(CONFIG_DISPLAY_PORT_BACKEND_QEMU) && CONFIG_DISPLAY_PORT_BACKEND_QEMU
@@ -393,7 +397,7 @@
 #endif
 
 /* ============================================================ */
-/* 3. RAW VALUES FROM THE SELECTED SOURCE                       */
+/* 4. RAW VALUES FROM THE SELECTED SOURCE                       */
 /* ============================================================ */
 
 /* --- LVGL diagnostic switches --- */

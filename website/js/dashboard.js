@@ -420,7 +420,10 @@
     const batteries = [
       { key: "main", source: data && data.main_battery, maxWidth: 16 },
       { key: "mcu", source: data && data.mcu_battery, maxWidth: 11.6 },
-      { key: "mcu-hero", source: data && data.mcu_battery, maxWidth: 62.64 }
+      /* The hero SVG scales the entire battery group by 5.4. Fill width
+       * remains in the original 11.6-unit battery coordinate system and is
+       * scaled together with the outline; do not pre-scale it a second time. */
+      { key: "mcu-hero", source: data && data.mcu_battery, maxWidth: 11.6 }
     ];
     const testPercent = (websiteIconGlyphTestStep % 7) * (100 / 6);
     batteries.forEach(({ key, source, maxWidth }) => {
