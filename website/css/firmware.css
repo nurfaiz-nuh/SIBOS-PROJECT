@@ -8,7 +8,11 @@
 .firmware-upload-copy h3{margin:4px 0 5px;font-size:14px}
 .firmware-upload-copy p{max-width:700px;margin:0;color:var(--muted);font-size:10px;line-height:1.6}
 .firmware-upload-copy code{padding:2px 4px;background:var(--panel);border:1px solid var(--border);border-radius:4px}
-.firmware-upload-actions{display:flex;flex-wrap:wrap;gap:9px}
+.firmware-upload-actions{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+.firmware-handshake-spinner{display:flex;align-items:center;justify-content:center;width:24px;height:32px;flex:0 0 24px;margin-left:auto;color:var(--accent)}
+.firmware-handshake-spinner span{display:block;width:17px;height:17px;border:2px solid color-mix(in srgb,var(--accent) 22%,transparent);border-top-color:var(--accent);border-right-color:var(--accent);border-radius:50%;animation:firmware-handshake-spin .8s linear infinite}
+.firmware-handshake-spinner[hidden]{display:none}
+@keyframes firmware-handshake-spin{to{transform:rotate(360deg)}}
 .firmware-file-meta{min-height:17px;color:var(--muted);font-size:9px;overflow-wrap:anywhere}
 .firmware-progress{display:block;width:100%;height:9px;overflow:hidden;appearance:none;-webkit-appearance:none;background:color-mix(in srgb,var(--border) 68%,var(--panel));border:0;border-radius:99px}
 .firmware-progress::-webkit-progress-bar{background:color-mix(in srgb,var(--border) 68%,var(--panel));border-radius:99px}
@@ -35,6 +39,7 @@ html[data-theme="light"] .firmware-file-select{color:#0369a1}
   .firmware-status-grid>div>span{font-size:7px}
   .firmware-status-grid>div>strong{font-size:10px}
   .firmware-upload-box{padding:13px}
-  .firmware-upload-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-  .firmware-upload-actions .action-button{min-width:0;padding:0 7px;font-size:8px}
+  .firmware-upload-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) 22px;align-items:center;gap:6px}
+  .firmware-upload-actions .action-button{width:100%;min-width:0;padding:0 7px;font-size:8px}
+  .firmware-handshake-spinner{width:22px;height:32px;margin-left:0}
 }

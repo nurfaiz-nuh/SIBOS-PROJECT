@@ -1,6 +1,7 @@
 let firmwareStatus = null;
   let firmwareSelectedFile = null;
   let firmwareUploadPending = false;
+  let firmwareHandshakeId = null;
 
   function formatFirmwareSize(bytes) {
     const value = Number(bytes);
@@ -123,7 +124,170 @@ let firmwareStatus = null;
     updateFirmwareControls();
   }
 
-  function uploadFirmwareImage() {
+  function setFirmwareHandshakeSpinner(visible) {
+    const spinner = $("#firmware-handshake-spinner");
+    if (spinner) spinner.hidden = !visible;
+  }
+
+  function finishFirmwareHandshake(message, tone = "error") {
+    firmwareUploadPending = false;
+    firmwareHandshakeId = null;
+    setFirmwareHandshakeSpinner(false);
+    $("#firmware-progress").hidden = true;
+    $("#firmware-upload-button").textContent = translateValue("VERIFY & INSTALL");
+    setFirmwareFeedback(message, tone);
+    updateFirmwareControls();
+  }
+
+  function sendFirmwareImage(file, handshakeId) {
+    const progress = $("#firmware-progress");
+    const uploadButton = $("#firmware-upload-button");
+    progress.hidden = false;
+    progress.value = 0;
+    uploadButton.textContent = translateValue("UPLOADING…");
+    setFirmwareHandshakeSpinner(true);
+    setFirmwareFeedback("The display approved the handshake. Uploading firmware now.");
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/ota/update", true);
+    xhr.withCredentials = true;
+    xhr.timeout = 10 * 60 * 1000;
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.setRequestHeader("X-OTA-Handshake", handshakeId);
+
+    xhr.upload.addEventListener("progress", (event) => {
+      if (!event.lengthComputable) return;
+      const percent = Math.max(0, Math.min(100, event.loaded / event.total * 100));
+      progress.value = percent;
+      setFirmwareFeedback("Uploading firmware: " + Math.round(percent) + "%");
+    });
+
+    xhr.addEventListener("load", () => {
+      let response = {};
+      try { response = JSON.parse(xhr.responseText || "{}"); } catch (_) {}
+      if (xhr.status >= 200 && xhr.status < 300 && response.ok === true) {
+        progress.value = 100;
+        uploadButton.textContent = translateValue("VERIFIED");
+        setFirmwareFeedback(
+          "Firmware " + (response.new_version || "") +
+          " verified. The board is restarting; this page will reconnect automatically.",
+          "success"
+        );
+        window.setTimeout(() => window.location.reload(), 12000);
+        return;
+      }
+
+      finishFirmwareHandshake(
+        "Firmware update failed: " + (response.error || ("HTTP " + xhr.status)),
+        "error"
+      );
+    });
+
+    xhr.addEventListener("error", () => {
+      finishFirmwareHandshake(
+        "The connection ended before the browser received an update result. Reconnect and check the running version before retrying.",
+        "error"
+      );
+    });
+
+    xhr.addEventListener("timeout", () => {
+      finishFirmwareHandshake(
+        "The upload timed out. Refresh firmware information before trying again.",
+        "error"
+      );
+    });
+
+    xhr.addEventListener("abort", () => {
+      finishFirmwareHandshake("The upload was cancelled.", "error");
+    });
+
+    xhr.send(file);
+  }
+
+  async function waitForFirmwareHandshake(file, handshakeId) {
+    while (firmwareUploadPending && firmwareHandshakeId === handshakeId) {
+      let status;
+      try {
+        status = await requestJson(
+          "/api/ota/handshake/status?id=" + encodeURIComponent(handshakeId)
+        );
+      } catch (error) {
+        if (error && error.status === 401) {
+          finishFirmwareHandshake("Your administrator session expired. Sign in again.", "error");
+          handleAuthenticationExpired();
+          return;
+        }
+        finishFirmwareHandshake(
+          "The device handshake could not be read. Start the verification again.",
+          "error"
+        );
+        return;
+      }
+
+      switch (status.state) {
+        case "waiting_for_display":
+          setFirmwareFeedback(
+            "Waiting for the Firmware screen. Tap VERIFY on the ESP32-S3 within 15 seconds."
+          );
+          break;
+
+        case "display_ready":
+          setFirmwareFeedback(
+            "The ESP32-S3 is ready. Enter the six-digit OTA PIN on its display."
+          );
+          break;
+
+        case "authorized":
+          setFirmwareFeedback("The OTA PIN was accepted. Starting firmware upload.");
+          sendFirmwareImage(file, handshakeId);
+          return;
+
+        case "locked":
+          finishFirmwareHandshake(
+            "Too many incorrect OTA PIN attempts. The device is locked for 30 seconds.",
+            "error"
+          );
+          return;
+
+        case "expired":
+          finishFirmwareHandshake(
+            "The 15-second handshake window or the PIN-entry window expired. Start again.",
+            "error"
+          );
+          return;
+
+        case "cancelled":
+          finishFirmwareHandshake(
+            "The local PIN dialog was cancelled. Start the verification again.",
+            "error"
+          );
+          return;
+
+        case "failed":
+          finishFirmwareHandshake(
+            "The device rejected the firmware transfer. Refresh and try again.",
+            "error"
+          );
+          return;
+
+        case "uploading":
+          setFirmwareFeedback("Firmware upload is active.");
+          return;
+
+        default:
+          finishFirmwareHandshake(
+            "The device returned an unexpected handshake state. Start again.",
+            "error"
+          );
+          return;
+      }
+
+      await new Promise((resolve) => window.setTimeout(resolve, 300));
+    }
+  }
+
+  async function uploadFirmwareImage() {
     if (firmwareUploadPending || !state.auth.authenticated ||
         !isAdminRole() || !firmwareSelectedFile || !firmwareStatus) return;
 
@@ -138,81 +302,39 @@ let firmwareStatus = null;
       return;
     }
     if (!window.confirm(
-      "Install " + file.name + " (" + formatFirmwareSize(file.size) + ")?\n\n" +
-      "The ESP32-S3 will restart after the image is verified. Keep the board powered."
+      "Start verification for " + file.name + " (" + formatFirmwareSize(file.size) + ")?\n\n" +
+      "Tap VERIFY on the ESP32-S3 and enter the local OTA PIN. The board restarts after the image is verified."
     )) return;
 
     firmwareUploadPending = true;
-    const progress = $("#firmware-progress");
-    const uploadButton = $("#firmware-upload-button");
-    progress.hidden = false;
-    progress.value = 0;
-    uploadButton.textContent = "UPLOADING…";
-    setFirmwareFeedback("Uploading firmware to the inactive OTA partition.");
+    firmwareHandshakeId = null;
+    $("#firmware-progress").hidden = true;
+    $("#firmware-upload-button").textContent = translateValue("WAITING FOR DEVICE…");
+    setFirmwareHandshakeSpinner(true);
+    setFirmwareFeedback(
+      "Sending a handshake request. Open the Firmware screen and tap VERIFY on the ESP32-S3."
+    );
     updateFirmwareControls();
 
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/ota/update", true);
-    xhr.withCredentials = true;
-    xhr.timeout = 10 * 60 * 1000;
-    xhr.setRequestHeader("Content-Type", "application/octet-stream");
-    xhr.setRequestHeader("Accept", "application/json");
-
-    xhr.upload.addEventListener("progress", (event) => {
-      if (!event.lengthComputable) return;
-      const percent = Math.max(0, Math.min(100, event.loaded / event.total * 100));
-      progress.value = percent;
-      setFirmwareFeedback("Uploading firmware: " + Math.round(percent) + "%");
-    });
-
-    xhr.addEventListener("load", () => {
-      let response = {};
-      try { response = JSON.parse(xhr.responseText || "{}"); } catch (_) {}
-      if (xhr.status >= 200 && xhr.status < 300 && response.ok === true) {
-        progress.value = 100;
-        uploadButton.textContent = "VERIFIED";
-        setFirmwareFeedback(
-          "Firmware " + (response.new_version || "") +
-          " verified. The board is restarting; this page will reconnect automatically.",
-          "success"
-        );
-        window.setTimeout(() => window.location.reload(), 12000);
+    try {
+      const response = await requestJson("/api/ota/handshake", { method: "POST" });
+      if (!response || response.ok !== true ||
+          !/^[0-9a-f]{32}$/.test(response.handshake_id || "")) {
+        throw new Error("The device returned an invalid handshake response.");
+      }
+      firmwareHandshakeId = response.handshake_id;
+      await waitForFirmwareHandshake(file, firmwareHandshakeId);
+    } catch (error) {
+      if (error && error.status === 401) {
+        finishFirmwareHandshake("Your administrator session expired. Sign in again.", "error");
+        handleAuthenticationExpired();
         return;
       }
-
-      firmwareUploadPending = false;
-      uploadButton.textContent = "VERIFY & INSTALL";
-      progress.hidden = true;
-      const reason = response.error || ("HTTP " + xhr.status);
-      setFirmwareFeedback("Firmware update failed: " + reason, "error");
-      updateFirmwareControls();
-    });
-
-    xhr.addEventListener("error", () => {
-      firmwareUploadPending = false;
-      uploadButton.textContent = "VERIFY & INSTALL";
-      progress.hidden = true;
-      setFirmwareFeedback("The connection ended before the browser received an update result. Reconnect and check the running version before retrying.", "error");
-      updateFirmwareControls();
-    });
-
-    xhr.addEventListener("timeout", () => {
-      firmwareUploadPending = false;
-      uploadButton.textContent = "VERIFY & INSTALL";
-      progress.hidden = true;
-      setFirmwareFeedback("The upload timed out. Refresh firmware information before trying again.", "error");
-      updateFirmwareControls();
-    });
-
-    xhr.addEventListener("abort", () => {
-      firmwareUploadPending = false;
-      uploadButton.textContent = "VERIFY & INSTALL";
-      progress.hidden = true;
-      setFirmwareFeedback("The upload was cancelled.", "error");
-      updateFirmwareControls();
-    });
-
-    xhr.send(file);
+      const reason = error && error.code
+        ? error.code.replaceAll("_", " ")
+        : (error && error.message ? error.message : "handshake request failed");
+      finishFirmwareHandshake("Could not start OTA verification: " + reason, "error");
+    }
   }
 
   function bindFirmwareEvents() {

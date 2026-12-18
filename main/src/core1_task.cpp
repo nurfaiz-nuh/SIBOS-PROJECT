@@ -7,6 +7,7 @@
 #include "graphics_tests.h"
 #include "lvgl_port.hpp"
 #include "esp_log.h"
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -85,6 +86,9 @@ void core1_task(void *arg)
 #endif
 
     lcd_init();
+    const esp_app_desc_t *boot_app_desc = esp_app_get_description();
+    lvgl_port_show_boot_splash(
+        boot_app_desc != NULL ? boot_app_desc->version : NULL);
 #if (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_DELAYED) || \
     (defined(SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY) && SIBOS_CFG_WIFI_MANAGER_DIAGNOSTIC_WIFI_WEB_UI_ONLY)
     log_core1_diagnostic_heap("after_lcd_init");

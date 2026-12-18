@@ -17,8 +17,19 @@ extern "C" {
  */
 void lcd_init(void);
 
+/**
+ * @brief Draw a minimal native-LovyanGFX boot splash before LVGL starts.
+ *
+ * @param firmware_version Optional application version string.
+ *        The QEMU backend intentionally implements this as a no-op.
+ */
+void lvgl_port_show_boot_splash(const char *firmware_version);
+
 /** Put the ILI9341 controller into/out of sleep without releasing touch input. */
 void lvgl_port_set_power_save(bool enabled);
+
+/** Enable or suppress pointer input at the backend read callback. */
+void lvgl_port_set_touch_enabled(bool enabled);
 
 /**
  * @brief Register the display flush callback to the LVGL display instance.

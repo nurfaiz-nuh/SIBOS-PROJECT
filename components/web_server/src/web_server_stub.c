@@ -1,10 +1,69 @@
 #include "web_server.h"
 #include "web_auth.h"
+#include "web_ota.h"
 
 #include <string.h>
 
 #include "project_config.h"
 
+
+esp_err_t web_ota_get_progress(web_ota_progress_t *progress)
+{
+    if (progress == NULL) return ESP_ERR_INVALID_ARG;
+    memset(progress, 0, sizeof(*progress));
+    return ESP_OK;
+}
+
+esp_err_t web_ota_handshake_request(char *id, size_t id_capacity)
+{
+    (void)id;
+    (void)id_capacity;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t web_ota_handshake_get_status(web_ota_handshake_status_t *status)
+{
+    if (status == NULL) return ESP_ERR_INVALID_ARG;
+    memset(status, 0, sizeof(*status));
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t web_ota_handshake_get_status_for_id(
+    const char *id, web_ota_handshake_status_t *status)
+{
+    (void)id;
+    if (status == NULL) return ESP_ERR_INVALID_ARG;
+    memset(status, 0, sizeof(*status));
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t web_ota_handshake_claim_display(void)
+{
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t web_ota_handshake_submit_pin(
+    bool pin_valid, web_ota_handshake_status_t *status)
+{
+    (void)pin_valid;
+    if (status != NULL) memset(status, 0, sizeof(*status));
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t web_ota_handshake_begin_upload(const char *id)
+{
+    (void)id;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+void web_ota_handshake_finish_upload(bool success)
+{
+    (void)success;
+}
+
+void web_ota_handshake_cancel(void)
+{
+}
 
 bool web_auth_take_login_event(web_auth_login_event_t *event)
 {

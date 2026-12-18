@@ -519,6 +519,7 @@ Type "help" to list the available device commands.</pre>
               <div class="firmware-upload-actions">
                 <button class="action-button firmware-file-select" id="firmware-file-select" type="button">CHOOSE .BIN FILE</button>
                 <button class="action-button action-on" id="firmware-upload-button" type="button" disabled>VERIFY &amp; INSTALL</button>
+                <div class="firmware-handshake-spinner" id="firmware-handshake-spinner" role="status" aria-label="Waiting for device approval" hidden><span></span></div>
               </div>
               <div class="firmware-file-meta" id="firmware-file-meta">No firmware image selected.</div>
               <progress class="firmware-progress" id="firmware-progress" max="100" value="0" hidden></progress>

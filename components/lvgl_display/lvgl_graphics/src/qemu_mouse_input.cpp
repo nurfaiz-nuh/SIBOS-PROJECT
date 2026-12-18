@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stddef.h>
 #include <stdint.h>
+#include <atomic>
 
 #include "driver/uart.h"
 #include "esp_err.h"
@@ -26,6 +27,7 @@ static uint16_t s_y = 0;
 static uint16_t s_h_res = 320;
 static uint16_t s_v_res = 240;
 static bool s_pressed = false;
+static std::atomic<bool> s_touch_enabled{true};
 static lv_indev_t *s_indev = nullptr;
 
 static void publish_pointer_state(uint16_t x, uint16_t y, bool pressed)
@@ -40,6 +42,11 @@ static void publish_pointer_state(uint16_t x, uint16_t y, bool pressed)
 static void lvgl_pointer_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
+
+    if (!s_touch_enabled.load(std::memory_order_relaxed)) {
+        data->state = LV_INDEV_STATE_RELEASED;
+        return;
+    }
 
     uint16_t x;
     uint16_t y;
@@ -194,4 +201,10 @@ extern "C" bool qemu_mouse_input_init(lv_display_t *display,
 
     ESP_LOGI(TAG, "QEMU mouse input ready on UART1 (%ux%u)", h_res, v_res);
     return true;
+}
+
+extern "C" void lvgl_port_set_touch_enabled(bool enabled)
+{
+    s_touch_enabled.store(enabled, std::memory_order_relaxed);
+    ESP_LOGI(TAG, "QEMU pointer input %s", enabled ? "enabled" : "suppressed");
 }

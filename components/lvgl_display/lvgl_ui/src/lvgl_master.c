@@ -565,6 +565,12 @@ void lvgl_master_show_page(lvgl_master_page_t page)
     if (s_root == NULL || page < 0 || page >= LVGL_MASTER_PAGE_COUNT ||
         s_pages[page] == NULL) return;
 
+    /* Reject programmatic navigation as well as touch input during OTA. */
+    if (firmware_screen_is_touch_locked()) {
+        ESP_LOGW(TAG, "Page navigation ignored while OTA touch lock is active");
+        return;
+    }
+
     if (page != LVGL_MASTER_PAGE_FILE_LISTS) {
         file_manager_screen_lock_nvs();
     }

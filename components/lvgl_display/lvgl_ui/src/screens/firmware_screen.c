@@ -5,7 +5,9 @@
 #include "widgets/ui_theme.h"
 #include "widgets/ui_language.h"
 #include "web_auth.h"
+#include "web_ota.h"
 #include "project_config.h"
+#include "lvgl_port.hpp"
 
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
@@ -24,6 +26,7 @@ static const char *TAG = "firmware_screen";
 
 #define FIRMWARE_VERIFY_ATTEMPTS          5U
 #define FIRMWARE_VERIFY_LOCKOUT_MS    30000U
+#define FIRMWARE_HANDSHAKE_SCAN_TIMEOUT_MS 15000U
 #define FIRMWARE_VERIFY_TASK_STACK_SIZE 4096U
 
 #define FIRMWARE_VERIFY_EYE_ALIGN       LV_ALIGN_RIGHT_MID
@@ -53,6 +56,7 @@ static lv_obj_t *s_page;
 static lv_obj_t *s_verify_button;
 static lv_obj_t *s_page_status_label;
 static lv_obj_t *s_flash_progress_bar;
+static lv_obj_t *s_flash_spinner;
 static ui_metric_card_t s_running_version_card;
 static ui_metric_card_t s_running_partition_card;
 static ui_metric_card_t s_update_partition_card;
@@ -69,9 +73,18 @@ static lv_obj_t *s_modal_status_label;
 
 static lv_timer_t *s_verify_timer;
 
+static bool s_ota_snapshot_valid;
+static web_ota_progress_state_t s_last_ota_state;
+static unsigned s_last_ota_percent;
+static esp_err_t s_last_ota_error;
+
 static bool s_active;
+static bool s_touch_locked;
 static bool s_pin_available;
 static bool s_verify_pending;
+static bool s_handshake_scan_active;
+static bool s_handshake_claimed;
+static uint32_t s_handshake_scan_started;
 static bool s_lockout_active;
 static bool s_pin_visible;
 static bool s_verify_uses_psram_stack;
@@ -83,11 +96,14 @@ static volatile bool s_verify_cancelled;
 static volatile bool s_worker_cancelled;
 static volatile bool s_worker_done;
 static volatile bool s_worker_result;
+static esp_err_t s_worker_handshake_error;
+static web_ota_handshake_status_t s_worker_handshake_status;
 static char s_verify_pin[WEB_AUTH_NVS_PIN_LENGTH + 1U];
 
 static void firmware_screen_update_modal_controls(void);
 static void firmware_screen_refresh_pin_availability(void);
 static void firmware_screen_close_install_popup(void);
+static void firmware_screen_open_install_popup(void);
 
 static void firmware_screen_set_modal_status(const char *english,
                                               lv_color_t color)
@@ -98,6 +114,18 @@ static void firmware_screen_set_modal_status(const char *english,
     lv_label_set_text(s_modal_status_label,
                       translated != NULL ? translated : english);
     lv_obj_set_style_text_color(s_modal_status_label, color, LV_PART_MAIN);
+}
+
+static void firmware_screen_set_touch_locked(bool locked)
+{
+    s_touch_locked = locked;
+    /* Gate the input backend itself so no gesture or scroll reaches LVGL. */
+    lvgl_port_set_touch_enabled(!locked);
+}
+
+bool firmware_screen_is_touch_locked(void)
+{
+    return s_touch_locked;
 }
 
 static void firmware_screen_set_page_status(const char *english,
@@ -113,6 +141,8 @@ static void firmware_screen_set_page_status(const char *english,
 
 static void firmware_screen_refresh_page_status(void)
 {
+    /* PIN/lockout changes may replace this line; refresh OTA text on next poll. */
+    s_ota_snapshot_valid = false;
 #if !FIRMWARE_QEMU_PIN_TEST_MODE
     if (!web_auth_is_configured()) {
         firmware_screen_set_page_status(
@@ -163,13 +193,26 @@ static void firmware_screen_verify_worker(void *argument)
     (void)argument;
 
 #if FIRMWARE_QEMU_PIN_TEST_MODE
-    const bool verified =
+    bool verified =
         s_verify_pin[0] != '\0' &&
         strcmp(s_verify_pin, FIRMWARE_QEMU_TEST_PIN) == 0;
+    s_worker_handshake_error = ESP_OK;
+    memset(&s_worker_handshake_status, 0,
+           sizeof(s_worker_handshake_status));
 #else
     /* OTA authorization reuses the existing Owner PIN verifier. The UI calls
      * this credential an OTA PIN; the stored verifier remains unchanged. */
-    const bool verified = web_auth_verify_nvs_pin(s_verify_pin);
+    bool verified = web_auth_verify_nvs_pin(s_verify_pin);
+    s_worker_handshake_error = ESP_OK;
+    memset(&s_worker_handshake_status, 0,
+           sizeof(s_worker_handshake_status));
+    if (!s_verify_cancelled) {
+        s_worker_handshake_error = web_ota_handshake_submit_pin(
+            verified, &s_worker_handshake_status);
+        if (s_worker_handshake_error != ESP_OK) {
+            verified = false;
+        }
+    }
 #endif
 
     s_worker_result = verified;
@@ -187,7 +230,13 @@ static void firmware_screen_verify_worker(void *argument)
 
 static void firmware_screen_update_modal_controls(void)
 {
-    const bool enabled = s_active && s_pin_available &&
+    const bool handshake_ready =
+#if FIRMWARE_QEMU_PIN_TEST_MODE
+        true;
+#else
+        s_handshake_claimed;
+#endif
+    const bool enabled = s_active && s_pin_available && handshake_ready &&
                          s_install_overlay != NULL &&
                          !s_verify_pending && !s_lockout_active;
 
@@ -278,6 +327,10 @@ static void firmware_screen_close_install_popup(void)
     if (s_verify_pending) {
         s_verify_cancelled = true;
     }
+    if (s_install_overlay != NULL && s_handshake_claimed) {
+        web_ota_handshake_cancel();
+        s_handshake_claimed = false;
+    }
 
     firmware_screen_close_overlay_object(&s_install_overlay);
     s_pin_textarea = NULL;
@@ -346,6 +399,9 @@ static void firmware_screen_cancel_event_cb(lv_event_t *event)
 {
     if (lv_event_get_code(event) == LV_EVENT_CLICKED && !s_verify_pending) {
         firmware_screen_close_install_popup();
+        firmware_screen_set_page_status(
+            "OTA handshake cancelled.",
+            ui_theme_get_color(UI_THEME_COLOR_MUTED));
     }
 }
 
@@ -502,9 +558,142 @@ static void firmware_screen_install_event_cb(lv_event_t *event)
     }
 }
 
+static void firmware_screen_poll_ota_progress(void)
+{
+    web_ota_progress_t progress = {0};
+    if (web_ota_get_progress(&progress) != ESP_OK) return;
+
+    const bool changed = !s_ota_snapshot_valid ||
+                         progress.state != s_last_ota_state ||
+                         progress.percent != s_last_ota_percent ||
+                         progress.last_error != s_last_ota_error;
+    if (!changed) return;
+
+    switch (progress.state) {
+    case WEB_OTA_PROGRESS_WRITING:
+        firmware_screen_set_touch_locked(true);
+        firmware_screen_set_flash_progress(progress.percent);
+        firmware_screen_set_flash_busy(true);
+        firmware_screen_set_page_status(
+            "Writing firmware. Touch locked until restart.",
+            ui_theme_get_color(UI_THEME_COLOR_ACCENT));
+        break;
+
+    case WEB_OTA_PROGRESS_VALIDATING:
+        firmware_screen_set_touch_locked(true);
+        firmware_screen_set_flash_progress(100U);
+        firmware_screen_set_flash_busy(true);
+        firmware_screen_set_page_status(
+            "Validating firmware. Touch locked until restart.",
+            ui_theme_get_color(UI_THEME_COLOR_ACCENT));
+        break;
+
+    case WEB_OTA_PROGRESS_RESTARTING:
+        firmware_screen_set_touch_locked(true);
+        firmware_screen_set_flash_progress(100U);
+        firmware_screen_set_flash_busy(true);
+        firmware_screen_set_page_status(
+            "Restarting. Touch locked until reboot.",
+            ui_theme_get_color(UI_THEME_COLOR_ACCENT));
+        break;
+
+    case WEB_OTA_PROGRESS_FAILED:
+        firmware_screen_set_touch_locked(false);
+        firmware_screen_set_flash_progress(progress.percent);
+        firmware_screen_set_flash_busy(false);
+        firmware_screen_set_page_status(
+            "Firmware update failed.",
+            lv_color_hex(UI_COLOR_RED));
+        break;
+
+    case WEB_OTA_PROGRESS_IDLE:
+    default:
+        firmware_screen_set_touch_locked(false);
+        firmware_screen_set_flash_progress(0U);
+        firmware_screen_set_flash_busy(false);
+        firmware_screen_refresh_page_status();
+        break;
+    }
+
+    s_last_ota_state = progress.state;
+    s_last_ota_percent = progress.percent;
+    s_last_ota_error = progress.last_error;
+    s_ota_snapshot_valid = true;
+}
+
+static void firmware_screen_poll_handshake_scan(void)
+{
+#if !FIRMWARE_QEMU_PIN_TEST_MODE
+    if (!s_handshake_scan_active || !s_active) return;
+
+    web_ota_handshake_status_t status = {0};
+    const esp_err_t status_error = web_ota_handshake_get_status(&status);
+    if (status_error != ESP_OK) {
+        s_handshake_scan_active = false;
+        firmware_screen_set_flash_busy(false);
+        firmware_screen_set_page_status(
+            "The web handshake service is unavailable.",
+            lv_color_hex(UI_COLOR_RED));
+        return;
+    }
+
+    if (status.state == WEB_OTA_HANDSHAKE_WAITING_FOR_DISPLAY) {
+        const esp_err_t claim_error = web_ota_handshake_claim_display();
+        if (claim_error == ESP_OK) {
+            s_handshake_scan_active = false;
+            s_handshake_claimed = true;
+            firmware_screen_set_flash_busy(false);
+            firmware_screen_open_install_popup();
+            return;
+        }
+        if (claim_error != ESP_ERR_NOT_FOUND) {
+            s_handshake_scan_active = false;
+            firmware_screen_set_flash_busy(false);
+            firmware_screen_set_page_status(
+                "The web handshake expired. Start again from the dashboard.",
+                lv_color_hex(UI_COLOR_ORANGE));
+            return;
+        }
+    } else if (status.state == WEB_OTA_HANDSHAKE_LOCKED) {
+        s_handshake_scan_active = false;
+        s_failed_attempts = status.failed_attempts;
+        s_lockout_active = true;
+        s_lockout_started = lv_tick_get();
+        firmware_screen_set_flash_busy(false);
+        firmware_screen_set_page_status(
+            "Too many OTA PIN attempts. Wait 30 seconds.",
+            lv_color_hex(UI_COLOR_ORANGE));
+        return;
+    } else if (status.state == WEB_OTA_HANDSHAKE_EXPIRED ||
+               status.state == WEB_OTA_HANDSHAKE_CANCELLED ||
+               status.state == WEB_OTA_HANDSHAKE_FAILED) {
+        s_handshake_scan_active = false;
+        firmware_screen_set_flash_busy(false);
+        firmware_screen_set_page_status(
+            "The web handshake expired. Start again from the dashboard.",
+            lv_color_hex(UI_COLOR_ORANGE));
+        return;
+    }
+
+    if (lv_tick_elaps(s_handshake_scan_started) >=
+        FIRMWARE_HANDSHAKE_SCAN_TIMEOUT_MS) {
+        s_handshake_scan_active = false;
+        firmware_screen_set_flash_busy(false);
+        firmware_screen_set_page_status(
+            "No web handshake detected. Start from the dashboard.",
+            lv_color_hex(UI_COLOR_ORANGE));
+    }
+#endif
+}
+
 static void firmware_screen_verify_timer_cb(lv_timer_t *timer)
 {
     (void)timer;
+
+    if (s_active) {
+        firmware_screen_poll_ota_progress();
+        firmware_screen_poll_handshake_scan();
+    }
 
     if (s_lockout_active &&
         lv_tick_elaps(s_lockout_started) >= FIRMWARE_VERIFY_LOCKOUT_MS) {
@@ -539,34 +728,31 @@ static void firmware_screen_verify_timer_cb(lv_timer_t *timer)
         return;
     }
 
-    if (s_worker_result) {
-        s_failed_attempts = 0U;
-        if (s_pin_textarea != NULL) {
-            lv_obj_set_hidden(s_pin_textarea, true);
-        }
-        if (s_pin_prefix_label != NULL) {
-            lv_obj_set_hidden(s_pin_prefix_label, true);
-        }
-        if (s_pin_keypad != NULL) {
-            lv_obj_set_hidden(s_pin_keypad, true);
-        }
-        if (s_eye_button != NULL) {
-            lv_obj_set_hidden(s_eye_button, true);
-        }
-        if (s_install_action_button != NULL) {
-            lv_obj_set_hidden(s_install_action_button, true);
-        }
+    if (s_worker_handshake_error != ESP_OK) {
+        s_handshake_claimed = false;
         firmware_screen_set_modal_status(
-            "OTA PIN verified. Use the web dashboard to install firmware.",
-            ui_theme_get_color(UI_THEME_COLOR_GREEN));
+            "The OTA handshake expired. Start again from the dashboard.",
+            lv_color_hex(UI_COLOR_ORANGE));
+        firmware_screen_close_install_popup();
         firmware_screen_set_page_status(
-            "OTA PIN verified. Use the web dashboard to install firmware.",
-            lv_color_hex(UI_COLOR_GREEN));
+            "The OTA handshake expired. Start again from the dashboard.",
+            lv_color_hex(UI_COLOR_ORANGE));
+        firmware_screen_set_verifying(false);
         firmware_screen_update_modal_controls();
         return;
     }
 
-    ++s_failed_attempts;
+    if (s_worker_result) {
+        s_handshake_claimed = false;
+        s_failed_attempts = 0U;
+        firmware_screen_close_install_popup();
+        firmware_screen_set_page_status(
+            "OTA PIN accepted. Waiting for firmware upload...",
+            lv_color_hex(UI_COLOR_GREEN));
+        return;
+    }
+
+    s_failed_attempts = s_worker_handshake_status.failed_attempts;
     if (s_pin_textarea != NULL) {
         lv_textarea_set_text(s_pin_textarea, "");
         lv_textarea_set_password_mode(s_pin_textarea, true);
@@ -579,12 +765,14 @@ static void firmware_screen_verify_timer_cb(lv_timer_t *timer)
         }
     }
 
-    if (s_failed_attempts >= FIRMWARE_VERIFY_ATTEMPTS) {
+    if (s_worker_handshake_status.state == WEB_OTA_HANDSHAKE_LOCKED ||
+        s_failed_attempts >= FIRMWARE_VERIFY_ATTEMPTS) {
         s_lockout_active = true;
         s_lockout_started = lv_tick_get();
         firmware_screen_set_modal_status(
             "Too many attempts. Wait 30 seconds.",
             lv_color_hex(UI_COLOR_ORANGE));
+        firmware_screen_close_install_popup();
         firmware_screen_set_page_status(
             "Too many attempts. Wait 30 seconds.",
             lv_color_hex(UI_COLOR_ORANGE));
@@ -603,6 +791,9 @@ static void firmware_screen_verify_timer_cb(lv_timer_t *timer)
 static void firmware_screen_open_install_popup(void)
 {
     if (s_verify_pending || !s_active) return;
+#if !FIRMWARE_QEMU_PIN_TEST_MODE
+    if (!s_handshake_claimed) return;
+#endif
 
     firmware_screen_close_install_popup();
     firmware_screen_refresh_pin_availability();
@@ -824,12 +1015,35 @@ static void firmware_screen_open_install_popup(void)
 static void firmware_screen_verify_button_event_cb(lv_event_t *event)
 {
     if (lv_event_get_code(event) != LV_EVENT_CLICKED ||
-        !s_active || s_verify_pending) {
+        !s_active || s_verify_pending || s_handshake_scan_active) {
         return;
     }
 
     firmware_screen_refresh_pin_availability();
+    if (!s_pin_available) {
+        /* Do not claim a web request when the local Owner PIN cannot be checked. */
+        return;
+    }
+    if (s_lockout_active) {
+        firmware_screen_set_page_status(
+            "Too many OTA PIN attempts. Wait 30 seconds.",
+            lv_color_hex(UI_COLOR_ORANGE));
+        return;
+    }
+
+#if FIRMWARE_QEMU_PIN_TEST_MODE
+    /* Preserve the offline QEMU-only test PIN path. */
+    firmware_screen_set_flash_busy(true);
     firmware_screen_open_install_popup();
+    firmware_screen_set_flash_busy(false);
+#else
+    s_handshake_scan_active = true;
+    s_handshake_scan_started = lv_tick_get();
+    firmware_screen_set_flash_busy(true);
+    firmware_screen_set_page_status(
+        "Searching for a web handshake...",
+        ui_theme_get_color(UI_THEME_COLOR_ACCENT));
+#endif
 }
 
 static void firmware_screen_set_metric_value(ui_metric_card_t *card,
@@ -927,22 +1141,71 @@ static lv_obj_t *firmware_screen_create_verify_button(lv_obj_t *parent)
 
 static lv_obj_t *firmware_screen_create_page_status(lv_obj_t *parent)
 {
-    lv_obj_t *label = lv_label_create(parent);
+    /*
+     * Keep the status row content-sized so it occupies the same vertical
+     * space as the original label. The spinner ignores the row layout and
+     * is overlaid at the right, so it cannot push the progress bar down.
+     */
+    lv_obj_t *row = lv_obj_create(parent);
+    if (row == NULL) return NULL;
+
+    lv_obj_set_size(row, lv_pct(100), LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(row, 0, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(row, 0, LV_PART_MAIN);
+    /* Visual-only offset: move status text/spinner closer to the progress bar. */
+    lv_obj_set_style_translate_y(row, 3, LV_PART_MAIN);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_scrollable(row, false);
+    lv_obj_set_overflow_visible(row, true);
+
+    lv_obj_t *label = lv_label_create(row);
     if (label == NULL) return NULL;
 
     lv_label_set_text(label, "OTA PIN verification is ready.");
-    lv_obj_set_width(label, lv_pct(100));
+    lv_obj_set_width(label, lv_pct(92));
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_font(label, UI_FONT_REGULAR(8), LV_PART_MAIN);
     lv_obj_set_style_text_color(label,
                                 ui_theme_get_color(UI_THEME_COLOR_MUTED),
                                 LV_PART_MAIN);
     lv_obj_set_clickable(label, false);
+
+    s_flash_spinner = lv_spinner_create(row);
+    if (s_flash_spinner != NULL) {
+        lv_obj_set_size(s_flash_spinner, 18, 18);
+        lv_spinner_set_anim_duration(s_flash_spinner, 1000);
+        lv_spinner_set_arc_sweep(s_flash_spinner, 180);
+        lv_obj_set_style_arc_width(s_flash_spinner, 3, LV_PART_MAIN);
+        lv_obj_set_style_arc_color(s_flash_spinner,
+                                   ui_theme_get_color(UI_THEME_COLOR_BORDER),
+                                   LV_PART_MAIN);
+        lv_obj_set_style_arc_width(s_flash_spinner, 3, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(s_flash_spinner,
+                                   ui_theme_get_color(UI_THEME_COLOR_ACCENT),
+                                   LV_PART_INDICATOR);
+        lv_obj_set_style_bg_opa(s_flash_spinner, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(s_flash_spinner, LV_OPA_TRANSP, LV_PART_KNOB);
+        lv_obj_set_style_border_opa(s_flash_spinner, LV_OPA_TRANSP,
+                                    LV_PART_KNOB);
+        lv_obj_set_clickable(s_flash_spinner, false);
+
+        /* Overlay at the right of the status line without affecting its size. */
+        lv_obj_set_ignore_layout(s_flash_spinner, true);
+        lv_obj_align(s_flash_spinner, LV_ALIGN_RIGHT_MID, 0, 0);
+        lv_obj_set_hidden(s_flash_spinner, true);
+        lv_obj_move_foreground(s_flash_spinner);
+    }
+
     return label;
 }
 
 static lv_obj_t *firmware_screen_create_flash_progress(lv_obj_t *parent)
 {
+    /* Keep the original progress-bar geometry and page position unchanged. */
     lv_obj_t *bar = lv_bar_create(parent);
     if (bar == NULL) return NULL;
 
@@ -984,8 +1247,12 @@ lv_obj_t *firmware_screen_create(lv_obj_t *parent)
     s_flash_progress_bar = firmware_screen_create_flash_progress(s_page);
 
     s_active = false;
+    s_touch_locked = false;
     s_pin_available = false;
     s_verify_pending = false;
+    s_handshake_scan_active = false;
+    s_handshake_claimed = false;
+    s_handshake_scan_started = 0U;
     s_lockout_active = false;
     s_pin_visible = false;
     s_failed_attempts = 0U;
@@ -993,8 +1260,16 @@ lv_obj_t *firmware_screen_create(lv_obj_t *parent)
     s_worker_cancelled = false;
     s_worker_done = false;
     s_worker_result = false;
+    s_worker_handshake_error = ESP_OK;
+    memset(&s_worker_handshake_status, 0,
+           sizeof(s_worker_handshake_status));
     s_verify_worker_task = NULL;
     s_verify_uses_psram_stack = false;
+    s_ota_snapshot_valid = false;
+    s_last_ota_state = WEB_OTA_PROGRESS_IDLE;
+    s_last_ota_percent = 0U;
+    s_last_ota_error = ESP_OK;
+    firmware_screen_set_flash_busy(false);
 
     s_verify_timer = lv_timer_create(firmware_screen_verify_timer_cb, 100U, NULL);
     if (s_verify_timer != NULL) lv_timer_pause(s_verify_timer);
@@ -1010,6 +1285,13 @@ void firmware_screen_set_flash_progress(unsigned percent)
     lv_bar_set_value(s_flash_progress_bar, (int32_t)percent, LV_ANIM_OFF);
 }
 
+void firmware_screen_set_flash_busy(bool busy)
+{
+    if (s_flash_spinner == NULL) return;
+
+    lv_obj_set_hidden(s_flash_spinner, !busy);
+}
+
 void firmware_screen_set_active(bool active)
 {
     if (s_page == NULL || s_active == active) return;
@@ -1018,6 +1300,8 @@ void firmware_screen_set_active(bool active)
     ESP_LOGI(TAG, "Firmware page activation: %s", active ? "enter" : "leave");
 
     if (!active) {
+        s_handshake_scan_active = false;
+        firmware_screen_set_flash_busy(false);
         if (s_verify_pending) {
             /* Keep the timer alive until the worker returns so it can be
              * reclaimed safely by the LVGL task. */

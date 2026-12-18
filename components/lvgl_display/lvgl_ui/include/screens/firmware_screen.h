@@ -9,9 +9,14 @@ extern "C" {
 
 lv_obj_t *firmware_screen_create(lv_obj_t *parent);
 void firmware_screen_set_active(bool active);
+/* True while a firmware upload/validation/restart is blocking user input. */
+bool firmware_screen_is_touch_locked(void);
 
 /* Call from the LVGL owner task when OTA flash progress is available. */
 void firmware_screen_set_flash_progress(unsigned percent);
+
+/* Show the OTA activity spinner while verification or flashing is busy. */
+void firmware_screen_set_flash_busy(bool busy);
 
 #ifdef __cplusplus
 }
